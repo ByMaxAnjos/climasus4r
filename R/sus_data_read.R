@@ -7,8 +7,8 @@
 #' @param path Character vector of file paths, or a directory path, e.g.
 #'   `"data/sim.parquet"`, `c("2020.parquet", "2021.parquet")` or `"data/"`.
 #'   Directories are searched recursively for files whose extension equals
-#'   `format` (**so `format` must be supplied when `path` is a directory**; with
-#'   `format = NULL` the function aborts with an error). Paths that do not exist are reported
+#'   `format`; with `format = NULL` the most common supported extension in the
+#'   directory is used (`.shp` wins over its `.dbf` sidecars). Paths that do not exist are reported
 #'   and skipped; the function aborts if no file is found. Files named
 #'   `*_metadata.txt` are ignored.
 #' @param format Character scalar, one of `"dbf"`, `"dbc"`, `"rds"`,
@@ -119,22 +119,45 @@ sus_data_read <- function(path,
   # ==========================================================================
   
   all_files <- c()
+  # extensions read_single_file() can detect -- keep in sync with its switch()
+  supported_ext <- c("rds", "rsd", "drs", "parquet", "bdf", "dbf", "dbc", "dcb", "shp",
+                     "gpkg", "pgkg", "gpgk", "geojson", "geojsons", "json", "csv", "tsv", "txt")
   
   for (p in path) {
     if (dir.exists(p)) {
       if (is.null(format)) {
-        cli::cli_abort(c(
-          "x" = "{.arg format} is required when {.arg path} is a directory: {.path {p}}",
-          ">" = "Example: {.code format = 'parquet'}"
-        ))
+        # no format given: use the most common supported extension in the directory
+        files_in_dir <- list.files(path = p, full.names = TRUE, recursive = TRUE)
+        exts <- tolower(tools::file_ext(files_in_dir))
+        known <- exts[exts %in% supported_ext]
+        if (length(known) == 0) {
+          msg <- switch(lang,
+            "en" = paste0("No supported data files found in: ", p),
+            "pt" = paste0("Nenhum arquivo de dados suportado em: ", p),
+            "es" = paste0("No se encontraron archivos de datos compatibles en: ", p)
+          )
+          cli::cli_abort(msg)
+        }
+        # a shapefile folder also holds .dbf sidecars; the .shp is the dataset
+        top <- if ("shp" %in% known) "shp" else names(sort(table(known), decreasing = TRUE))[1]
+        files_in_dir <- files_in_dir[exts == top]
+        if (verbose) {
+          msg <- switch(lang,
+            "en" = paste0("Format detected: .", top, " (", length(files_in_dir), " file(s))"),
+            "pt" = paste0("Formato detectado: .", top, " (", length(files_in_dir), " arquivo(s))"),
+            "es" = paste0("Formato detectado: .", top, " (", length(files_in_dir), " archivo(s))")
+          )
+          cli::cli_alert_info(msg)
+        }
+      } else {
+        # Directory: list all matching files
+        files_in_dir <- list.files(
+          path = p,
+          pattern = paste0("\\.", format, "$"),
+          full.names = TRUE,
+          recursive = TRUE
+        )
       }
-      # Directory: list all matching files
-      files_in_dir <- list.files(
-        path = p,
-        pattern = paste0("\\.", format, "$"),
-        full.names = TRUE,
-        recursive = TRUE
-      )
       all_files <- c(all_files, files_in_dir)
       
     } else if (file.exists(p)) {

@@ -18,8 +18,8 @@ sus_data_read(
 \item{path}{Character vector of file paths, or a directory path, e.g.
 \code{"data/sim.parquet"}, \code{c("2020.parquet", "2021.parquet")} or \code{"data/"}.
 Directories are searched recursively for files whose extension equals
-\code{format} (\strong{so \code{format} must be supplied when \code{path} is a directory}; with
-\code{format = NULL} the function aborts with an error). Paths that do not exist are reported
+\code{format}; with \code{format = NULL} the most common supported extension in the
+directory is used (\code{.shp} wins over its \code{.dbf} sidecars). Paths that do not exist are reported
 and skipped; the function aborts if no file is found. Files named
 \verb{*_metadata.txt} are ignored.}
 
