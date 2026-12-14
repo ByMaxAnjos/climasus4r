@@ -90,6 +90,9 @@ jobs:
           # Copy vignettes
           mkdir -p vignettes
           cp -r vignettes-en/* vignettes/
+          # figuras/ e dados/ sao compartilhados (ficam em vignettes-pt/); nao ha mais
+          # links simbolicos no repositorio (quebravam a extracao do tar no Windows)
+          cp -r vignettes-pt/figuras vignettes-pt/dados vignettes/
           
           # Copy pkgdown config
           cp _pkgdown-en.yml _pkgdown.yml
@@ -119,6 +122,9 @@ jobs:
           # Copy vignettes
           mkdir -p vignettes
           cp -r vignettes-es/* vignettes/
+          # figuras/ e dados/ sao compartilhados (ficam em vignettes-pt/); nao ha mais
+          # links simbolicos no repositorio (quebravam a extracao do tar no Windows)
+          cp -r vignettes-pt/figuras vignettes-pt/dados vignettes/
           
           # Copy pkgdown config
           cp _pkgdown-es.yml _pkgdown.yml

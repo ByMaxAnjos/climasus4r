@@ -13,6 +13,8 @@
 # Rode a partir da RAIZ do pacote:  Rscript scripts/estudo_caso_05_arborizacao_saude.R
 # (CLIMASUS_DEV=1 usa devtools::load_all() em vez do pacote instalado)
 # =============================================================================
+# acentos nas figuras exigem locale UTF-8 (rode com LANG=en_US.UTF-8 se necessario)
+invisible(suppressWarnings(try(Sys.setlocale("LC_ALL", "en_US.UTF-8"), silent = TRUE)))
 source("scripts/_setup_tutoriais.R")
 if (Sys.getenv("CLIMASUS_DEV") == "1") suppressMessages(devtools::load_all(".", quiet = TRUE))
 suppressPackageStartupMessages({ library(sf); library(dplyr); library(ggplot2) })
@@ -20,17 +22,23 @@ suppressPackageStartupMessages({ library(sf); library(dplyr); library(ggplot2) }
 ANO      <- 2019
 MUN7     <- "3136702"   # Juiz de Fora (MG)
 LANGS    <- c("pt", "en", "es")
-OUT_DIRS <- c(pt = "vignettes-pt", en = "vignettes-en", es = "vignettes-es")
-for (d in OUT_DIRS) for (s in c("figuras", "dados")) dir.create(file.path(d, s), FALSE, TRUE)
+# vignettes-en/ e vignettes-es/ tem figuras/ e dados/ como LINKS para vignettes-pt/:
+# as figuras multilingues sao gravadas uma vez, com sufixo de idioma (_pt/_en/_es).
+FIG_DIR <- "vignettes-pt/figuras"; DAT_DIR <- "vignettes-pt/dados"
+dir.create(FIG_DIR, FALSE, TRUE); dir.create(DAT_DIR, FALSE, TRUE)
 
 save_fig_l <- function(plot, name, lang, width = 8, height = 6) {
-  ggplot2::ggsave(file.path(OUT_DIRS[[lang]], "figuras", paste0(name, ".png")),
+  ggplot2::ggsave(file.path(FIG_DIR, paste0(name, "_", lang, ".png")),
                   plot, width = width, height = height, dpi = 150, bg = "white")
 }
-save_tbl_all <- function(obj, name) {
-  for (d in OUT_DIRS) saveRDS(obj, file.path(d, "dados", paste0(name, ".rds")))
-}
+save_tbl_all <- function(obj, name) saveRDS(obj, file.path(DAT_DIR, paste0(name, ".rds")))
 
+CKPT <- path.expand("~/.climasus4r_cache/ec05_objetos.rds")
+FIG_ONLY <- Sys.getenv("EC05_FIG_ONLY") == "1" && file.exists(CKPT)  # so refaz as figuras
+if (FIG_ONLY) {
+  ob <- readRDS(CKPT); list2env(ob[setdiff(names(ob), "dossel_raster")], environment())
+  dossel_raster <- terra::unwrap(ob$dossel_raster)
+} else {
 # ---- 1. SAUDE: internacoes respiratorias de residentes de Juiz de Fora -------
 message(">> 1. Saude (SIH-RD, MG, ", ANO, ")")
 resp_jf <- sus_data_import(uf = "MG", year = ANO, month = 1:12, system = "SIH-RD",
@@ -53,6 +61,17 @@ setores <- geobr::read_census_tract(code_tract = as.numeric(MUN7), year = 2022,
                                     simplified = FALSE, showProgress = FALSE)
 pontos  <- sf::st_transform(pontos, sf::st_crs(setores))
 ok      <- !sf::st_is_empty(pontos)
+
+# Controle de qualidade do CEP: (i) CEPs terminados em 000 sao genericos de
+# localidade; (ii) CEPs que concentram > 50 internacoes no ano sao tipicamente
+# o endereco de um servico (preenchimento do CEP do hospital) e nao do paciente.
+cep_n <- table(pontos$cep)
+cep_generico <- grepl("000$", pontos$cep)
+cep_concentrado <- pontos$cep %in% names(cep_n)[cep_n > 50]
+qualidade_cep <- c(total = nrow(pontos), nao_geocodificadas = sum(!ok),
+                   cep_generico = sum(cep_generico & ok),
+                   cep_concentrado = sum(cep_concentrado & !cep_generico & ok))
+ok <- ok & !cep_generico & !cep_concentrado
 pontos_ok <- sf::st_join(pontos[ok, ], setores["code_tract"])
 contagem <- pontos_ok |> sf::st_drop_geometry() |> count(code_tract, name = "n_internacoes")
 geocod <- c(total = nrow(pontos), geocodificadas = sum(ok),
@@ -113,6 +132,11 @@ W <- sus_mod_spatial_weights(setores_mod[, "code_muni"], style = "W", queen = TR
                              snap = 1e-3, zero_policy = TRUE, lang = "pt", verbose = FALSE)
 moran <- sus_mod_spatial_moran(modelo_df, outcome = "taxa_1000", W = W,
                                permutations = 999L, lang = "pt", verbose = FALSE)
+moran_dossel <- sus_mod_spatial_moran(modelo_df, outcome = "canopy_height_mean", W = W,
+                               permutations = 999L, lang = "pt", verbose = FALSE)
+# sf simples (sem classes extras) para os mapas dos modelos
+setores_plot <- sf::st_as_sf(data.frame(code_muni = setores_mod$code_muni,
+                                        geom = sf::st_geometry(setores_mod)))
 fit <- sus_mod_spatial_bayes(modelo_df, outcome = "n_internacoes", W = W,
                              covariates = c("dossel_z", "pm25_z"), offset = "esperado",
                              family = "poisson", model = "bym2", lang = "pt", verbose = FALSE)
@@ -128,11 +152,21 @@ resumo <- list(
   pm25_faixa = range(modelo_df$pm25_mean),
   cor_dossel_taxa = suppressWarnings(cor(modelo_df$canopy_height_mean, modelo_df$taxa_1000,
                                          method = "spearman", use = "complete.obs")),
+  qualidade_cep = qualidade_cep,
+  moran_taxa = moran$global, moran_dossel = moran_dossel$global,
   dic = fit$dic
 )
 save_tbl_all(resumo, "ec05_resumo")
 save_tbl_all(fixos,  "ec05_efeitos_fixos")
 save_tbl_all(modelo_df, "ec05_tabela_setor")
+
+dir.create(dirname(CKPT), FALSE, TRUE)
+saveRDS(list(resp_jf = resp_jf, setores = setores, arvore = arvore, pm25 = pm25,
+             dossel_raster = terra::wrap(dossel_raster), modelo_df = modelo_df,
+             setores_mod = setores_mod, setores_plot = setores_plot, fit = fit, moran = moran,
+             moran_dossel = moran_dossel, W = W, geocod = geocod, qualidade_cep = qualidade_cep),
+        CKPT)
+}  # fim do bloco de calculo (FIG_ONLY pula ate aqui)
 
 # ---- 8. Figuras (pt / en / es) -----------------------------------------------------
 tr <- list(
@@ -167,11 +201,11 @@ for (L in LANGS) {
     labs(title = tt$dispersao, x = tt$x, y = tt$y, size = "Pop.", caption = tt$fonte) +
     tema_climasus()
   save_fig_l(p_disp, "ec05_dispersao_dossel_taxa", L, 7, 5)
-  p_rr <- try(sus_mod_plot_spatial_bayes(fit, municipalities = setores_mod, type = "rr", lang = L))
+  p_rr <- try(sus_mod_plot_spatial_bayes(fit, municipalities = setores_plot, type = "rr", lang = L))
   if (!inherits(p_rr, "try-error")) save_fig_l(p_rr, "ec05_mapa_rr_bayes", L)
   p_co <- try(sus_mod_plot_spatial_bayes(fit, type = "coef", lang = L))
   if (!inherits(p_co, "try-error")) save_fig_l(p_co, "ec05_coeficientes", L, 7, 4)
-  p_mo <- try(sus_mod_plot_spatial_moran(moran, municipalities = setores_mod, type = "map", lang = L))
+  p_mo <- try(sus_mod_plot_spatial_moran(moran_dossel, municipalities = setores_plot, type = "map", lang = L))
   if (!inherits(p_mo, "try-error")) save_fig_l(p_mo, "ec05_moran_lisa", L)
 }
 message(">> Concluido.")

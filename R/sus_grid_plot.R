@@ -495,7 +495,12 @@ sus_grid_plot <- function(
     geo_in <- ids_df
   }
   units <- .ghap_prepare_units(geo_in, cache_dir, use_cache, verbose, .ghap_msgs[[lang]])$units
-  geo <- merge(units, x[c(".id", value, if (facet) "date")], by.x = "code_muni", by.y = ".id")
+  gcol <- attr(units, "sf_column")
+  u_df <- data.frame(.id = as.character(units$code_muni), stringsAsFactors = FALSE)
+  u_df[[gcol]] <- sf::st_geometry(units)
+  x_sub <- as.data.frame(x)[c(".id", value, if (facet) "date")]
+  geo <- sf::st_as_sf(dplyr::inner_join(x_sub, u_df, by = ".id"), sf_column_name = gcol)
+  geo$code_muni <- geo$.id
   if (nrow(geo) == 0) cli::cli_abort(msg$no_data)
   geo$.value <- geo[[value]]
   if (all(is.na(geo$.value))) cli::cli_abort(msg$no_data)

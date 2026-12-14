@@ -309,13 +309,21 @@ knitr::opts_chunk$set(
 # Figuras e tabelas deste estudo de caso são geradas uma única vez por
 # scripts/estudo_caso_05_arborizacao_saude.R (pré-renderização): este .Rmd
 # apenas as carrega, então não executa nenhum download nem modelo.
-mostra_fig <- function(arquivo) {
-  if (file.exists(file.path("figuras", arquivo))) {
-    knitr::include_graphics(file.path("figuras", arquivo))
-  } else {
-    cat("*(figura pendente: execute scripts/estudo_caso_05_arborizacao_saude.R)*")
-  }
+LANG <- "pt"
+mostra_fig <- function(nome) {
+  arquivo <- file.path("figuras", paste0(nome, "_", LANG, ".png"))
+  if (file.exists(arquivo)) knitr::include_graphics(arquivo)
+  else cat("*(figura pendente: execute scripts/estudo_caso_05_arborizacao_saude.R)*")
 }
+carrega <- function(nome) {
+  f <- file.path("dados", paste0(nome, ".rds"))
+  if (file.exists(f)) readRDS(f) else NULL
+}
+DEC <- c(pt = ",", en = ".", es = ",")[[LANG]]
+fmt <- function(x, d = 2) formatC(x, format = "f", digits = d, decimal.mark = DEC,
+                                  big.mark = if (DEC == ",") "." else ",")
+res <- carrega("ec05_resumo")
+fix <- carrega("ec05_efeitos_fixos")
 ```
 
 # Objetivo
@@ -358,58 +366,111 @@ Comparar setores de uma mesma cidade reduz parte da confusão que existe entre c
 
 # Pipeline Completo
 
+O pipeline completo está em `scripts/estudo_caso_05_arborizacao_saude.R`; o código abaixo é o mesmo fluxo, em blocos.
+
 ```{r pipeline-ec05, eval=FALSE}
 library(climasus4r)
 library(dplyr)
 
-# --- 1. Saúde: internações respiratórias em Juiz de Fora, 2019 ---------------
-sih <- sus_data_import(uf = "MG", year = 2019, month = 1:12,
-                       system = "SIH-RD", backend = "tibble", lang = "pt")
-
-resp_jf <- sih |>
+# --- 1. Saúde: internações respiratórias de residentes de Juiz de Fora, 2019 ----
+resp_jf <- sus_data_import(uf = "MG", year = 2019, month = 1:12,
+                           system = "SIH-RD", backend = "tibble", lang = "pt") |>
   sus_data_clean_encoding(backend = "tibble", lang = "pt") |>
   sus_data_standardize(lang = "pt", backend = "tibble") |>
-  sus_data_filter_demographics(municipality_code = "313670",
-                               backend = "tibble", lang = "pt") |>
-  sus_data_filter_cid(disease_group = "respiratory",
-                      match_type = "starts_with",
-                      backend = "tibble", lang = "pt")
+  sus_data_filter_cid(disease_group = "respiratory", match_type = "starts_with",
+                      backend = "tibble", lang = "pt") |>
+  sus_data_filter_demographics(municipality_code = "3136702",   # 7 dígitos
+                               backend = "tibble", lang = "pt")
 
-# --- 2. CEP do paciente -> pontos -> setores censitários ----------------------
-pontos <- sus_spatial_join(resp_jf, level = "cep", lang = "pt")
-
+# --- 2. CEP do paciente -> pontos -> setores censitários ------------------------
+pontos  <- sus_spatial_join(resp_jf, level = "cep", lang = "pt")
+pontos  <- sf::st_as_sf(as.data.frame(pontos), sf_column_name = "geometry")
 setores <- geobr::read_census_tract(code_tract = 3136702, year = 2022,
                                     simplified = FALSE)
+# controle de qualidade do CEP (ver "Qualidade do CEP"): remove CEPs genéricos
+# (terminados em 000) e CEPs com mais de 50 internações no ano
+pontos_ok <- sf::st_join(pontos[usaveis, ], setores["code_tract"])
+contagem  <- count(sf::st_drop_geometry(pontos_ok), code_tract, name = "n_internacoes")
 
-# --- 3. Exposição ambiental por setor (funções do climasus4r) -----------------
+# --- 3. População por setor (Censo 2022) ------------------------------------------
+setores <- sus_census_join(setores, dataset = "tracts", tracts_dataset = "Pessoas",
+                           year = 2022, join_level = "tract",
+                           census_vars = c("demografia_V01006",   # total
+                                           "demografia_V01040", "demografia_V01041"),
+                           lang = "pt")
+
+# --- 4. Exposição ambiental por setor (funções do climasus4r) ---------------------
 arvore <- sus_grid_meta_tree(setores, res = 10, agg_fun = "mean",
                              canopy_threshold = 5, lang = "pt")
+pm25   <- sus_grid_pollution_ghap("pm25", resolution = "annual", years = 2019,
+                                  municipalities = setores, lang = "pt")
+dossel <- sus_grid_meta_tree(raster_area = setores, res = 10, lang = "pt")  # raster
 
-pm25 <- sus_grid_pollution_ghap("pm25", resolution = "annual", years = 2019,
-                                municipalities = setores, lang = "pt")
+# --- 5. Mapas ----------------------------------------------------------------------
+sus_grid_plot(arvore, municipalities = setores, value = "canopy_height_mean")
+sus_grid_plot(pm25,   municipalities = setores)
+sus_grid_plot(dossel, municipalities = setores)
 
-# --- 4. Mapas ----------------------------------------------------------------
-sus_grid_plot(arvore, municipalities = setores, lang = "pt")   # tabela por setor
-sus_grid_plot(pm25,   municipalities = setores, lang = "pt")
-
-dossel <- sus_grid_meta_tree(raster_area = setores, res = 10)  # raster
-sus_grid_plot(dossel, municipalities = setores, lang = "pt")
-
-# --- 5. Integração saúde + ambiente + população --------------------------------
-# (contagem de internações por setor, população do Censo 2022, junção por code_tract)
-
-# --- 6. Modelo espacial bayesiano ------------------------------------------------
-W <- sus_mod_spatial_weights(setores, style = "W", queen = TRUE)
-moran <- sus_mod_spatial_moran(tabela, outcome = "taxa", W = W)
-fit <- sus_mod_spatial_bayes(tabela, outcome = "n_internacoes", W = W,
-                             covariates = c("dossel_z", "pm25_z"),
-                             offset = "esperado", family = "poisson",
-                             model = "bym2")
+# --- 6. Modelo espacial ---------------------------------------------------------------
+# as funções sus_mod_spatial_*() usam `code_muni` como chave da unidade:
+# aqui ela recebe o código do SETOR
+W     <- sus_mod_spatial_weights(setores_mod, style = "W", queen = TRUE, snap = 1e-3)
+moran <- sus_mod_spatial_moran(modelo_df, outcome = "canopy_height_mean", W = W)
+fit   <- sus_mod_spatial_bayes(modelo_df, outcome = "n_internacoes", W = W,
+                               covariates = c("dossel_z", "pm25_z"),
+                               offset = "esperado", family = "poisson",
+                               model = "bym2")
+sus_mod_plot_spatial_bayes(fit, municipalities = setores_plot, type = "rr")
 ```
 
 # Explicação Etapa por Etapa
 
-*(Esta seção será completada com os resultados reais ao executar o script do estudo de caso.)*
+## Saúde: `sus_data_import()` até `sus_data_filter_demographics()`
+
+O SIH-RD é mensal e traz uma linha por internação, com o município e o CEP de residência do paciente. Depois da padronização, `sus_data_filter_cid(disease_group = "respiratory")` mantém o capítulo J do CID-10 e `sus_data_filter_demographics(municipality_code = ...)` fica com os residentes de Juiz de Fora.
+
+```{=html}
+<div class="callout callout-warning">
+  <strong>Código do município:</strong> <code>municipality_code</code> aceita o código IBGE de 6 ou 7 dígitos. Em versões anteriores do pacote, esse argumento era ignorado quando <code>city = NULL</code> (e o filtro devolvia a base inteira); a correção está no repositório. Confira sempre o número de linhas depois do filtro: aqui, de 129.491 internações respiratórias de Minas Gerais ficam 2.866.
+</div>
+```
+
+## Geocodificação: `sus_spatial_join(level = "cep")`
+
+Cada CEP único é geocodificado (pacote `geocodebr`) e o resultado volta como pontos. Atribuímos cada ponto ao setor que o contém com `sf::st_join()` e contamos as internações por setor.
+
+### Qualidade do CEP
+
+O CEP do SIH nem sempre é o endereço do paciente. Dois padrões aparecem em Juiz de Fora e distorcem a contagem por setor:
+
+- **CEPs genéricos de localidade** (terminados em `000`): apontam para o centro do distrito, não para a rua.
+- **CEPs com concentração anômala**: um único CEP do Centro respondia por 186 internações no ano (6,5% do total), o que é característico do preenchimento do endereço do serviço de saúde. Sem remover esse padrão, um setor passava de 480 internações por 1.000 habitantes.
+
+O script remove ambos e relata quantos registros saíram.
+
+```{r tab-qualidade, echo=FALSE, eval=TRUE}
+if (!is.null(res)) {
+  q <- res$qualidade_cep
+  knitr::kable(data.frame(
+    Etapa = c("Internações respiratórias (residentes)", "Não geocodificadas",
+              "CEP genérico (termina em 000)", "CEP concentrado (> 50 no ano)",
+              "Usadas na análise"),
+    N = fmt(c(q[["total"]], q[["nao_geocodificadas"]], q[["cep_generico"]],
+              q[["cep_concentrado"]],
+              q[["total"]] - q[["nao_geocodificadas"]] - q[["cep_generico"]] - q[["cep_concentrado"]]), 0)
+  ), align = "lr")
+}
+```
+
+## População: `sus_census_join()`
+
+`sus_census_join(dataset = "tracts", tracts_dataset = "Pessoas", year = 2022, join_level = "tract")` traz a população por setor (`demografia_V01006`) e as faixas de 60 anos ou mais. A taxa usada é internações por 1.000 habitantes.
+
+## Exposição: `sus_grid_meta_tree()` e `sus_grid_pollution_ghap()`
+
+`sus_grid_meta_tree()` lê os *tiles* do CHMv2 que cobrem a cidade (a 10 m), calcula a **altura média do dossel** por setor (média ponderada pela área) e o **percentual da área com dossel de 5 m ou mais** (`canopy_threshold = 5`). `sus_grid_pollution_ghap()` traz o PM2.5 anual de 2019. As duas devolvem um `climasus_df` com `code_tract`, que `sus_grid_plot()` desenha direto.
+
+Sem `municipalities`, `sus_grid_meta_tree(raster_area = ...)` devolve o **raster** recortado (e, com `geotiff_path`, grava um GeoTIFF).
 
 # Modelo
 
@@ -424,7 +485,103 @@ em que $\rho_i$ é o risco relativo do setor, $\beta_1$ e $\beta_2$ são os log-
 
 # Resultados Ilustrados
 
-*(As figuras e os resultados serão incluídos após a execução do script.)*
+## Quanto há de dossel e onde
+
+```{r r-resumo, echo=FALSE, eval=TRUE, results='asis'}
+if (!is.null(res)) {
+  cat(sprintf("**%s setores** censitários (**%s** urbanos com 50 habitantes ou mais entram no modelo), **%s internações** respiratórias de residentes usadas na análise. A altura média do dossel por setor é **%s m** (cobertura de 5 m ou mais em **%s%%** da área, em média) e o PM2.5 anual varia de **%s a %s µg/m³**.",
+              fmt(res$n_setores, 0), fmt(res$n_setores_modelo, 0),
+              fmt(res$internacoes_modelo, 0),
+              fmt(res$dossel_media_setores, 1), fmt(res$cobertura_media_pct, 1),
+              fmt(res$pm25_faixa[1], 1), fmt(res$pm25_faixa[2], 1)))
+}
+```
+
+```{r fig-dossel, echo=FALSE, eval=TRUE}
+mostra_fig("ec05_mapa_dossel_setores")
+```
+
+**Figura 1.** Altura média do dossel por setor censitário (`sus_grid_meta_tree()` + `sus_grid_plot()`). Setores rurais, maiores, concentram parte dos valores mais altos; o centro urbano é pouco arborizado.
+
+```{r fig-cobertura, echo=FALSE, eval=TRUE}
+mostra_fig("ec05_mapa_cobertura_setores")
+```
+
+**Figura 2.** Percentual da área do setor com dossel de 5 m ou mais (`canopy_cover_pct`).
+
+```{r fig-raster, echo=FALSE, eval=TRUE}
+mostra_fig("ec05_raster_dossel")
+```
+
+**Figura 3.** Raster de altura do dossel a 10 m nos setores urbanos, devolvido por `sus_grid_meta_tree(raster_area = ...)` e desenhado com `sus_grid_plot()`. É a mesma informação resumida nas Figuras 1 e 2, antes de agregar por setor.
+
+```{r fig-pm25, echo=FALSE, eval=TRUE}
+mostra_fig("ec05_mapa_pm25_setores")
+```
+
+**Figura 4.** PM2.5 anual (2019) por setor (GHAP, 1 km). A variação dentro da cidade é pequena e segue a malha de 1 km, não os limites dos setores.
+
+## Estrutura espacial da exposição
+
+```{r fig-lisa, echo=FALSE, eval=TRUE}
+mostra_fig("ec05_moran_lisa")
+```
+
+**Figura 5.** Agrupamentos locais (LISA) da altura do dossel: `sus_mod_spatial_moran()` e `sus_mod_plot_spatial_moran()`. Vermelho: setores arborizados cercados por setores arborizados.
+
+```{r r-moran, echo=FALSE, eval=TRUE, results='asis'}
+if (!is.null(res)) {
+  cat(sprintf("O I de Moran global do **dossel** é **%s** (p simulado = %s): a exposição é fortemente agrupada. O da **taxa de internação** é **%s** (p simulado = %s), isto é, próximo de zero, mesmo se estatisticamente distinguível de zero. Com poucas internações por setor (mediana de 1), a taxa observada é dominada por ruído de contagem.",
+              fmt(res$moran_dossel$I, 2), fmt(res$moran_dossel$p_simulated, 3),
+              fmt(res$moran_taxa$I, 3), fmt(res$moran_taxa$p_simulated, 3)))
+}
+```
+
+## Dossel, PM2.5 e internações
+
+```{r fig-disp, echo=FALSE, eval=TRUE}
+mostra_fig("ec05_dispersao_dossel_taxa")
+```
+
+**Figura 6.** Taxa de internação respiratória por 1.000 habitantes contra a altura média do dossel, por setor urbano. A linha é uma suavização `loess`.
+
+```{r fig-rr, echo=FALSE, eval=TRUE}
+mostra_fig("ec05_mapa_rr_bayes")
+```
+
+**Figura 7.** Risco relativo suavizado (BYM2) por setor, de `sus_mod_spatial_bayes()` + `sus_mod_plot_spatial_bayes()`. Os setores com contorno preto têm o limite inferior do IC95% acima de 1. Os maiores riscos (até cerca de 20 vezes o esperado) vêm de poucos setores com 20 a 28 internações onde se esperavam 1 a 2. Setores assim, com muitas internações em poucos endereços, costumam refletir um único serviço ou instituição que registra o próprio CEP (por exemplo, instituições de longa permanência), abaixo do limiar de 50 internações do controle de qualidade. A escala de cores é dominada por esses poucos setores; a maioria tem risco suavizado abaixo de 1 (mediana de 0,68).
+
+```{r fig-coef, echo=FALSE, eval=TRUE}
+mostra_fig("ec05_coeficientes")
+```
+
+**Figura 8.** Efeitos fixos do modelo (média posterior e IC95%, na escala do log do risco relativo, por 1 desvio-padrão da covariável).
+
+```{r tab-fixos, echo=FALSE, eval=TRUE}
+if (!is.null(fix)) {
+  t <- fix[fix$term != "(Intercept)", ]
+  tb <- data.frame(
+    Covariável = ifelse(t$term == "dossel_z", "Altura do dossel (por 1 DP)", "PM2.5 (por 1 DP)"),
+    RR = fmt(exp(t$mean), 3),
+    `IC95%` = paste(fmt(exp(t$lower95), 3), "a", fmt(exp(t$upper95), 3)),
+    check.names = FALSE)
+  knitr::kable(tb, align = "lcc")
+}
+```
+
+```{r r-leitura, echo=FALSE, eval=TRUE, results='asis'}
+if (!is.null(fix)) {
+  d <- fix[fix$term == "dossel_z", ]
+  cat(sprintf("**Leitura.** Para cada aumento de 1 desvio-padrão na altura média do dossel, o risco relativo de internação respiratória é de **%s** (IC95%% %s a %s). O intervalo inclui 1: **neste conjunto de dados não há evidência de associação** entre o dossel urbano e as internações respiratórias, depois de considerar a dependência espacial e o PM2.5. O mesmo vale para o PM2.5.",
+              fmt(exp(d$mean), 2), fmt(exp(d$lower95), 2), fmt(exp(d$upper95), 2)))
+}
+```
+
+```{=html}
+<div class="callout callout-important">
+  <strong>Resultado nulo não é prova de ausência de efeito.</strong> Há pelo menos quatro razões para o estudo ter pouco poder aqui: (i) poucas internações por setor (mediana de 1) e um único ano; (ii) o dossel médio do setor mistura ruas arborizadas e quadras construídas; (iii) o PM2.5 de 1 km quase não varia dentro da cidade; (iv) o SIH cobre só internações do SUS, com acesso desigual no espaço. O valor didático do estudo é o <em>pipeline</em>, que roda do microdado ao mapa com funções do pacote.
+</div>
+```
 
 # Limitações
 
