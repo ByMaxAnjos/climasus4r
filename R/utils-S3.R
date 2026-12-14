@@ -81,6 +81,7 @@
   # Gridded / reanalysis data sources
   "era5_land", "era5", "chirps", "fires", "mapbiomas", "prodes", "ndvi",
   "lst", "uhi", "pollution_cams", "pollution_merra2", "pollution_ghap",
+  "meta_tree",
   "worldpop", "nightlights", "dem", "grid"
 )
 

@@ -718,7 +718,7 @@ sus_data_filter_demographics <- function(df,
   }
   muni_meta <- NULL # loaded lazily; reused for zero-row diagnostics
 
-  if (!is.null(city) && length(city) > 0) {
+  if ((!is.null(city) && length(city) > 0) || length(all_muni_codes) > 0) {
     .muni_patterns <- c(
     "residence_municipality_code",
     "municipality_code",
@@ -749,26 +749,30 @@ sus_data_filter_demographics <- function(df,
     "codigo_municipio"
     )
 
-    muni_meta <- get_spatial_municipio_cache(
-      cache_dir = cache_dir,
-      use_cache = use_cache,
-      lang = lang,
-      verbose = verbose
-    )
-
-    resolved <- resolve_city_input_internal(city, muni_meta, lang, verbose)
-
-    if (length(resolved$codes) > 0) {
-      muni_col_check <- find_column(df, .muni_patterns)
-      check_city_uf_internal(
-        df,
-        resolved$codes,
-        muni_col_check,
-        muni_meta,
-        lang,
-        verbose
+    # `city` names need the municipality metadata; explicit `municipality_code`
+    # values alone (city = NULL) must still be filtered (previously ignored).
+    if (!is.null(city) && length(city) > 0) {
+      muni_meta <- get_spatial_municipio_cache(
+        cache_dir = cache_dir,
+        use_cache = use_cache,
+        lang = lang,
+        verbose = verbose
       )
-      all_muni_codes <- unique(c(all_muni_codes, resolved$codes))
+
+      resolved <- resolve_city_input_internal(city, muni_meta, lang, verbose)
+
+      if (length(resolved$codes) > 0) {
+        muni_col_check <- find_column(df, .muni_patterns)
+        check_city_uf_internal(
+          df,
+          resolved$codes,
+          muni_col_check,
+          muni_meta,
+          lang,
+          verbose
+        )
+        all_muni_codes <- unique(c(all_muni_codes, resolved$codes))
+      }
     }
     # Snapshot of available municipality codes BEFORE filtering (for zero-row diagnostic)
     muni_col <- find_column(df, .muni_patterns)

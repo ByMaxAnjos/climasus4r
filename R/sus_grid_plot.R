@@ -21,7 +21,13 @@ utils::globalVariables(c(
 #' Large rasters are automatically downsampled for plotting (see
 #' `max_cells`).
 #'
-#' @param x A `terra::SpatRaster`; a single file path (`"file.tif"`,
+#' @param x A `terra::SpatRaster` (including the clipped canopy raster from
+#'   [sus_grid_meta_tree()] and rasters from [sus_grid_pollution_ghap()]); a
+#'   **`climasus_df` table** returned by [sus_grid_meta_tree()] or
+#'   [sus_grid_pollution_ghap()] (or any data.frame with `code_muni` /
+#'   `code_tract` and a numeric column), drawn as a choropleth (polygons are
+#'   taken from `municipalities` if it is an `sf`, otherwise fetched with `geobr`
+#'   and cached); a single file path (`"file.tif"`,
 #'   `"file.tif.gz"`, `"file.nc"`); or a (named) character vector of file paths,
 #'   as returned by `sus_grid_*()` with `municipalities = NULL` (layers are
 #'   stacked and named by the vector names). Any other class errors; an empty
@@ -31,10 +37,16 @@ utils::globalVariables(c(
 #'   every layer (capped at `max_layers`). Default `1`. A single value only
 #'   (vectors such as `1:3` are not supported); index outside `1:nlyr` or unknown
 #'   name errors.
+#' @param value Character scalar or `NULL`. Only for table input: column to map.
+#'   `NULL` picks it automatically (`canopy_height_*`, `<pollutant>_<agg>`, ...).
+#'   Tables with a `date` column use `layer` to pick a date (index or
+#'   `"YYYY-MM-DD"`) or `"all"` to facet by date.
+#'
 #' @param max_layers Positive integer. Maximum layers drawn when `layer = "all"`; the
 #'   first `max_layers` are kept and a warning is printed. Default `12`.
 #' @param municipalities An `sf` polygon object (e.g. rows from [geobr::read_municipality()]
-#'   or a state polygon) or `NULL` (default). When supplied, the raster is
+#'   or a state polygon) or `NULL` (default). For table input it supplies the
+#'   unit polygons. For rasters, when supplied, the raster is
 #'   reprojected-to-match, cropped and masked to it (cells outside become `NA` and
 #'   are not drawn) and its boundary is overlaid. `NULL` = full raster extent.
 #' @param state_borders Logical scalar. Overlay Brazilian state boundaries (needs `geobr`
@@ -104,6 +116,7 @@ sus_grid_plot <- function(
     diverging      = FALSE,
     palette        = "viridis",
     name           = NULL,
+    value          = NULL,
     max_cells      = 500000,
     title          = NULL,
     subtitle       = NULL,
@@ -129,9 +142,27 @@ sus_grid_plot <- function(
   msg  <- .gridplot_msgs[[lang]]
 
   # ---------------------------------------------------------------------------
+  # 1b. Table input (sus_grid_meta_tree() / sus_grid_pollution_ghap() output)
+  # ---------------------------------------------------------------------------
+  if (is.data.frame(x) && !inherits(x, "SpatRaster")) {
+    return(.gridplot_table(
+      x, layer = layer, max_layers = max_layers, municipalities = municipalities,
+      state_borders = state_borders, diverging = diverging, palette = palette,
+      palette_missing = missing(palette), name = name, value = value,
+      title = title, subtitle = subtitle, caption = caption,
+      base_size = base_size, interactive = interactive, use_cache = use_cache,
+      cache_dir = cache_dir, lang = lang, verbose = verbose, msg = msg))
+  }
+
+  # ---------------------------------------------------------------------------
   # 2.  Resolve input to a SpatRaster
   # ---------------------------------------------------------------------------
   r <- .gridplot_as_raster(x, msg)
+  # canopy rasters are EPSG:3857: reproject so overlays (lon/lat) line up
+  if (!terra::is.lonlat(r)) r <- terra::project(r, "EPSG:4326")
+  auto <- .gridplot_auto_style(names(r)[1], lang)
+  if (missing(palette) && !is.null(auto$palette)) palette <- auto$palette
+  if (is.null(name) && !is.null(auto$label)) name <- auto$label
 
   n_lyr <- terra::nlyr(r)
 
@@ -229,40 +260,7 @@ sus_grid_plot <- function(
   # ---------------------------------------------------------------------------
   rng <- range(df_long$value, na.rm = TRUE)
 
-  fill_scale <- if (diverging) {
-    lim <- max(abs(rng))
-    ggplot2::scale_fill_gradient2(
-      low = "#2166AC", mid = "white", high = "#B2182B", midpoint = 0,
-      limits = c(-lim, lim), name = legend_lbl,
-      guide = ggplot2::guide_colorbar(
-        barwidth = ggplot2::unit(9, "lines"), barheight = ggplot2::unit(0.6, "lines"),
-        title.position = "top", title.hjust = 0.5, ticks = FALSE
-      )
-    )
-  } else if (palette %in% c("viridis", "plasma", "magma", "inferno", "cividis")) {
-    ggplot2::scale_fill_viridis_c(
-      option = palette, name = legend_lbl,
-      guide = ggplot2::guide_colorbar(
-        barwidth = ggplot2::unit(9, "lines"), barheight = ggplot2::unit(0.6, "lines"),
-        title.position = "top", title.hjust = 0.5, ticks = FALSE
-      )
-    )
-  } else {
-    pal_cols <- tryCatch(
-      RColorBrewer::brewer.pal(9, palette),
-      error = function(e) {
-        cli::cli_warn(glue::glue(msg$bad_palette, palette = palette))
-        RColorBrewer::brewer.pal(9, "YlOrRd")
-      }
-    )
-    ggplot2::scale_fill_gradientn(
-      colours = pal_cols, name = legend_lbl,
-      guide = ggplot2::guide_colorbar(
-        barwidth = ggplot2::unit(9, "lines"), barheight = ggplot2::unit(0.6, "lines"),
-        title.position = "top", title.hjust = 0.5, ticks = FALSE
-      )
-    )
-  }
+  fill_scale <- .gridplot_fill_scale(diverging, palette, legend_lbl, rng, msg)
 
   # ---------------------------------------------------------------------------
   # 8.  Titles
@@ -369,7 +367,14 @@ sus_grid_plot <- function(
         cli::cli_abort(glue::glue(msg$file_not_found, path = path))
       }
       gdal_path <- if (endsWith(path, ".gz")) paste0("/vsigzip/", path) else path
-      terra::rast(gdal_path)
+      rr <- terra::rast(gdal_path)
+      # GHAP NetCDFs: the embedded lon/lat drift (~8 km over Brazil); use the
+      # nominal 0.01-degree grid (see sus_grid_pollution_ghap())
+      if (startsWith(basename(path), "GHAP_")) {
+        terra::ext(rr) <- .ghap_nominal_ext(rr)
+        terra::crs(rr) <- "EPSG:4326"
+      }
+      rr
     }
 
     rasters <- lapply(x, read_one)
@@ -385,11 +390,177 @@ sus_grid_plot <- function(
   cli::cli_abort(msg$bad_input_class)
 }
 
+#' Continuous fill scale shared by the raster and table maps
+#' @keywords internal
+#' @noRd
+.gridplot_fill_scale <- function(diverging, palette, legend_lbl, rng, msg) {
+  guide <- ggplot2::guide_colorbar(
+    barwidth = ggplot2::unit(9, "lines"), barheight = ggplot2::unit(0.6, "lines"),
+    title.position = "top", title.hjust = 0.5, ticks = FALSE
+  )
+  if (diverging) {
+    lim <- max(abs(rng))
+    ggplot2::scale_fill_gradient2(
+      low = "#2166AC", mid = "white", high = "#B2182B", midpoint = 0,
+      limits = c(-lim, lim), name = legend_lbl, guide = guide)
+  } else if (palette %in% c("viridis", "plasma", "magma", "inferno", "cividis")) {
+    ggplot2::scale_fill_viridis_c(option = palette, name = legend_lbl, guide = guide)
+  } else {
+    pal_cols <- tryCatch(
+      RColorBrewer::brewer.pal(9, palette),
+      error = function(e) {
+        cli::cli_warn(glue::glue(msg$bad_palette, palette = palette))
+        RColorBrewer::brewer.pal(9, "YlOrRd")
+      })
+    ggplot2::scale_fill_gradientn(colours = pal_cols, name = legend_lbl, guide = guide)
+  }
+}
+
+#' Default palette / legend label for known sus_grid layers
+#' @keywords internal
+#' @noRd
+.gridplot_auto_style <- function(nm, lang = "pt") {
+  nm <- tolower(nm)
+  lab <- function(pt, en, es) switch(lang, pt = pt, en = en, es = es)
+  if (grepl("^canopy_height|^chm", nm)) {
+    return(list(palette = "YlGn",
+                label = lab("Altura do dossel (m)", "Canopy height (m)", "Altura del dosel (m)")))
+  }
+  if (grepl("^canopy_cover", nm)) {
+    return(list(palette = "YlGn", label = lab("Cobertura arbórea (%)", "Canopy cover (%)", "Cobertura arbórea (%)")))
+  }
+  if (grepl("^pm25", nm)) return(list(palette = "YlOrRd", label = "PM2.5 (µg/m³)"))
+  if (grepl("^no2", nm))  return(list(palette = "YlOrRd", label = "NO2 (µg/m³)"))
+  if (grepl("^o3", nm))   return(list(palette = "YlOrRd", label = "O3 (ppb)"))
+  if (grepl("^co(_|$)", nm)) return(list(palette = "YlOrRd", label = "CO (mg/m³)"))
+  list(palette = NULL, label = NULL)
+}
+
+#' Choropleth of a sus_grid_*() table (municipality or census tract)
+#' @keywords internal
+#' @noRd
+.gridplot_table <- function(x, layer, max_layers, municipalities, state_borders,
+                            diverging, palette, palette_missing, name, value,
+                            title, subtitle, caption, base_size, interactive,
+                            use_cache, cache_dir, lang, verbose, msg) {
+  rlang::check_installed("sf", reason = "required to map table input.")
+  x <- as.data.frame(x)
+  tract <- intersect(c("code_tract", "CD_SETOR"), names(x))[1]
+  mode  <- if (!is.na(tract)) "tract" else "muni"
+  id_col <- if (mode == "tract") tract else intersect(c("code_muni", "CD_MUN", "code_municipality"), names(x))[1]
+  if (is.na(id_col)) cli::cli_abort(msg$table_no_ids)
+  x$.id <- as.character(x[[id_col]])
+  if (mode == "muni") x$.id <- substr(x$.id, 1L, 7L)
+
+  # value column
+  if (is.null(value)) {
+    num <- names(x)[vapply(x, is.numeric, logical(1))]
+    num0 <- setdiff(num, c("n", "year", "month"))
+    num <- setdiff(num0, "canopy_cover_pct")
+    if (length(num) == 0) num <- num0
+    pref <- grep("^canopy_height_|_(mean|sum|median|min|max)$", num, value = TRUE)
+    value <- c(pref, num)[1]
+  }
+  if (is.na(value) || !value %in% names(x)) cli::cli_abort(msg$table_no_value)
+
+  # date selection
+  facet <- FALSE
+  if ("date" %in% names(x) && dplyr::n_distinct(x$date) > 1) {
+    dts <- sort(unique(x$date))
+    if (identical(layer, "all")) {
+      facet <- TRUE
+      if (length(dts) > max_layers) {
+        if (verbose) cli::cli_alert_warning(glue::glue(msg$too_many_layers, n = length(dts), max = max_layers))
+        dts <- dts[seq_len(max_layers)]
+      }
+      x <- x[x$date %in% dts, ]
+    } else {
+      pick <- if (is.character(layer)) as.Date(layer) else dts[as.integer(layer)]
+      if (length(pick) != 1 || is.na(pick) || !pick %in% dts) {
+        cli::cli_abort(msg$layer_not_found)
+      }
+      x <- x[x$date == pick, ]
+    }
+  }
+
+  # polygons
+  ids_df <- stats::setNames(data.frame(unique(x$.id), stringsAsFactors = FALSE),
+                            if (mode == "tract") "code_tract" else "code_muni")
+  if (inherits(municipalities, "sf")) {
+    geo_in <- municipalities
+    if (mode == "tract" && !"code_tract" %in% names(geo_in) && !"CD_SETOR" %in% names(geo_in)) {
+      cli::cli_abort(msg$table_geom_ids)
+    }
+  } else {
+    geo_in <- ids_df
+  }
+  units <- .ghap_prepare_units(geo_in, cache_dir, use_cache, verbose, .ghap_msgs[[lang]])$units
+  geo <- merge(units, x[c(".id", value, if (facet) "date")], by.x = "code_muni", by.y = ".id")
+  if (nrow(geo) == 0) cli::cli_abort(msg$no_data)
+  geo$.value <- geo[[value]]
+  if (all(is.na(geo$.value))) cli::cli_abort(msg$no_data)
+
+  auto <- .gridplot_auto_style(value, lang)
+  if (palette_missing && !is.null(auto$palette)) palette <- auto$palette
+  legend_lbl <- name %||% auto$label %||% value
+  fill_scale <- .gridplot_fill_scale(diverging, palette, legend_lbl,
+                                     range(geo$.value, na.rm = TRUE), msg)
+
+  state_sf <- NULL
+  if (state_borders && requireNamespace("geobr", quietly = TRUE)) {
+    state_sf <- tryCatch(
+      sf::st_transform(get_spatial_data_with_cache(
+        level = "state", year = 2020, cache_dir = cache_dir,
+        use_cache = use_cache, lang = lang, verbose = FALSE), 4326),
+      error = function(e) NULL)
+  }
+
+  p <- ggplot2::ggplot()
+  if (!is.null(state_sf)) {
+    p <- p + ggplot2::geom_sf(data = state_sf, fill = NA, color = "#4A4A4A",
+                              linewidth = 0.3, inherit.aes = FALSE)
+  }
+  p <- p +
+    ggplot2::geom_sf(data = geo, ggplot2::aes(fill = .data$.value),
+                     color = "white", linewidth = if (mode == "tract") 0.05 else 0.15) +
+    fill_scale +
+    ggplot2::coord_sf(xlim = sf::st_bbox(geo)[c("xmin", "xmax")],
+                      ylim = sf::st_bbox(geo)[c("ymin", "ymax")], expand = TRUE) +
+    ggplot2::labs(
+      title = title %||% msg$table_title,
+      subtitle = subtitle %||% glue::glue(msg$table_subtitle,
+                   n = nrow(geo) / if (facet) dplyr::n_distinct(geo$date) else 1,
+                   unit = if (mode == "tract") msg$unit_tract else msg$unit_muni),
+      caption = caption %||% msg$default_caption) +
+    ggplot2::theme_void(base_size = base_size) +
+    ggplot2::theme(
+      legend.position = "bottom",
+      legend.title = ggplot2::element_text(face = "bold", size = base_size - 1),
+      plot.title = ggplot2::element_text(face = "bold", size = base_size + 1, hjust = 0),
+      plot.subtitle = ggplot2::element_text(colour = "grey45", size = base_size * 0.88, hjust = 0),
+      plot.caption = ggplot2::element_text(size = base_size - 2, color = "#888888", hjust = 1),
+      strip.text = ggplot2::element_text(face = "bold", size = base_size))
+  if (facet) p <- p + ggplot2::facet_wrap(~date)
+  if (verbose) cli::cli_alert_success(glue::glue(msg$done, n = if (facet) dplyr::n_distinct(geo$date) else 1))
+  if (interactive) {
+    rlang::check_installed("plotly", reason = "required when interactive = TRUE.")
+    return(plotly::ggplotly(p))
+  }
+  p
+}
+
 #' Multilingual messages for sus_grid_plot()
 #' @keywords internal
 #' @noRd
 .gridplot_msgs <- list(
   pt = list(
+    table_no_ids      = "A tabela precisa ter {.field code_muni} ou {.field code_tract}.",
+    table_no_value    = "Coluna {.val {value}} n\u00e3o encontrada (ou nenhuma coluna num\u00e9rica).",
+    table_geom_ids    = "O {.cls sf} em {.arg municipalities} precisa ter {.field code_tract} para tabelas por setor.",
+    table_title       = "Mapa por unidade espacial",
+    table_subtitle    = "{n} {unit}",
+    unit_tract        = "setor(es) censit\u00e1rio(s)",
+    unit_muni         = "munic\u00edpio(s)",
     default_title    = "Mapa de Grade Climatica/Ambiental",
     default_subtitle  = "Camada: {layer} | {n} camada(s) disponivel(is)",
     default_subtitle_all = "{n} camada(s) exibida(s)",
@@ -408,6 +579,13 @@ sus_grid_plot <- function(
     done              = "Mapa gerado ({n} camada(s))."
   ),
   en = list(
+    table_no_ids      = "The table needs a {.field code_muni} or {.field code_tract} column.",
+    table_no_value    = "Column {.val {value}} not found (or no numeric column).",
+    table_geom_ids    = "The {.cls sf} in {.arg municipalities} needs {.field code_tract} for tract-level tables.",
+    table_title       = "Map by spatial unit",
+    table_subtitle    = "{n} {unit}",
+    unit_tract        = "census tract(s)",
+    unit_muni         = "municipality/ies",
     default_title     = "Climate/Environmental Grid Map",
     default_subtitle   = "Layer: {layer} | {n} layer(s) available",
     default_subtitle_all = "{n} layer(s) shown",
@@ -426,6 +604,13 @@ sus_grid_plot <- function(
     done               = "Map generated ({n} layer(s))."
   ),
   es = list(
+    table_no_ids      = "La tabla necesita una columna {.field code_muni} o {.field code_tract}.",
+    table_no_value    = "Columna {.val {value}} no encontrada (o sin columnas num\u00e9ricas).",
+    table_geom_ids    = "El {.cls sf} en {.arg municipalities} necesita {.field code_tract} para tablas por sector.",
+    table_title       = "Mapa por unidad espacial",
+    table_subtitle    = "{n} {unit}",
+    unit_tract        = "sector(es) censal(es)",
+    unit_muni         = "municipio(s)",
     default_title      = "Mapa de Grilla Climatica/Ambiental",
     default_subtitle    = "Capa: {layer} | {n} capa(s) disponible(s)",
     default_subtitle_all = "{n} capa(s) mostrada(s)",
