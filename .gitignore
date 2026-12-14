@@ -31,3 +31,6 @@ climasus4r.Rcheck/Rplots.pdf
 
 # Artefatos grandes de dados brutos gerados pelos scripts de tutorial (> 100 MB)
 vignettes-pt/dados/caso_base_importado.rds
+
+# Lowe et al. (2021) benchmark: large intermediate files
+inst/paper/benchmark/data/lowe2021/

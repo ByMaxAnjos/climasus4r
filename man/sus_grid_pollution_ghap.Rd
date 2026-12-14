@@ -15,40 +15,54 @@ sus_grid_pollution_ghap(
   crop_brazil = TRUE,
   use_cache = TRUE,
   cache_dir = "~/.climasus4r_cache/ghap",
+  remote_subset = TRUE,
+  geotiff_path = NULL,
   lang = "pt",
   verbose = TRUE
 )
 }
 \arguments{
-\item{pollutants}{Character vector, or the single string \code{"all"} (= all three below).
-Accepted: \code{"pm25"} (default), \code{"o3"}, \code{"co"}; e.g. \code{c("pm25", "o3")}.
-\code{"no2"} is dropped with a warning (not released); other values error, and
-error if nothing valid remains.}
+\item{pollutants}{Character vector, or the single string \code{"all"} (= all four below).
+Accepted: \code{"pm25"} (default), \code{"no2"}, \code{"o3"}, \code{"co"}; e.g.
+\code{c("pm25", "no2")}. Other values error.}
 
 \item{resolution}{Character scalar: \code{"daily"}, \code{"monthly"} (default) or \code{"annual"}
-(other values error). Currently every supported pollutant is only served
-annually, so \code{"daily"} and \code{"monthly"} fall back to \code{"annual"} with a warning;
-the annual value is assigned to January 1st of each year. (Legacy daily/monthly
-PM2.5 ZIP handling remains in the code but is not reachable.)}
+(other values error). PM2.5 supports all three (daily/monthly V2: 2000-2022) and NO2 (daily/monthly
+2018-2022, V1; 2018 starts in July); O3 and CO are published annually
+only and always fall back to \code{"annual"} with a warning (the code is ready
+to enable their daily/monthly series once published: see \code{.ghap_records}).
+PM2.5 daily files are monthly ZIPs of ~3 GB (one NetCDF per day), so the
+first download is slow; they are cached. The first requested file of each
+year is probed: if it is unreachable, that year falls back to the annual
+product with a warning (annual value dated January 1st).
+The resolution actually used is recorded in \code{sus_meta(x, "resolution")}.}
 
 \item{years}{Numeric vector or \code{NULL}. Accepted forms: scalar (\code{2020}), range
 (\code{2018:2022}) or explicit vector (\code{c(2019, 2022)} = exactly those two
 years, NOT the range -- use \code{2019:2022}). Per pollutant (annual): PM2.5
-2000-2022, O3 2000-2020, CO 2019-2022. Years unavailable for a pollutant are
+2000-2022, NO2 2019-2022, O3 2000-2020, CO 2019-2022 (daily/monthly: PM2.5
+2000-2022, NO2 2018-2022). Years unavailable for a pollutant are
 NOT an error: a warning is issued and they are dropped (a pollutant with no
 valid year is skipped). \code{NULL} (default) = all available years of each
 pollutant.}
 
 \item{months}{Numeric vector of months (1-12), e.g. \code{1:3}, \code{c(1, 7)}. Default
-\code{1:12}. Only relevant for monthly/daily source files, which are not served
-currently (annual fallback), so it has no practical effect. Values outside
-1-12 or \code{NA} error.}
+\code{1:12}. Used for \code{"monthly"} and \code{"daily"} PM2.5/NO2 (ignored for annual
+products). Values outside 1-12 or \code{NA} error.}
 
-\item{municipalities}{An \code{sf} polygon object (e.g. from \code{\link[geobr:read_municipality]{geobr::read_municipality()}})
-or \code{NULL} (default). Non-\code{sf} input errors. When provided, requires \code{terra}
-and \code{exactextractr}; rasters are aggregated per polygon and a \code{climasus_df} is
-returned. If \code{NULL}, file paths or a \code{SpatRaster} are returned (see
-\code{raster_area}).}
+\item{municipalities}{Spatial units, or \code{NULL} (default). Accepted:
+\itemize{
+\item an \code{sf} polygon object (e.g. from \code{\link[geobr:read_municipality]{geobr::read_municipality()}} or
+\code{\link[geobr:read_census_tract]{geobr::read_census_tract()}}); duplicated units are dropped;
+\item a \code{climasus_df} / data.frame \strong{without geometry} containing
+\code{code_muni} (6 or 7 digits) or \code{code_tract} (\code{CD_SETOR}); polygons are
+fetched with \code{geobr} (2022 boundaries, cached under \code{cache_dir}).
+}
+If a tract column is present, aggregation is per census tract and the
+result has \code{code_tract} and \code{code_muni}; otherwise per municipality
+(\code{code_muni}). When provided, requires \code{terra} and \code{exactextractr}; a
+\code{climasus_df} is returned. If \code{NULL}, file paths or a \code{SpatRaster} are
+returned (see \code{raster_area}).}
 
 \item{raster_area}{Only used when \code{municipalities = NULL}. One of:
 \itemize{
@@ -63,21 +77,11 @@ the state boundary via \code{geobr} (cached) and crop/mask to it.
 Ignored (file-path behavior takes precedence) if \code{municipalities} is
 provided.
 
-IMPORTANT limitation: for \code{resolution = "daily"} requests, each monthly
-ZIP contains one NetCDF file per day. Extracting and stacking every
-daily file into the returned raster would require decompressing
-multi-gigabyte archives on every call, so this option instead extracts
-and returns only the FIRST available day of each requested
-pollutant/month as a representative sample -- the returned raster is
-NOT the full daily time series. Users who need the complete daily
-series should extract the cached ZIP themselves (see the file paths
-returned when \code{raster_area = FALSE}), or request narrower month
-ranges and read the daily NetCDF files directly. For \code{"monthly"} and
-\code{"annual"} resolutions the underlying NetCDF file is read directly
-(no ZIP involved), but only its first layer is used per requested
-pollutant/month/year for the same reason: to keep this option
-lightweight and predictable rather than silently building a large
-multi-day stack.}
+The returned \code{SpatRaster} is the full time series: one layer per day
+(daily), month (monthly) or year (annual) and pollutant, named
+\verb{<pollutant>_<YYYYMMDD>} with \code{terra::time()} set. Daily series are large
+(each monthly ZIP is ~3 GB and holds one NetCDF per day): give a small
+area (\code{sf} or state code) so layers are cropped as they are read.}
 
 \item{agg_fun}{Character scalar. Spatial aggregation for
 \code{exactextractr::exact_extract()}: \code{"mean"} (default, area-weighted), \code{"sum"},
@@ -93,6 +97,22 @@ and municipality-level Parquet caches; \code{FALSE} recomputes.}
 \item{cache_dir}{Character scalar. Root cache directory, with one sub-directory per
 pollutant. Default \code{"~/.climasus4r_cache/ghap"}.}
 
+\item{remote_subset}{Logical scalar. Default \code{TRUE}. For \strong{daily} products
+(monthly ZIPs of ~3 GB), do not download the ZIP: read only the bounding
+box of the requested units, per day, straight from Zenodo with HTTP range
+requests (GDAL \verb{/vsizip//vsicurl/}; the NetCDF files are chunked), about
+seconds per day instead of hours. Used only when \code{municipalities} or
+\code{raster_area} is given (the \code{raster_area = FALSE} file-path mode always
+downloads). A ZIP already in the cache is used locally. Set \code{FALSE} to
+force the full download. Monthly/annual files (60-90 MB) are always
+downloaded and cached.}
+
+\item{geotiff_path}{Character scalar or \code{NULL} (default). Only used in raster
+mode (\code{municipalities = NULL} and \code{raster_area} not \code{FALSE}): path of a
+multi-band GeoTIFF (\code{.tif} appended if missing) where the full time-series
+stack is written. Bands are named \verb{<pollutant>_<YYYYMMDD>} (one per day,
+month or year, per \code{resolution}). The \code{SpatRaster} is also returned.}
+
 \item{lang}{Character scalar. Message language: \code{"pt"} (default), \code{"en"} or
 \code{"es"}; other values error.}
 
@@ -106,10 +126,9 @@ columns \code{code_muni}, \code{date}, and one column per pollutant (e.g.,
 \code{type = "pollution_ghap"}.
 \item If \code{municipalities = NULL}: a named character vector of paths to
 the cached NetCDF files, or, per \code{raster_area}, an in-memory
-\code{terra::SpatRaster} with one layer per requested pollutant/month,
-each layer being a single representative day (see \code{raster_area}
-for details and limitations), optionally cropped and masked to an
-area of interest.
+\code{terra::SpatRaster} time series (one layer per day/month/year and
+pollutant, see \code{raster_area}), optionally cropped and masked to an
+area of interest and written to \code{geotiff_path}.
 }
 }
 \description{
@@ -124,10 +143,10 @@ and the result is stored as a Parquet cache for fast subsequent access.
 
 Available pollutants and temporal coverage:
 \itemize{
-\item \strong{PM2.5} (\code{"pm25"}) -- annual only (V2), 2000-2022, 1 km, \eqn{\mu g/m^3}
+\item \strong{PM2.5} (\code{"pm25"}) -- daily, monthly and annual (V2), 2000-2022, 1 km, \eqn{\mu g/m^3}
 \item \strong{O3} (\code{"o3"}) -- annual only, 2000-2020, 10 km, ppb
 \item \strong{CO} (\code{"co"}) -- annual only, 2019-2022, 1 km, mg/m\eqn{^3}
-\item \strong{NO2} (\code{"no2"}) -- data not yet publicly released
+\item \strong{NO2} (\code{"no2"}) -- daily, monthly (2018-07 to 2022) and annual (2019-2022), 1 km, \eqn{\mu g/m^3}
 }
 
 When \code{municipalities} is provided the function returns a \code{climasus_df} at
@@ -158,7 +177,7 @@ Install with \code{install.packages(c("terra", "exactextractr"))}.
 library(geobr)
 mt_mun <- read_municipality(code_muni = "MT", year = 2020)
 
-# PM2.5 for Mato Grosso, 2020 (monthly requests fall back to annual)
+# PM2.5 for Mato Grosso, 2020 (monthly V2 NetCDF files)
 ghap <- sus_grid_pollution_ghap(
   pollutants    = "pm25",
   resolution    = "monthly",

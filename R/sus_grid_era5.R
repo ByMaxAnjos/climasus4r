@@ -563,7 +563,7 @@ sus_grid_era5 <- function(
   "1998" = 10033835L, "1999" = 10033983L, "2000" = 10033995L,
   "2001" = 10034036L, "2002" = 10034077L, "2003" = 10034110L,
   "2004" = 10034145L, "2005" = 10034179L, "2006" = 10034204L,
-  "2007" = 10034283L, "2008" = 10034323L, "2009" = 10034370L,
+  "2007" = 10034283L, "2008" = 10034322L, "2009" = 10034370L,
   "2010" = 10034386L, "2011" = 10034412L, "2012" = 10034443L,
   "2013" = 10034494L, "2014" = 10034523L, "2015" = 10034541L,
   "2016" = 10034598L, "2017" = 10034630L, "2018" = 10036123L,
@@ -750,6 +750,8 @@ sus_grid_era5 <- function(
     cli::cli_alert_info(glue::glue(msg$download_file, filename = filename))
   }
 
+  old_opts <- options(timeout = max(3600, getOption("timeout")))  # files are ~85 MB; default 60 s fails
+  on.exit(options(old_opts), add = TRUE)
   # Download
   tryCatch({
     utils::download.file(

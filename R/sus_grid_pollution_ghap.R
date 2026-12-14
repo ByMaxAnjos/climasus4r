@@ -20,45 +20,57 @@ utils::globalVariables(c(
 #'
 #' Available pollutants and temporal coverage:
 #' \itemize{
-#'   \item **PM2.5** (`"pm25"`) -- annual only (V2), 2000-2022, 1 km, \eqn{\mu g/m^3}
+#'   \item **PM2.5** (`"pm25"`) -- daily, monthly and annual (V2), 2000-2022, 1 km, \eqn{\mu g/m^3}
 #'   \item **O3** (`"o3"`) -- annual only, 2000-2020, 10 km, ppb
 #'   \item **CO** (`"co"`) -- annual only, 2019-2022, 1 km, mg/m\eqn{^3}
-#'   \item **NO2** (`"no2"`) -- data not yet publicly released
+#'   \item **NO2** (`"no2"`) -- daily, monthly (2018-07 to 2022) and annual (2019-2022), 1 km, \eqn{\mu g/m^3}
 #' }
 #'
 #' When `municipalities` is provided the function returns a `climasus_df` at
 #' `stage = "climate"`, `type = "pollution_ghap"`, compatible with
 #' [sus_climate_anomaly()], [sus_climate_aggregate()], and [sus_mod_dlnm()].
 #'
-#' @param pollutants Character vector, or the single string `"all"` (= all three below).
-#'   Accepted: `"pm25"` (default), `"o3"`, `"co"`; e.g. `c("pm25", "o3")`.
-#'   `"no2"` is dropped with a warning (not released); other values error, and
-#'   error if nothing valid remains.
+#' @param pollutants Character vector, or the single string `"all"` (= all four below).
+#'   Accepted: `"pm25"` (default), `"no2"`, `"o3"`, `"co"`; e.g.
+#'   `c("pm25", "no2")`. Other values error.
 #'
 #' @param resolution Character scalar: `"daily"`, `"monthly"` (default) or `"annual"`
-#'   (other values error). Currently every supported pollutant is only served
-#'   annually, so `"daily"` and `"monthly"` fall back to `"annual"` with a warning;
-#'   the annual value is assigned to January 1st of each year. (Legacy daily/monthly
-#'   PM2.5 ZIP handling remains in the code but is not reachable.)
+#'   (other values error). PM2.5 supports all three (daily/monthly V2: 2000-2022) and NO2 (daily/monthly
+#'   2018-2022, V1; 2018 starts in July); O3 and CO are published annually
+#'   only and always fall back to `"annual"` with a warning (the code is ready
+#'   to enable their daily/monthly series once published: see `.ghap_records`).
+#'   PM2.5 daily files are monthly ZIPs of ~3 GB (one NetCDF per day), so the
+#'   first download is slow; they are cached. The first requested file of each
+#'   year is probed: if it is unreachable, that year falls back to the annual
+#'   product with a warning (annual value dated January 1st).
+#'   The resolution actually used is recorded in `sus_meta(x, "resolution")`.
 #'
 #' @param years Numeric vector or `NULL`. Accepted forms: scalar (`2020`), range
 #'   (`2018:2022`) or explicit vector (`c(2019, 2022)` = exactly those two
 #'   years, NOT the range -- use `2019:2022`). Per pollutant (annual): PM2.5
-#'   2000-2022, O3 2000-2020, CO 2019-2022. Years unavailable for a pollutant are
+#'   2000-2022, NO2 2019-2022, O3 2000-2020, CO 2019-2022 (daily/monthly: PM2.5
+#'   2000-2022, NO2 2018-2022). Years unavailable for a pollutant are
 #'   NOT an error: a warning is issued and they are dropped (a pollutant with no
 #'   valid year is skipped). `NULL` (default) = all available years of each
 #'   pollutant.
 #'
 #' @param months Numeric vector of months (1-12), e.g. `1:3`, `c(1, 7)`. Default
-#'   `1:12`. Only relevant for monthly/daily source files, which are not served
-#'   currently (annual fallback), so it has no practical effect. Values outside
-#'   1-12 or `NA` error.
+#'   `1:12`. Used for `"monthly"` and `"daily"` PM2.5/NO2 (ignored for annual
+#'   products). Values outside 1-12 or `NA` error.
 #'
-#' @param municipalities An `sf` polygon object (e.g. from [geobr::read_municipality()])
-#'   or `NULL` (default). Non-`sf` input errors. When provided, requires `terra`
-#'   and `exactextractr`; rasters are aggregated per polygon and a `climasus_df` is
-#'   returned. If `NULL`, file paths or a `SpatRaster` are returned (see
-#'   `raster_area`).
+#' @param municipalities Spatial units, or `NULL` (default). Accepted:
+#'   \itemize{
+#'     \item an `sf` polygon object (e.g. from [geobr::read_municipality()] or
+#'       [geobr::read_census_tract()]); duplicated units are dropped;
+#'     \item a `climasus_df` / data.frame **without geometry** containing
+#'       `code_muni` (6 or 7 digits) or `code_tract` (`CD_SETOR`); polygons are
+#'       fetched with `geobr` (2022 boundaries, cached under `cache_dir`).
+#'   }
+#'   If a tract column is present, aggregation is per census tract and the
+#'   result has `code_tract` and `code_muni`; otherwise per municipality
+#'   (`code_muni`). When provided, requires `terra` and `exactextractr`; a
+#'   `climasus_df` is returned. If `NULL`, file paths or a `SpatRaster` are
+#'   returned (see `raster_area`).
 #'
 #' @param raster_area Only used when `municipalities = NULL`. One of:
 #'   \itemize{
@@ -73,21 +85,11 @@ utils::globalVariables(c(
 #'   Ignored (file-path behavior takes precedence) if `municipalities` is
 #'   provided.
 #'
-#'   IMPORTANT limitation: for `resolution = "daily"` requests, each monthly
-#'   ZIP contains one NetCDF file per day. Extracting and stacking every
-#'   daily file into the returned raster would require decompressing
-#'   multi-gigabyte archives on every call, so this option instead extracts
-#'   and returns only the FIRST available day of each requested
-#'   pollutant/month as a representative sample -- the returned raster is
-#'   NOT the full daily time series. Users who need the complete daily
-#'   series should extract the cached ZIP themselves (see the file paths
-#'   returned when `raster_area = FALSE`), or request narrower month
-#'   ranges and read the daily NetCDF files directly. For `"monthly"` and
-#'   `"annual"` resolutions the underlying NetCDF file is read directly
-#'   (no ZIP involved), but only its first layer is used per requested
-#'   pollutant/month/year for the same reason: to keep this option
-#'   lightweight and predictable rather than silently building a large
-#'   multi-day stack.
+#'   The returned `SpatRaster` is the full time series: one layer per day
+#'   (daily), month (monthly) or year (annual) and pollutant, named
+#'   `<pollutant>_<YYYYMMDD>` with `terra::time()` set. Daily series are large
+#'   (each monthly ZIP is ~3 GB and holds one NetCDF per day): give a small
+#'   area (`sf` or state code) so layers are cropped as they are read.
 #'
 #' @param agg_fun Character scalar. Spatial aggregation for
 #'   `exactextractr::exact_extract()`: `"mean"` (default, area-weighted), `"sum"`,
@@ -103,6 +105,22 @@ utils::globalVariables(c(
 #' @param cache_dir Character scalar. Root cache directory, with one sub-directory per
 #'   pollutant. Default `"~/.climasus4r_cache/ghap"`.
 #'
+#' @param remote_subset Logical scalar. Default `TRUE`. For **daily** products
+#'   (monthly ZIPs of ~3 GB), do not download the ZIP: read only the bounding
+#'   box of the requested units, per day, straight from Zenodo with HTTP range
+#'   requests (GDAL `/vsizip//vsicurl/`; the NetCDF files are chunked), about
+#'   seconds per day instead of hours. Used only when `municipalities` or
+#'   `raster_area` is given (the `raster_area = FALSE` file-path mode always
+#'   downloads). A ZIP already in the cache is used locally. Set `FALSE` to
+#'   force the full download. Monthly/annual files (60-90 MB) are always
+#'   downloaded and cached.
+#'
+#' @param geotiff_path Character scalar or `NULL` (default). Only used in raster
+#'   mode (`municipalities = NULL` and `raster_area` not `FALSE`): path of a
+#'   multi-band GeoTIFF (`.tif` appended if missing) where the full time-series
+#'   stack is written. Bands are named `<pollutant>_<YYYYMMDD>` (one per day,
+#'   month or year, per `resolution`). The `SpatRaster` is also returned.
+#'
 #' @param lang Character scalar. Message language: `"pt"` (default), `"en"` or
 #'   `"es"`; other values error.
 #'
@@ -116,10 +134,9 @@ utils::globalVariables(c(
 #'     `type = "pollution_ghap"`.
 #'   \item If `municipalities = NULL`: a named character vector of paths to
 #'     the cached NetCDF files, or, per `raster_area`, an in-memory
-#'     `terra::SpatRaster` with one layer per requested pollutant/month,
-#'     each layer being a single representative day (see `raster_area`
-#'     for details and limitations), optionally cropped and masked to an
-#'     area of interest.
+#'     `terra::SpatRaster` time series (one layer per day/month/year and
+#'     pollutant, see `raster_area`), optionally cropped and masked to an
+#'     area of interest and written to `geotiff_path`.
 #' }
 #'
 #' @section Data source:
@@ -142,7 +159,7 @@ utils::globalVariables(c(
 #' library(geobr)
 #' mt_mun <- read_municipality(code_muni = "MT", year = 2020)
 #'
-#' # PM2.5 for Mato Grosso, 2020 (monthly requests fall back to annual)
+#' # PM2.5 for Mato Grosso, 2020 (monthly V2 NetCDF files)
 #' ghap <- sus_grid_pollution_ghap(
 #'   pollutants    = "pm25",
 #'   resolution    = "monthly",
@@ -185,6 +202,8 @@ sus_grid_pollution_ghap <- function(
     crop_brazil   = TRUE,
     use_cache     = TRUE,
     cache_dir     = "~/.climasus4r_cache/ghap",
+    remote_subset = TRUE,
+    geotiff_path  = NULL,
     lang          = "pt",
     verbose       = TRUE) {
 
@@ -196,18 +215,14 @@ sus_grid_pollution_ghap <- function(
   msg <- .ghap_msgs[[lang]]
 
   # Pollutants
-  valid_pollutants <- c("pm25", "o3", "co")
+  valid_pollutants <- c("pm25", "no2", "o3", "co")
   if (identical(pollutants, "all")) {
     pollutants <- valid_pollutants
   } else {
     if (!is.character(pollutants) || length(pollutants) == 0) {
       cli::cli_abort(msg$invalid_pollutants_type)
     }
-    # Flag NO2 specifically
-    if ("no2" %in% tolower(pollutants)) {
-      cli::cli_alert_warning(msg$no2_unavailable)
-      pollutants <- setdiff(pollutants, c("no2", "NO2"))
-    }
+    pollutants <- unique(tolower(pollutants))
     bad <- paste(setdiff(pollutants, valid_pollutants), collapse = ", ")
     if (nchar(bad) > 0) {
       valid <- paste(valid_pollutants, collapse = ", ")
@@ -236,7 +251,9 @@ sus_grid_pollution_ghap <- function(
   # Municipalities
   if (!is.null(municipalities)) {
     if (!requireNamespace("sf", quietly = TRUE)) cli::cli_abort(msg$need_sf)
-    if (!inherits(municipalities, "sf"))        cli::cli_abort(msg$muni_not_sf)
+    if (!inherits(municipalities, "sf") && !is.data.frame(municipalities)) {
+      cli::cli_abort(msg$muni_not_sf)
+    }
     rlang::check_installed("terra",
       reason = "to read GHAP NetCDF raster files")
     rlang::check_installed("exactextractr",
@@ -263,23 +280,29 @@ sus_grid_pollution_ghap <- function(
 
   # \u2500\u2500 2. Build download manifest \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
   # Auto-adjust resolution for pollutants that only have annual data
-  # ponytail: Zenodo removed the PM2.5 monthly/daily V1 files; only annual V2 remains
-  annual_only <- c("pm25", "o3", "co")
+  # PM2.5 V2 has daily (ZIP), monthly and annual files; O3/CO are annual only
   manifest_rows <- list()
-  # Parquet cache key: municipalities + agg + crop (see .grid_cache_key)
+  # Normalise `municipalities` (sf, or climasus_df/data.frame with code_muni /
+  # code_tract) into an sf of unique units; id_mode is "muni" or "tract".
+  id_mode <- "muni"
+  if (!is.null(municipalities)) {
+    prep <- .ghap_prepare_units(municipalities, cache_dir, use_cache, verbose, msg)
+    municipalities <- prep$units
+    id_mode        <- prep$id_mode
+  }
+  # Parquet cache key: unit ids + agg + crop (see .grid_cache_key)
   ckey <- .grid_cache_key(
-    if (!is.null(municipalities)) municipalities[[.ghap_detect_muni_col(municipalities)]],
-    agg_fun = agg_fun, crop_brazil = crop_brazil)
+    if (!is.null(municipalities)) municipalities$code_muni,
+    agg_fun = agg_fun, crop_brazil = crop_brazil, grid = "nominal001")
+
+  remote_use <- isTRUE(remote_subset) &&
+    (!is.null(municipalities) || !isFALSE(raster_area))
 
   for (p in pollutants) {
     p_res <- resolution
-    if (p %in% annual_only && p_res %in% c("monthly", "daily")) {
-      cli::cli_alert_warning(
-        glue::glue(msg$fallback_annual, pollutant = toupper(p)))
-      p_res <- "annual"
-    }
-    # daily resolution only available for PM2.5
-    if (p_res == "daily" && p != "pm25") {
+    # O3 and CO only exist as annual products; PM2.5 also has daily/monthly
+    # (attempted below, with a per-year fallback to annual if unreachable).
+    if (is.null(.ghap_avail_years[[p]][[p_res]])) {
       cli::cli_alert_warning(
         glue::glue(msg$fallback_annual, pollutant = toupper(p)))
       p_res <- "annual"
@@ -304,8 +327,43 @@ sus_grid_pollution_ghap <- function(
     }
 
     for (yr in req_years) {
-      if (p_res == "daily") {
-        for (mo in months) {
+      yr_res <- p_res
+      yr_months <- months[months >= .ghap_first_month(p, yr)]
+      if (yr_res != "annual" && length(yr_months) == 0) {
+        cli::cli_alert_warning(glue::glue(
+          msg$no_months, pollutant = toupper(p), year = yr,
+          first = .ghap_first_month(p, yr)))
+        next
+      }
+      if (yr_res != "annual") {
+        # Probe the first requested file; if unreachable, use the annual product.
+        mo1  <- yr_months[1]
+        info <- .ghap_file_info(p, yr_res, yr, mo1)
+        cp   <- if (yr_res == "daily") file.path(cache_dir, p, "daily", info$filename)
+                else file.path(cache_dir, p, info$filename)
+        remote_ok <- FALSE
+        if (file.exists(cp) && !.ghap_is_data_file(cp)) {
+          cli::cli_alert_warning(glue::glue(msg$cache_corrupt, filename = basename(cp)))
+          unlink(cp)
+        }
+        if (yr_res == "daily" && remote_use && !file.exists(cp)) {
+          remote_ok <- .ghap_remote_ok(info)
+        } else {
+          .ghap_download_file(info$url, cp, use_cache, verbose, msg, warn = FALSE)
+        }
+        if (!remote_ok && (!file.exists(cp) || file.size(cp) == 0)) {
+          cli::cli_alert_warning(glue::glue(
+            msg$src_unavail, pollutant = toupper(p), year = yr, resolution = yr_res))
+          yr_res <- "annual"
+          if (!yr %in% .ghap_avail_years[[p]][["annual"]]) {
+            cli::cli_alert_warning(glue::glue(
+              msg$no_annual, pollutant = toupper(p), year = yr))
+            next
+          }
+        }
+      }
+      if (yr_res == "daily") {
+        for (mo in yr_months) {
           info    <- .ghap_file_info(p, "daily", yr, mo)
           out_col <- paste0(p, "_", agg_fun)
           manifest_rows[[length(manifest_rows) + 1]] <- c(
@@ -324,8 +382,8 @@ sus_grid_pollution_ghap <- function(
                                           sprintf("%02d", mo), "_", ckey, ".parquet"))
           )
         }
-      } else if (p_res == "monthly") {
-        for (mo in months) {
+      } else if (yr_res == "monthly") {
+        for (mo in yr_months) {
           info   <- .ghap_file_info(p, "monthly", yr, mo)
           out_col <- paste0(p, "_", agg_fun)
           manifest_rows[[length(manifest_rows) + 1]] <- c(
@@ -370,6 +428,15 @@ sus_grid_pollution_ghap <- function(
                                      stringsAsFactors = FALSE)))
 
   n_files <- nrow(manifest)
+  # Drop incomplete/corrupt cached files (e.g. interrupted ZIP downloads) so
+  # they are re-downloaded or read remotely instead of failing at unzip().
+  # A *.part file marks a download still in progress and is never touched.
+  for (cp_i in unique(manifest$cache_nc)) {
+    if (file.exists(cp_i) && !.ghap_is_data_file(cp_i)) {
+      cli::cli_alert_warning(glue::glue(msg$cache_corrupt, filename = basename(cp_i)))
+      unlink(cp_i)
+    }
+  }
   if (verbose) {
     cli::cli_h1(msg$title)
     cli::cli_alert_info(glue::glue(msg$download_start, n_files = n_files))
@@ -383,12 +450,15 @@ sus_grid_pollution_ghap <- function(
       if (verbose) {
         cli::cli_alert_success(msg$parquet_cache_hit)
       }
-      return(.ghap_build_result_from_parquet(manifest, municipalities, verbose, msg))
+      return(.ghap_build_result_from_parquet(manifest, id_mode, pollutants,
+                                             resolution, agg_fun, verbose, msg))
     }
   }
 
   # \u2500\u2500 4. Download NetCDF files (with cache) \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
   for (i in seq_len(n_files)) {
+    if (remote_use && manifest$resolution[i] == "daily" &&
+        !file.exists(manifest$cache_nc[i])) next   # read remotely, no download
     .ghap_download_file(
       url        = manifest$url[i],
       cache_path = manifest$cache_nc[i],
@@ -401,12 +471,16 @@ sus_grid_pollution_ghap <- function(
   # \u2500\u2500 5. If no municipalities: return file paths (or raster) \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
   if (is.null(municipalities)) {
     if (!isFALSE(raster_area)) {
-      if (verbose) cli::cli_alert_info(msg$raster_repr_note)
-      r_stack <- .ghap_paths_to_raster(manifest, crop_brazil, verbose, msg)
       area_vect <- .sus_grid_resolve_area(
-        raster_area, terra::crs(r_stack), cache_dir, use_cache, lang, verbose
+        raster_area, "EPSG:4326", cache_dir, use_cache, lang, verbose
       )
-      r_stack <- .sus_grid_crop_mask(r_stack, area_vect)
+      r_stack <- .ghap_paths_to_raster(manifest, crop_brazil, area_vect, verbose, msg,
+                                       remote_use = remote_use)
+      if (!is.null(geotiff_path)) {
+        .ghap_write_geotiff(r_stack, geotiff_path)
+        if (verbose) cli::cli_alert_success(
+          glue::glue(msg$geotiff_written, path = geotiff_path))
+      }
       if (verbose) {
         cli::cli_alert_success(glue::glue(msg$done_raster, n = terra::nlyr(r_stack)))
       }
@@ -424,14 +498,8 @@ sus_grid_pollution_ghap <- function(
   }
 
   # \u2500\u2500 6. Prepare municipalities \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
-  muni_id_col <- .ghap_detect_muni_col(municipalities)
-  if (muni_id_col != "code_muni") {
-    municipalities$code_muni <- as.character(municipalities[[muni_id_col]])
-  } else {
-    municipalities$code_muni <- as.character(municipalities$code_muni)
-  }
-  municipalities$code_muni <- substr(municipalities$code_muni, 1L, 7L)
-  municipalities <- sf::st_transform(municipalities, crs = 4326)
+  # `municipalities` was already normalised by .ghap_prepare_units():
+  # unique units, EPSG:4326, primary id in `code_muni` (tract code if id_mode = "tract").
 
   # Brazil bounding box used to crop before aggregation (pixel -> WGS84 via .ghap_read_and_fix)
   brazil_bbox <- if (crop_brazil) terra::ext(-75, -28, -35, 6) else NULL
@@ -452,7 +520,9 @@ sus_grid_pollution_ghap <- function(
     yr         <- as.integer(manifest$year[i])
     mo_str     <- manifest$month[i]
 
-    if (is.na(nc_path) || !file.exists(nc_path)) {
+    is_remote <- remote_use && manifest$resolution[i] == "daily" &&
+      !is.na(nc_path) && !file.exists(nc_path)
+    if (!is_remote && (is.na(nc_path) || !file.exists(nc_path))) {
       cli::cli_alert_warning(
         glue::glue(msg$skip_missing, filename = manifest$filename[i]))
       next
@@ -473,7 +543,12 @@ sus_grid_pollution_ghap <- function(
               c(-180, 180, -90, 90)
 
       # \u2500\u2500 Daily ZIP branch \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
-      if (endsWith(nc_path, ".zip")) {
+      if (is_remote) {
+        df_i <- .ghap_extract_daily_remote(
+          info_row = manifest[i, ], units = municipalities,
+          agg_fun = agg_fun, out_col = out_col, verbose = verbose, msg = msg)
+        df_i
+      } else if (endsWith(nc_path, ".zip")) {
         df_i <- .ghap_extract_daily_zip(
           zip_path   = nc_path,
           municipalities = municipalities,
@@ -554,7 +629,7 @@ sus_grid_pollution_ghap <- function(
     }, error = function(e) {
       cli::cli_warn(c(
         glue::glue(msg$extract_warn, filename = manifest$filename[i]),
-        "i" = conditionMessage(e)
+        "i" = .ghap_esc(conditionMessage(e))
       ))
       NULL
     })
@@ -582,10 +657,11 @@ sus_grid_pollution_ghap <- function(
     cli::cli_abort(msg$no_data)
   }
 
-  result <- do.call(rbind, result_list)
+  result <- .ghap_bind_results(result_list)
   result <- result[order(result$code_muni, result$date), ]
   rownames(result) <- NULL
-  result <- tibble::as_tibble(result)
+  result <- .ghap_finalize_ids(tibble::as_tibble(result), id_mode)
+  res_used <- unique(manifest$resolution)
 
   n_rows <- nrow(result)
   if (verbose) {
@@ -602,13 +678,15 @@ sus_grid_pollution_ghap <- function(
     temporal = list(
       start  = min(result$date, na.rm = TRUE),
       end    = max(result$date, na.rm = TRUE),
-      unit   = if (resolution == "monthly") "day" else "year",
+      unit   = if ("daily" %in% res_used) "day"
+               else if ("monthly" %in% res_used) "month" else "year",
       source = "zenodo_ghap"
     ),
     created          = Sys.time(),
     modified         = Sys.time(),
     pollutants       = pollutants,
-    resolution       = resolution,
+    resolution       = if (length(res_used) == 1) res_used else resolution,
+    spatial_unit     = if (id_mode == "tract") "census_tract" else "municipality",
     n_municipalities = n_mun,
     n_observations   = n_rows,
     agg_fun          = agg_fun,
@@ -627,53 +705,166 @@ sus_grid_pollution_ghap <- function(
 
 # \u2500\u2500 Internal constants \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
 
-#' Convert WGS84 bounding box to GHAP pixel coordinate space
-#'
-#' GHAP NetCDF files store data in a custom pixel grid:
-#'   x (longitude): 0-36000 (mapping -180 to +180 deg, 100 pixels/deg)
-#'   y (latitude):  0-18000 (mapping +90 to -90 deg, INVERTED, 100 pixels/deg)
-#' After cropping, the raster must be flipped vertically and re-assigned
-#' EPSG:4326 to be usable with sf/exactextractr.
+#' Retry a remote read a few times (HTTP range reads fail intermittently)
 #' @keywords internal
 #' @noRd
-.ghap_to_pixel_bbox <- function(xmin, xmax, ymin, ymax) {
-  # Pixel x: lon + 180, scaled by 100 pixels/degree
-  px_xmin <- round((xmin + 180) * 100)
-  px_xmax <- round((xmax + 180) * 100)
-  # Pixel y is INVERTED: y_pixel = (90 - lat) * 100
-  # so geographic ymax (north) -> smallest pixel y value
-  px_ymin <- round((90 - ymax) * 100)
-  px_ymax <- round((90 - ymin) * 100)
-  list(xmin = px_xmin, xmax = px_xmax, ymin = px_ymin, ymax = px_ymax)
+.ghap_retry <- function(expr_fn, tries = 4) {
+  for (k in seq_len(tries)) {
+    out <- tryCatch(expr_fn(), error = function(e) e)
+    if (!inherits(out, "error")) return(out)
+    if (k < tries) Sys.sleep(2 * k)
+  }
+  stop(out)
 }
 
-#' Read GHAP NetCDF, crop to bbox, flip, assign CRS, return WGS84 SpatRaster
+#' Escape braces so cli does not glue-parse paths/messages
+#' @keywords internal
+#' @noRd
+.ghap_esc <- function(x) gsub("([{}])", "\\1\\1", x)
+
+#' Nominal GHAP grid: global, 0.01 deg (1 km) / 0.1 deg (10 km), cell CENTRES at
+#' -180 + k*res (lon) and 90 - k*res (lat). The `lon`/`lat` variables inside the
+#' files are float32 accumulations that drift (lon ends near 179.79 instead of
+#' 179.99; ~8 km off over Brazil), so the georeference stored by GDAL is NOT
+#' trusted: the extent is always rebuilt from the raster dimensions.
+#' @keywords internal
+#' @noRd
+.ghap_nominal_ext <- function(r) {
+  rx <- 360 / terra::ncol(r)
+  ry <- 180 / terra::nrow(r)
+  terra::ext(-180 - rx / 2, 180 - rx / 2, -90 + ry / 2, 90 + ry / 2)
+}
+
+#' Read a GHAP NetCDF (local path or `/vsi*` remote path), assign the nominal
+#' grid, crop to bbox (lazy window read) and return a WGS84 SpatRaster.
+#' Remote files are read with the HDF5 driver: raw integers, so the
+#' `scale_factor` is applied here (`scale`, default read from the file).
 #' @keywords internal
 #' @noRd
 .ghap_read_and_fix <- function(nc_path, xmin = -75, xmax = -28,
-                                ymin = -35, ymax = 6) {
-  r <- terra::rast(nc_path)
-
-  # Recent GDAL/terra read the file already georeferenced (lon/lat degrees):
-  # crop directly in geographic coordinates, no pixel-space fix needed.
-  e <- terra::ext(r)
-  if (e$xmin < -90 || e$ymin < -45) {
-    r <- terra::crop(r, terra::ext(xmin, xmax, ymin, ymax))
-    terra::crs(r) <- "EPSG:4326"
-    return(r)
-  }
-
-  # Legacy read: extent is in pixel units. Crop in pixel space
-  px <- .ghap_to_pixel_bbox(xmin, xmax, ymin, ymax)
-  r  <- terra::crop(r, terra::ext(px$xmin, px$xmax, px$ymin, px$ymax))
-
-  # Flip vertically (latitude is stored north->south, pixel index 0=north)
-  r <- terra::flip(r, direction = "vertical")
-
-  # Re-assign geographic extent and CRS
-  terra::ext(r) <- terra::ext(xmin, xmax, ymin, ymax)
+                                ymin = -35, ymax = 6, scale = NULL) {
+  remote <- grepl("^/vsi", nc_path)
+  r <- suppressWarnings(terra::rast(nc_path))
+  terra::ext(r) <- .ghap_nominal_ext(r)
   terra::crs(r) <- "EPSG:4326"
+  r <- terra::crop(r, terra::ext(xmin, xmax, ymin, ymax), snap = "out")
+  if (remote) {
+    if (is.null(scale)) scale <- .ghap_remote_scale(nc_path)
+    r <- r * scale
+  }
   r
+}
+
+#' scale_factor of a remote NetCDF (HDF5 driver); 0.1 if it cannot be read
+#' @keywords internal
+#' @noRd
+.ghap_remote_scale <- function(path) {
+  old <- Sys.getenv("GDAL_SKIP", unset = NA)
+  Sys.setenv(GDAL_SKIP = "netCDF")
+  on.exit(if (is.na(old)) Sys.unsetenv("GDAL_SKIP") else Sys.setenv(GDAL_SKIP = old),
+          add = TRUE)
+  d <- tryCatch(terra::describe(path), error = function(e) character(0))
+  m <- grep("scale_factor=", d, value = TRUE)
+  v <- suppressWarnings(as.numeric(sub(".*scale_factor=", "", m[1])))
+  if (length(v) == 0 || is.na(v)) 0.1 else v
+}
+
+#' /vsizip//vsicurl path of the daily NetCDF for `date` inside a monthly ZIP
+#' @keywords internal
+#' @noRd
+.ghap_remote_day_path <- function(url, zip_filename, date) {
+  parts <- strsplit(sub("\\.zip$", "", zip_filename), "_")[[1]]
+  parts[4] <- format(date, "%Y%m%d")
+  sprintf("/vsizip/{/vsicurl/%s}/%s.nc", url, paste(parts, collapse = "_"))
+}
+
+#' Can the first day of a daily ZIP be opened remotely?
+#' @keywords internal
+#' @noRd
+.ghap_remote_ok <- function(info) {
+  ym <- regmatches(info$filename, regexpr("[0-9]{6}", info$filename))
+  d1 <- as.Date(paste0(ym, "01"), "%Y%m%d")
+  pth <- .ghap_remote_day_path(info$url, info$filename, d1)
+  r <- tryCatch(suppressWarnings(terra::rast(pth)), error = function(e) NULL)
+  !is.null(r) && terra::nrow(r) >= 1800
+}
+
+#' Month days from a manifest row
+#' @keywords internal
+#' @noRd
+.ghap_row_days <- function(row) {
+  d1 <- as.Date(sprintf("%s-%s-01", row$year, row$month))
+  seq(d1, by = "day", length.out = as.integer(format(seq(d1, by = "month", length.out = 2)[2] - 1, "%d")))
+}
+
+#' Daily extraction straight from Zenodo (no ZIP download): per day, only the
+#' bounding box of `units` is read via HTTP range requests.
+#' @keywords internal
+#' @noRd
+.ghap_extract_daily_remote <- function(info_row, units, agg_fun, out_col, verbose, msg) {
+  bbx <- as.numeric(sf::st_bbox(units))   # xmin, ymin, xmax, ymax
+  pad <- 0.02
+  bb  <- c(bbx[1] - pad, bbx[3] + pad, bbx[2] - pad, bbx[4] + pad)
+  days <- .ghap_row_days(info_row)
+  if (verbose) cli::cli_alert_info(glue::glue(
+    msg$remote_daily, n_days = length(days),
+    month = paste0(info_row$year, "-", info_row$month)))
+  scale <- NULL
+  dfs <- lapply(days, function(d) {
+    tryCatch({
+      pth <- .ghap_remote_day_path(info_row$url, info_row$filename, d)
+      if (is.null(scale)) scale <<- .ghap_retry(function() .ghap_remote_scale(pth), 1)
+      r <- .ghap_retry(function() {
+        x <- .ghap_read_and_fix(pth, bb[1], bb[2], bb[3], bb[4], scale = scale)
+        terra::values(x) <- terra::values(x)   # force the read inside the retry
+        x
+      })
+      a <- as.data.frame(exactextractr::exact_extract(
+        r, units, fun = agg_fun, progress = FALSE))
+      out <- data.frame(code_muni = units$code_muni, date = d, stringsAsFactors = FALSE)
+      out[[out_col]] <- a[[1]]
+      out
+    }, error = function(e) {
+      cli::cli_warn(c(glue::glue(msg$extract_warn, filename = format(d)),
+                      "i" = .ghap_esc(conditionMessage(e))))
+      NULL
+    })
+  })
+  dfs <- dfs[!vapply(dfs, is.null, logical(1))]
+  if (length(dfs) == 0) return(NULL)
+  do.call(rbind, dfs)
+}
+
+#' Daily raster time series straight from Zenodo (area window only)
+#' @keywords internal
+#' @noRd
+.ghap_remote_to_raster <- function(row, bb, area_vect, pollutant) {
+  if (!is.null(area_vect)) {
+    e <- as.vector(terra::ext(area_vect))   # xmin, xmax, ymin, ymax
+    bb <- c(e[1] - 0.02, e[2] + 0.02, e[3] - 0.02, e[4] + 0.02)
+  }
+  days <- .ghap_row_days(row)
+  scale <- NULL
+  cli::cli_alert_info(sprintf("%s %s-%s: reading %d daily layers (area window, HTTP range reads)...",
+                              pollutant, row$year, row$month, length(days)))
+  lyr <- lapply(days, function(d) {
+    tryCatch({
+      pth <- .ghap_remote_day_path(row$url, row$filename, d)
+      if (is.null(scale)) scale <<- .ghap_retry(function() .ghap_remote_scale(pth), 1)
+      r <- .ghap_retry(function() {
+        x <- .ghap_read_and_fix(pth, bb[1], bb[2], bb[3], bb[4], scale = scale)
+        terra::values(x) <- terra::values(x)
+        x
+      })
+      r <- .sus_grid_crop_mask(r, area_vect)
+      names(r) <- paste0(pollutant, "_", format(d, "%Y%m%d"))
+      terra::time(r) <- d
+      r
+    }, error = function(e) NULL)
+  })
+  lyr <- lyr[!vapply(lyr, is.null, logical(1))]
+  if (length(lyr) == 0) return(NULL)
+  do.call(c, lyr)
 }
 
 #' Extract and aggregate all daily NC files from a monthly GHAP ZIP
@@ -700,7 +891,7 @@ sus_grid_pollution_ghap <- function(
     utils::unzip(zip_path, exdir = tmp_dir, overwrite = TRUE),
     error = function(e) cli::cli_abort(
       c(glue::glue(msg$zip_error, filename = basename(zip_path)),
-        "i" = conditionMessage(e)))
+        "i" = .ghap_esc(conditionMessage(e))))
   )
 
   # Find daily NC files inside the extracted dir
@@ -728,7 +919,7 @@ sus_grid_pollution_ghap <- function(
                                xmin = bb[1], xmax = bb[2],
                                ymin = bb[3], ymax = bb[4])
 
-      # Parse date from filename: GHAP_PM2.5_D1K_YYYYMMDD_V1.nc
+      # Parse date from filename: GHAP_PM2.5_D1K_YYYYMMDD_V2.nc
       bn    <- tools::file_path_sans_ext(basename(nc_path))
       parts <- strsplit(bn, "_")[[1]]
       # Date part is 8-digit YYYYMMDD in position 4 (0-indexed: parts[4])
@@ -756,7 +947,7 @@ sus_grid_pollution_ghap <- function(
     }, error = function(e) {
       cli::cli_warn(c(
         glue::glue(msg$extract_warn, filename = basename(nc_path)),
-        "i" = conditionMessage(e)))
+        "i" = .ghap_esc(conditionMessage(e))))
       NULL
     })
   })
@@ -766,161 +957,183 @@ sus_grid_pollution_ghap <- function(
   do.call(rbind, day_dfs)
 }
 
-#' Extract only the first daily NC file from a monthly GHAP ZIP
+#' Read ALL daily NetCDF files of a monthly GHAP ZIP as a SpatRaster
 #'
-#' Used by `raster_area != FALSE`: unzipping ~3 GB archives fully is too
-#' expensive to do by default, so only the first (alphabetically, i.e.
-#' earliest date) daily NetCDF entry is pulled out and read, as a
-#' representative sample of that month -- NOT the full daily series.
+#' One layer per day (`pm25_YYYYMMDD`, with `terra::time()` set); each layer is
+#' cropped/masked to `area_vect` as soon as it is read to limit memory.
 #' @keywords internal
 #' @noRd
-.ghap_extract_representative_day <- function(zip_path, bb) {
-  tmp_dir <- file.path(tempdir(), paste0("ghap_repr_", basename(zip_path)))
+.ghap_zip_to_raster <- function(zip_path, bb, area_vect, pollutant) {
+  tmp_dir <- file.path(tempdir(), paste0("ghap_rs_", basename(zip_path)))
   dir.create(tmp_dir, showWarnings = FALSE, recursive = TRUE)
   on.exit(unlink(tmp_dir, recursive = TRUE), add = TRUE)
 
-  entries    <- utils::unzip(zip_path, list = TRUE)$Name
-  nc_entries <- sort(entries[grepl("\\.nc$", entries)])
-  if (length(nc_entries) == 0) return(NULL)
+  utils::unzip(zip_path, exdir = tmp_dir, overwrite = TRUE)
+  nc_files <- sort(list.files(tmp_dir, pattern = "\\.nc$",
+                              full.names = TRUE, recursive = TRUE))
+  if (length(nc_files) == 0) return(NULL)
 
-  first_nc <- nc_entries[1]
-  utils::unzip(zip_path, files = first_nc, exdir = tmp_dir, overwrite = TRUE)
-  nc_path <- file.path(tmp_dir, first_nc)
-
-  r <- .ghap_read_and_fix(nc_path, xmin = bb[1], xmax = bb[2],
-                           ymin = bb[3], ymax = bb[4])
-  r[[1]]
+  lyr <- lapply(nc_files, function(f) {
+    r <- .ghap_read_and_fix(f, xmin = bb[1], xmax = bb[2], ymin = bb[3], ymax = bb[4])
+    r <- .sus_grid_crop_mask(r[[1]], area_vect)
+    terra::values(r) <- terra::values(r)  # load into memory
+    r
+  })
+  dts <- vapply(nc_files, function(f) {
+    d <- regmatches(basename(f), regexpr("[0-9]{8}", basename(f)))
+    if (length(d) == 1) format(as.Date(d, "%Y%m%d")) else NA_character_
+  }, character(1))
+  out <- terra::rast(lyr)
+  names(out) <- paste0(pollutant, "_", gsub("-", "", dts))
+  if (!anyNA(dts)) terra::time(out) <- as.Date(dts)
+  out
 }
 
-#' Build an in-memory SpatRaster from cached GHAP files for `raster_area != FALSE`
+#' Build an in-memory SpatRaster time series from cached GHAP files
 #'
-#' One layer per requested pollutant/year/month, each layer being a single
-#' representative day (see `.ghap_extract_representative_day()` and the
-#' `raster_area` roxygen docs on `sus_grid_pollution_ghap()` for the
-#' rationale and limitation).
+#' Daily ZIPs yield one layer per day, monthly files one layer per month,
+#' annual files one layer per year (layer names `<pollutant>_<date>`;
+#' `terra::time()` set). Layers are cropped/masked to `area_vect` when given.
+#' Layers on a different grid (e.g. O3 at 10 km) are resampled to the first one.
 #' @keywords internal
 #' @noRd
-.ghap_paths_to_raster <- function(manifest, crop_brazil, verbose, msg) {
-  brazil_bbox <- if (isTRUE(crop_brazil)) terra::ext(-75, -28, -35, 6) else NULL
-  bb <- if (!is.null(brazil_bbox)) as.vector(brazil_bbox) else c(-180, 180, -90, 90)
+.ghap_paths_to_raster <- function(manifest, crop_brazil, area_vect, verbose, msg,
+                                  remote_use = FALSE) {
+  bb <- if (isTRUE(crop_brazil)) as.vector(terra::ext(-75, -28, -35, 6)) else c(-180, 180, -90, 90)
 
-  n <- nrow(manifest)
-  layers      <- vector("list", n)
-  layer_names <- character(n)
-
-  for (i in seq_len(n)) {
-    nc_path   <- manifest$cache_nc[i]
-    mo_str    <- manifest$month[i]
-    layer_names[i] <- paste(manifest$pollutant[i], manifest$year[i],
-                             ifelse(is.na(mo_str), "annual", mo_str), sep = "_")
-
-    if (is.na(nc_path) || !file.exists(nc_path)) {
-      layers[[i]] <- NULL
-      next
-    }
-
-    layers[[i]] <- tryCatch({
-      if (endsWith(nc_path, ".zip")) {
-        .ghap_extract_representative_day(nc_path, bb)
+  stacks <- vector("list", nrow(manifest))
+  for (i in seq_len(nrow(manifest))) {
+    nc_path <- manifest$cache_nc[i]
+    is_remote <- remote_use && manifest$resolution[i] == "daily" && !file.exists(nc_path)
+    if (!is_remote && (is.na(nc_path) || !file.exists(nc_path))) next
+    pol    <- manifest$pollutant[i]
+    yr     <- manifest$year[i]
+    mo_str <- manifest$month[i]
+    stacks[[i]] <- tryCatch({
+      if (is_remote) {
+        .ghap_remote_to_raster(manifest[i, ], bb, area_vect, pol)
+      } else if (endsWith(nc_path, ".zip")) {
+        .ghap_zip_to_raster(nc_path, bb, area_vect, pol)
       } else {
-        r <- .ghap_read_and_fix(nc_path, xmin = bb[1], xmax = bb[2],
-                                  ymin = bb[3], ymax = bb[4])
-        r[[1]]
+        r <- .ghap_read_and_fix(nc_path, xmin = bb[1], xmax = bb[2], ymin = bb[3], ymax = bb[4])
+        r <- .sus_grid_crop_mask(r, area_vect)
+        d <- as.Date(paste0(yr, "-", if (is.na(mo_str)) "01" else mo_str, "-01"))
+        if (terra::nlyr(r) > 1) r <- r[[1]]
+        names(r) <- paste0(pol, "_", format(d, "%Y%m%d"))
+        terra::time(r) <- d
+        r
       }
     }, error = function(e) {
       cli::cli_warn(c(
         glue::glue(msg$extract_warn, filename = basename(nc_path)),
-        "i" = conditionMessage(e)))
+        "i" = .ghap_esc(conditionMessage(e))))
       NULL
     })
   }
+  stacks <- stacks[!vapply(stacks, is.null, logical(1))]
+  if (length(stacks) == 0) cli::cli_abort(msg$no_data)
 
-  ok          <- !vapply(layers, is.null, logical(1))
-  layers      <- layers[ok]
-  layer_names <- layer_names[ok]
-  if (length(layers) == 0) cli::cli_abort(msg$no_data)
-
-  r_stack <- terra::rast(layers)
-  names(r_stack) <- layer_names
+  ref <- stacks[[1]]
+  stacks <- lapply(stacks, function(r) {
+    if (terra::compareGeom(ref, r, stopOnError = FALSE)) r
+    else terra::resample(r, ref, method = "near")
+  })
+  r_stack <- do.call(c, stacks)
   r_stack
 }
 
 #' Zenodo record IDs for GHAP, by pollutant and resolution
 #' @keywords internal
 #' @noRd
-.ghap_records <- list(
-  pm25 = list(
-    # Main record has ALL monthly + annual for 2017-2022
-    monthly = "10800980",  # files no longer hosted on Zenodo
-    annual  = "21975240",  # V2, 2000-2022
-    # Daily data: one separate Zenodo record per year (one ZIP per month, ~3 GB each)
-    daily   = c(
-      "2017" = "10801181",
-      "2018" = "10795801",
-      "2019" = "10799037",
-      "2020" = "10800555",
-      "2021" = "10799203",
-      "2022" = "10795662"
-    )
-  ),
-  o3 = list(
-    annual  = "10208188"
-  ),
-  co = list(
-    annual  = "14207363"
+.ghap_records <- local({
+  pm25_year <- c(
+    "2000" = "21851441", "2001" = "21921036", "2002" = "21921038",
+    "2003" = "21921041", "2004" = "21921043", "2005" = "21921045",
+    "2006" = "21921047", "2007" = "21921049", "2008" = "21921051",
+    "2009" = "21921053", "2010" = "21921055", "2011" = "21919864",
+    "2012" = "21961613", "2013" = "21895946", "2014" = "21887945",
+    "2015" = "21862154", "2016" = "21862242", "2017" = "21882427",
+    "2018" = "21881606", "2019" = "21874560", "2020" = "21873781",
+    "2021" = "21851962", "2022" = "18444913"
   )
-)
+  no2_year <- c(
+    "2018" = "21831472", "2019" = "21807846", "2020" = "21789453",
+    "2021" = "21783772", "2022" = "21777031"
+  )
+  # Each entry is a single Zenodo record id, or a named vector year -> id
+  # (one record per year holding 12 daily ZIPs + 12 monthly NetCDF).
+  # To enable daily/monthly for O3 or CO once published, add `daily`/`monthly`
+  # entries here and the matching years in `.ghap_avail_years`.
+  list(
+    pm25 = list(annual = "21975240", monthly = pm25_year, daily = pm25_year),
+    no2  = list(annual = no2_year,   monthly = no2_year,  daily = no2_year),
+    o3   = list(annual = "10208188"),
+    co   = list(annual = "14207363")
+  )
+})
 
 #' Available years per pollutant per resolution
 #' @keywords internal
 #' @noRd
 .ghap_avail_years <- list(
-  pm25 = list(
-    daily   = 2017:2022,
-    monthly = 2017:2022,
-    annual  = 2000:2022
-  ),
-  o3 = list(
-    annual  = 2000:2020
-  ),
-  co = list(
-    annual  = 2019:2022
-  )
+  pm25 = list(daily = 2000:2022, monthly = 2000:2022, annual = 2000:2022),
+  no2  = list(daily = 2018:2022, monthly = 2018:2022, annual = 2019:2022),
+  o3   = list(annual = 2000:2020),
+  co   = list(annual = 2019:2022)
 )
+
+#' First published month per pollutant/year (NO2 2018 starts in July)
+#' @keywords internal
+#' @noRd
+.ghap_first_month <- function(pollutant, year) {
+  if (pollutant == "no2" && as.integer(year) == 2018L) 7L else 1L
+}
+
+#' Product version string per pollutant
+#' @keywords internal
+#' @noRd
+.ghap_version <- c(pm25 = "V2", no2 = "V1", o3 = "V1", co = "V1")
+
+#' Zenodo record id for a pollutant/resolution/year
+#' @keywords internal
+#' @noRd
+.ghap_record_id <- function(pollutant, resolution, year) {
+  x <- .ghap_records[[pollutant]][[resolution]]
+  if (is.null(x)) return(NA_character_)
+  if (is.null(names(x))) return(x[[1]])
+  r <- x[as.character(year)]
+  if (is.na(r)) NA_character_ else unname(r)
+}
 
 #' Resolution code in filenames per pollutant
 #' @keywords internal
 #' @noRd
-.ghap_res_code <- c(pm25 = "1K", o3 = "1K", co = "1K")  # O3 actually 10km but named 1K in file
+.ghap_res_code <- c(pm25 = "1K", no2 = "1K", o3 = "1K", co = "1K")  # O3 actually 10km but named 1K in file
 
 #' Build filename and download URL for one GHAP file
 #' @keywords internal
 #' @noRd
 .ghap_file_info <- function(pollutant, resolution, year, month = NA_integer_) {
   p_fname  <- switch(pollutant,
-    pm25 = "PM2.5", o3 = "O3", co = "CO", toupper(pollutant))
+    pm25 = "PM2.5", no2 = "NO2", o3 = "O3", co = "CO", toupper(pollutant))
   res_code <- .ghap_res_code[[pollutant]]
+  ver      <- .ghap_version[[pollutant]]
+  ym <- if (!is.na(month)) sprintf("%04d%02d", as.integer(year), as.integer(month))
 
   if (resolution == "daily" && !is.na(month)) {
-    # Daily: one ZIP per month; record_id is year-specific
-    ym        <- sprintf("%04d%02d", as.integer(year), as.integer(month))
-    filename  <- sprintf("GHAP_%s_D%s_%s_V1.zip", p_fname, res_code, ym)
-    record_id <- .ghap_records[[pollutant]][["daily"]][[as.character(year)]]
-    if (is.null(record_id) || is.na(record_id)) {
-      cli::cli_abort(
-        "No daily Zenodo record found for {pollutant} year {year}.")
-    }
+    filename <- sprintf("GHAP_%s_D%s_%s_%s.zip", p_fname, res_code, ym, ver)  # one ZIP/month
   } else if (resolution == "monthly" && !is.na(month)) {
-    ym        <- sprintf("%04d%02d", as.integer(year), as.integer(month))
-    filename  <- sprintf("GHAP_%s_M%s_%s_V1.nc",  p_fname, res_code, ym)
-    record_id <- .ghap_records[[pollutant]][["monthly"]]
+    filename <- sprintf("GHAP_%s_M%s_%s_%s.nc", p_fname, res_code, ym, ver)
+    resolution <- "monthly"
   } else {
-    ver       <- if (pollutant == "pm25") "V2" else "V1"
-    filename  <- sprintf("GHAP_%s_Y%s_%04d_%s.nc", p_fname, res_code,
-                         as.integer(year), ver)
-    record_id <- .ghap_records[[pollutant]][["annual"]]
+    filename   <- sprintf("GHAP_%s_Y%s_%04d_%s.nc", p_fname, res_code,
+                          as.integer(year), ver)
+    resolution <- "annual"
   }
-
+  record_id <- .ghap_record_id(pollutant, resolution, year)
+  if (is.na(record_id)) {
+    cli::cli_abort("No Zenodo record for {pollutant} ({resolution}) year {year}.")
+  }
   url <- sprintf("https://zenodo.org/records/%s/files/%s?download=1",
                  record_id, filename)
   list(filename = filename, record_id = record_id, url = url)
@@ -929,17 +1142,19 @@ sus_grid_pollution_ghap <- function(
 #' Read all cached Parquet files and assemble climasus_df
 #' @keywords internal
 #' @noRd
-.ghap_build_result_from_parquet <- function(manifest, municipalities, verbose, msg) {
+.ghap_build_result_from_parquet <- function(manifest, id_mode, pollutants, resolution,
+                                            agg_fun, verbose, msg) {
   parts <- lapply(manifest$cache_pq, function(pq) {
     tryCatch(.read_parquet_smart(pq), error = function(e) NULL)
   })
   parts <- parts[!vapply(parts, is.null, logical(1))]
   if (length(parts) == 0) cli::cli_abort(msg$no_data)
 
-  result <- do.call(rbind, parts)
+  result <- .ghap_bind_results(parts)
   result <- result[order(result$code_muni, result$date), ]
   rownames(result) <- NULL
-  result <- tibble::as_tibble(result)
+  result <- .ghap_finalize_ids(tibble::as_tibble(result), id_mode)
+  res_used <- unique(manifest$resolution)
 
   n_rows <- nrow(result)
   if (verbose) cli::cli_alert_success(
@@ -951,7 +1166,15 @@ sus_grid_pollution_ghap <- function(
     spatial = FALSE,
     temporal = list(start = min(result$date, na.rm = TRUE),
                     end   = max(result$date, na.rm = TRUE),
+                    unit  = if ("daily" %in% res_used) "day"
+                            else if ("monthly" %in% res_used) "month" else "year",
                     source = "zenodo_ghap_cache"),
+    pollutants = pollutants,
+    resolution = if (length(res_used) == 1) res_used else resolution,
+    spatial_unit = if (id_mode == "tract") "census_tract" else "municipality",
+    agg_fun = agg_fun,
+    n_municipalities = dplyr::n_distinct(result[[if (id_mode == "tract") "code_tract" else "code_muni"]]),
+    n_observations = n_rows,
     created = Sys.time(), modified = Sys.time(), history =
       sprintf("[%s] sus_grid_pollution_ghap(): from Parquet cache, %d obs",
               format(Sys.time(), "%Y-%m-%d %H:%M:%S"), n_rows),
@@ -961,11 +1184,44 @@ sus_grid_pollution_ghap <- function(
   structure(result, sus_meta = meta, class = c("climasus_df", base_classes))
 }
 
+#' TRUE if the file starts with a NetCDF3 ("CDF"), HDF5/NetCDF4 or ZIP signature
+#' @keywords internal
+#' @noRd
+.ghap_is_data_file <- function(path) {
+  magic <- tryCatch(readBin(path, "raw", 4), error = function(e) raw(0))
+  if (length(magic) < 4) return(FALSE)
+  if (identical(magic[1:2], charToRaw("PK"))) {
+    # a ZIP is only valid if its central directory (at the END) is readable:
+    # truncated downloads start with "PK" but cannot be listed
+    ok <- tryCatch({
+      utils::unzip(path, list = TRUE)
+      TRUE
+    }, error = function(e) FALSE, warning = function(w) FALSE)
+    return(ok)
+  }
+  identical(magic[1:3], charToRaw("CDF")) ||
+    identical(magic[1:4], as.raw(c(0x89, 0x48, 0x44, 0x46)))
+}
+
+#' Write a SpatRaster time series to a multi-band GeoTIFF (band names kept)
+#' @keywords internal
+#' @noRd
+.ghap_write_geotiff <- function(r, path) {
+  path <- path.expand(path)
+  if (!grepl("\\.tiff?$", path, ignore.case = TRUE)) path <- paste0(path, ".tif")
+  dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
+  terra::writeRaster(r, path, overwrite = TRUE, gdal = c("COMPRESS=DEFLATE"))
+  invisible(path)
+}
+
 #' Download one GHAP file with cache
 #' @keywords internal
 #' @noRd
-.ghap_download_file <- function(url, cache_path, use_cache, verbose, msg) {
+.ghap_download_file <- function(url, cache_path, use_cache, verbose, msg, warn = TRUE) {
   filename <- basename(cache_path)
+  # A cached file that is not a real data file (e.g. an HTML error page saved
+  # by an earlier failed download) is discarded.
+  if (file.exists(cache_path) && !.ghap_is_data_file(cache_path)) unlink(cache_path)
   if (use_cache && file.exists(cache_path) && file.size(cache_path) > 0) {
     if (verbose) cli::cli_alert_success(
       glue::glue(msg$cache_hit, filename = filename))
@@ -977,15 +1233,18 @@ sus_grid_pollution_ghap <- function(
   }
   if (verbose) cli::cli_alert_info(
     glue::glue(msg$download_file, filename = filename))
-  old_opts <- options(timeout = max(3600, getOption("timeout")))  # files are 60-90 MB
+  old_opts <- options(timeout = max(4 * 3600, getOption("timeout")))  # monthly NetCDF 60-90 MB; daily ZIP ~3 GB
   on.exit(options(old_opts), add = TRUE)
   tryCatch({
-    utils::download.file(url = url, destfile = cache_path,
+    part <- paste0(cache_path, ".part")
+    on.exit(if (file.exists(part)) unlink(part), add = TRUE)
+    utils::download.file(url = url, destfile = part,
                          mode = "wb", quiet = !verbose, method = "auto")
+    if (!file.rename(part, cache_path)) {
+      file.copy(part, cache_path, overwrite = TRUE); unlink(part)
+    }
     # Zenodo answers with an HTML page (HTTP 200) when a file is missing
-    magic <- readBin(cache_path, "raw", 4)
-    if (!(rawToChar(magic[1:3]) == "CDF" || magic[1] == as.raw(0x89) ||
-          rawToChar(magic[1:2]) == "PK")) {
+    if (!.ghap_is_data_file(cache_path)) {
       stop("server did not return a data file (HTML page); URL: ", url)
     }
     if (verbose) cli::cli_alert_success(
@@ -993,8 +1252,8 @@ sus_grid_pollution_ghap <- function(
     invisible(cache_path)
   }, error = function(e) {
     if (file.exists(cache_path)) unlink(cache_path)
-    cli::cli_warn(glue::glue(msg$download_error, filename = filename,
-                             err = conditionMessage(e)))
+    if (warn) cli::cli_warn(glue::glue(msg$download_error, filename = filename,
+                                       err = conditionMessage(e)))
     invisible(NA_character_)
   })
 }
@@ -1019,11 +1278,127 @@ sus_grid_pollution_ghap <- function(
   ))
 }
 
+#' Normalise the `municipalities` argument into an sf of unique units
+#'
+#' Accepts (a) an `sf` (plain or `climasus_df` with geometry) or (b) a
+#' `climasus_df` / data.frame WITHOUT geometry that carries `code_muni` or
+#' `code_tract`; in case (b) the polygons are fetched with `geobr` (cached).
+#' Tract identifiers (`code_tract` / `CD_SETOR`) take precedence over
+#' municipality ids. Returns `list(units, id_mode)`; `units$code_muni` holds
+#' the primary id (the tract code when `id_mode = "tract"`), duplicates removed,
+#' CRS EPSG:4326.
+#' @keywords internal
+#' @noRd
+.ghap_prepare_units <- function(x, cache_dir, use_cache, verbose, msg) {
+  nm <- names(x)
+  tract_col <- intersect(c("code_tract", "CD_SETOR"), nm)[1]
+  id_mode   <- if (!is.na(tract_col)) "tract" else "muni"
+
+  if (id_mode == "tract") {
+    id_col <- tract_col
+  } else {
+    id_col <- .ghap_detect_muni_col(x)
+  }
+  ids <- as.character(x[[id_col]])
+  ids <- ids[!is.na(ids)]
+  if (id_mode == "muni") ids <- substr(ids, 1L, 7L)
+  ids <- unique(ids)
+
+  if (inherits(x, "sf")) {
+    units <- x
+    units$code_muni <- as.character(units[[id_col]])
+    if (id_mode == "muni") units$code_muni <- substr(units$code_muni, 1L, 7L)
+    units <- units[!is.na(units$code_muni) & !duplicated(units$code_muni), "code_muni"]
+  } else {
+    rlang::check_installed("geobr", reason = "to fetch polygons for a table without geometry")
+    if (verbose) cli::cli_alert_info(msg$fetch_geom)
+    gdir <- file.path(cache_dir, "geometries")
+    dir.create(gdir, recursive = TRUE, showWarnings = FALSE)
+    if (id_mode == "tract") {
+      munis <- unique(substr(ids, 1L, 7L))
+      parts <- lapply(munis, function(m) {
+        f <- file.path(gdir, paste0("tract2022_", m, ".rds"))
+        if (use_cache && file.exists(f)) return(readRDS(f))
+        g <- geobr::read_census_tract(code_tract = as.numeric(m), year = 2022,
+                                      simplified = FALSE, showProgress = FALSE)
+        g <- g[, "code_tract"]
+        saveRDS(g, f)
+        g
+      })
+      g <- do.call(rbind, parts)
+      g$code_muni <- as.character(g$code_tract)
+    } else {
+      f <- file.path(gdir, "muni2022_all.rds")
+      if (use_cache && file.exists(f)) {
+        g <- readRDS(f)
+      } else {
+        g <- geobr::read_municipality(code_muni = "all", year = 2022,
+                                      simplified = TRUE, showProgress = FALSE)
+        g <- g[, "code_muni"]
+        saveRDS(g, f)
+      }
+      g$code_muni <- as.character(g$code_muni)
+      # accept 6-digit (DATASUS) or 7-digit ids
+      g <- g[substr(g$code_muni, 1L, 6L) %in% substr(ids, 1L, 6L), ]
+    }
+    units <- g[as.character(g$code_muni) %in% (if (id_mode == "tract") ids else g$code_muni),
+               "code_muni"]
+    if (nrow(units) == 0) cli::cli_abort(msg$no_geom)
+    missing_ids <- setdiff(if (id_mode == "tract") ids else substr(ids, 1L, 6L),
+                           if (id_mode == "tract") units$code_muni else substr(units$code_muni, 1L, 6L))
+    if (length(missing_ids) > 0) {
+      cli::cli_alert_warning(glue::glue(msg$geom_missing, n = length(missing_ids)))
+    }
+  }
+  units <- sf::st_transform(sf::st_make_valid(units), crs = 4326)
+  list(units = units, id_mode = id_mode)
+}
+
+#' Row-bind per-file results; different pollutants (different value columns)
+#' sharing the same (id, date) are placed side by side in one row.
+#' @keywords internal
+#' @noRd
+.ghap_bind_results <- function(parts) {
+  parts <- lapply(parts, as.data.frame)
+  all_cols <- unique(unlist(lapply(parts, names)))
+  parts <- lapply(parts, function(d) {
+    for (cc in setdiff(all_cols, names(d))) d[[cc]] <- NA_real_
+    d[all_cols]
+  })
+  res <- do.call(rbind, parts)
+  value_cols <- setdiff(names(res), c("code_muni", "date"))
+  if (length(value_cols) > 1 && anyDuplicated(res[c("code_muni", "date")])) {
+    first_ok <- function(v) if (all(is.na(v))) NA_real_ else v[!is.na(v)][1]
+    res <- stats::aggregate(res[value_cols],
+                            by = list(code_muni = res$code_muni, date = res$date),
+                            FUN = first_ok)
+  }
+  res
+}
+
+#' Final id columns: tract mode -> code_tract + code_muni (7 digits)
+#' @keywords internal
+#' @noRd
+.ghap_finalize_ids <- function(df, id_mode) {
+  if (id_mode != "tract") return(df)
+  df$code_tract <- df$code_muni
+  df$code_muni  <- substr(df$code_tract, 1L, 7L)
+  dplyr::relocate(df, "code_tract", "code_muni")
+}
+
 #' Multilingual messages for sus_grid_pollution_ghap()
 #' @keywords internal
 #' @noRd
 .ghap_msgs <- list(
   pt = list(
+    remote_daily           = "Lendo {n_days} dia(s) de {month} direto do Zenodo (apenas a \u00e1rea de interesse)...",
+    cache_corrupt          = "Arquivo em cache incompleto ou corrompido, removido: {filename}",
+    no_months              = "{pollutant} {year}: nenhum dos meses pedidos est\u00e1 dispon\u00edvel (s\u00e9rie come\u00e7a no m\u00eas {first}). Ignorando.",
+    no_annual              = "{pollutant} {year}: sem produto anual de reserva. Ignorando.",
+    src_unavail            = "{pollutant} {year}: arquivos '{resolution}' indispon\u00edveis no Zenodo. Usando o produto anual.",
+    fetch_geom             = "Entrada sem geometria: obtendo pol\u00edgonos via geobr...",
+    no_geom                = "Nenhuma geometria encontrada para os c\u00f3digos fornecidos.",
+    geom_missing           = "{n} c\u00f3digo(s) sem geometria correspondente (ignorados).",
     title                  = "Dados GHAP de Polui\u00e7\u00e3o Atmosf\u00e9rica",
     invalid_pollutants_type = "{.arg pollutants} deve ser um vetor de caracteres.",
     invalid_pollutants     = "{.arg pollutants} inv\u00e1lido(s): {bad}. Use: {valid}.",
@@ -1035,7 +1410,7 @@ sus_grid_pollution_ghap <- function(
     invalid_use_cache      = "{.arg use_cache} deve ser TRUE ou FALSE.",
     invalid_cache_dir      = "{.arg cache_dir} deve ser uma string n\u00e3o vazia.",
     need_sf                = "O pacote {.pkg sf} \u00e9 necess\u00e1rio para agregar por munic\u00edpios.",
-    muni_not_sf            = "{.arg municipalities} deve ser um objeto {.cls sf}.",
+    muni_not_sf            = "{.arg municipalities} deve ser um {.cls sf} ou {.cls climasus_df}/data.frame com {.field code_muni} ou {.field code_tract}.",
     fallback_annual        = "{pollutant}: apenas dados anuais dispon\u00edveis no GHAP. Usando resolution='annual'.",
     years_unavail          = "{pollutant}: anos {bad_years} fora do intervalo dispon\u00edvel ({avail}). Ignorando.",
     no_data_to_download    = "Nenhum dado dispon\u00edvel para os par\u00e2metros fornecidos.",
@@ -1057,10 +1432,18 @@ sus_grid_pollution_ghap <- function(
     zip_no_nc              = "Nenhum arquivo .nc encontrado dentro de {filename}.",
     daily_processing       = "Processando {n_days} dia(s) de {month}...",
     done_paths             = "{n} arquivo(s) dispon\u00edvel(is) no cache.",
-    raster_repr_note       = "Nota: apenas um dia representativo por poluente/m\u00eas ser\u00e1 extra\u00eddo (n\u00e3o a s\u00e9rie di\u00e1ria completa).",
-    done_raster            = "{n} camada(s) de raster constru\u00edda(s) (um dia representativo por poluente/m\u00eas)."
+    done_raster            = "{n} camada(s) de raster constru\u00edda(s) (s\u00e9rie temporal).",
+    geotiff_written        = "GeoTIFF gravado em: {path}"
   ),
   en = list(
+    remote_daily           = "Reading {n_days} day(s) of {month} directly from Zenodo (area of interest only)...",
+    cache_corrupt          = "Cached file incomplete or corrupt, removed: {filename}",
+    no_months              = "{pollutant} {year}: none of the requested months is available (series starts in month {first}). Skipping.",
+    no_annual              = "{pollutant} {year}: no annual fallback product. Skipping.",
+    src_unavail            = "{pollutant} {year}: '{resolution}' files are unavailable on Zenodo. Using the annual product.",
+    fetch_geom             = "Input has no geometry: fetching polygons via geobr...",
+    no_geom                = "No geometry found for the supplied codes.",
+    geom_missing           = "{n} code(s) without matching geometry (dropped).",
     title                  = "GHAP Atmospheric Pollution Data",
     invalid_pollutants_type = "{.arg pollutants} must be a character vector.",
     invalid_pollutants     = "Invalid {.arg pollutants}: {bad}. Use: {valid}.",
@@ -1072,7 +1455,7 @@ sus_grid_pollution_ghap <- function(
     invalid_use_cache      = "{.arg use_cache} must be TRUE or FALSE.",
     invalid_cache_dir      = "{.arg cache_dir} must be a non-empty string.",
     need_sf                = "Package {.pkg sf} is required to aggregate by municipality.",
-    muni_not_sf            = "{.arg municipalities} must be an {.cls sf} object.",
+    muni_not_sf            = "{.arg municipalities} must be an {.cls sf} or a {.cls climasus_df}/data.frame with {.field code_muni} or {.field code_tract}.",
     fallback_annual        = "{pollutant}: only annual data available in GHAP. Using resolution='annual'.",
     years_unavail          = "{pollutant}: years {bad_years} outside available range ({avail}). Skipping.",
     no_data_to_download    = "No data available for the provided parameters.",
@@ -1094,10 +1477,18 @@ sus_grid_pollution_ghap <- function(
     zip_no_nc              = "No .nc files found inside {filename}.",
     daily_processing       = "Processing {n_days} day(s) for {month}...",
     done_paths             = "{n} file(s) available in cache.",
-    raster_repr_note       = "Note: only one representative day per pollutant/month will be extracted (not the full daily series).",
-    done_raster            = "{n} raster layer(s) built (one representative day per pollutant/month)."
+    done_raster            = "{n} raster layer(s) built (time series).",
+    geotiff_written        = "GeoTIFF written to: {path}"
   ),
   es = list(
+    remote_daily           = "Leyendo {n_days} d\u00eda(s) de {month} directo de Zenodo (solo el \u00e1rea de inter\u00e9s)...",
+    cache_corrupt          = "Archivo en cach\u00e9 incompleto o corrupto, eliminado: {filename}",
+    no_months              = "{pollutant} {year}: ninguno de los meses pedidos est\u00e1 disponible (la serie empieza en el mes {first}). Omitiendo.",
+    no_annual              = "{pollutant} {year}: sin producto anual de respaldo. Omitiendo.",
+    src_unavail            = "{pollutant} {year}: archivos '{resolution}' no disponibles en Zenodo. Usando el producto anual.",
+    fetch_geom             = "Entrada sin geometr\u00eda: obteniendo pol\u00edgonos con geobr...",
+    no_geom                = "No se encontr\u00f3 geometr\u00eda para los c\u00f3digos indicados.",
+    geom_missing           = "{n} c\u00f3digo(s) sin geometr\u00eda correspondiente (omitidos).",
     title                  = "Datos GHAP de Contaminaci\u00f3n Atmosf\u00e9rica",
     invalid_pollutants_type = "{.arg pollutants} debe ser un vector de caracteres.",
     invalid_pollutants     = "{.arg pollutants} inv\u00e1lido(s): {bad}. Use: {valid}.",
@@ -1109,7 +1500,7 @@ sus_grid_pollution_ghap <- function(
     invalid_use_cache      = "{.arg use_cache} debe ser TRUE o FALSE.",
     invalid_cache_dir      = "{.arg cache_dir} debe ser una cadena no vac\u00eda.",
     need_sf                = "El paquete {.pkg sf} es necesario para agregar por municipios.",
-    muni_not_sf            = "{.arg municipalities} debe ser un objeto {.cls sf}.",
+    muni_not_sf            = "{.arg municipalities} debe ser un {.cls sf} o un {.cls climasus_df}/data.frame con {.field code_muni} o {.field code_tract}.",
     fallback_annual        = "{pollutant}: solo datos anuales disponibles en GHAP. Usando resolution='annual'.",
     years_unavail          = "{pollutant}: a\u00f1os {bad_years} fuera del rango disponible ({avail}). Omitiendo.",
     no_data_to_download    = "No hay datos disponibles para los par\u00e1metros indicados.",
@@ -1131,7 +1522,7 @@ sus_grid_pollution_ghap <- function(
     zip_no_nc              = "No se encontraron archivos .nc en {filename}.",
     daily_processing       = "Procesando {n_days} d\u00eda(s) de {month}...",
     done_paths             = "{n} archivo(s) disponible(s) en cach\u00e9.",
-    raster_repr_note       = "Nota: solo se extraer\u00e1 un d\u00eda representativo por contaminante/mes (no la serie diaria completa).",
-    done_raster            = "{n} capa(s) de raster construida(s) (un d\u00eda representativo por contaminante/mes)."
+    done_raster            = "{n} capa(s) de raster construida(s) (serie temporal).",
+    geotiff_written        = "GeoTIFF escrito en: {path}"
   )
 )

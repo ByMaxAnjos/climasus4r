@@ -4,27 +4,25 @@
 health_clean <- sus_data_import(
    uf     = "SP",
    year   = 2010:2019,
-   system = "SIM-DO"
+   system = "SIM-DO",
+  parallel= TRUE, workers = 7
  ) |>
- sus_data_clean_encoding() |>
- sus_data_standardize()
-
-tibble::view(health_clean)
-
-health_clean <- health_clean |> 
- sus_data_filter_cid(disease_group = "respiratory") |>
+ sus_data_clean_encoding(lang = "en") |>
+ sus_data_standardize(lang= "en") |> 
+ sus_data_filter_cid(disease_group = "respiratory", lang= "en") |>
  sus_data_create_variables(
    create_age_groups    = TRUE,
    age_breaks           = c(0, 5, 15, 60, Inf),
-   create_calendar_vars  = TRUE
+   create_calendar_vars  = TRUE,
+   lang = "en"
  )
 
 health_df <- health_clean |>
  # Restricts the cohort to children under 5, the age group of interest.
- sus_data_filter_demographics(age_range = c(0, 5))|>
+ sus_data_filter_demographics(age_range = c(0, 5), lang="en")|>
  sus_data_aggregate(
    time_unit = "week",
-    group_by  = "codigo_municipio_residencia"
+   lang = "en",
  )
 # Municipality-highlighted heatmap of daily respiratory deaths (fig. 1).
 fig_1 <- sus_data_plot_aggregate_ts(
@@ -32,7 +30,7 @@ fig_1 <- sus_data_plot_aggregate_ts(
  plot_type = c("trend", "seasonal"),
  city      = "São Paulo",
  log_transform = FALSE,
- lang="pt", base_size = 18
+ lang="en", base_size = 18
 )
 
 # Bubble map of the 20 municipalities with the highest counts (fig. 2).
@@ -47,10 +45,11 @@ lang="pt", base_size = 20
 sp_daily <- health_clean |>
   sus_data_filter_demographics(city = "São Paulo") |>
   sus_data_aggregate(time_unit = "day",
-    group_by  = "codigo_municipio_residencia") |> 
+    group_by  = "residence_municipality_code") |> 
   sus_spatial_join(level = "munic")
 
-clima_sp <- sus_climate_inmet(years = 2010:2019, uf = "SP")
+clima_sp <- sus_climate_inmet(years = 2010:2019, uf = "SP", parallel = TRUE)
+clima_sp_filled <- sus_climate_fill_inmet(clima_sp, target_var = "all", parallel = TRUE)
 
 exposicao_dl <- sus_climate_aggregate(
   health_data       = sp_daily,
@@ -59,6 +58,8 @@ exposicao_dl <- sus_climate_aggregate(
   temporal_strategy = "distributed_lag",
   lag_days          = 21
 )
+View(exposicao_dl)
+plot1 <- sus_climate_plot_aggregate(exposicao_dl, plot_type = c("distribution"), max_lag = 5L, alpha = 0.01)
 
 fit_dlnm <- sus_mod_dlnm(
   df      = exposicao_dl,

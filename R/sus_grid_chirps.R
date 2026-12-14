@@ -590,6 +590,8 @@ sus_grid_chirps <- function(
   if (verbose) cli::cli_alert_info(
     glue::glue(msg$download_file, filename = filename))
 
+  old_opts <- options(timeout = max(3600, getOption("timeout")))  # default 60 s truncates large rasters
+  on.exit(options(old_opts), add = TRUE)
   tryCatch({
     utils::download.file(url = url, destfile = cache_path,
                          mode = "wb", quiet = !verbose, method = "auto")

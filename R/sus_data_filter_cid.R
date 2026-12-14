@@ -580,30 +580,15 @@ sus_data_filter_cid <- function(
       icd_column <- possible_cols[possible_cols %in% names(df)][1]
     }
 
-    # If still NULL, try common patterns
+    # If still NULL, try common patterns (any language: df may have been
+    # standardized with a different `lang` than this call)
     if (is.null(icd_column) || is.na(icd_column)) {
-      if (lang == "en") {
-        icd_pattern_cols <- grep(
-          "underlying_cause|underlying_cause_original|primary_diagnosis|secondary_diagnosis|primary_icd|secondary_icd|maternal_cause",
-          names(df),
-          value = TRUE,
-          ignore.case = TRUE
-        )
-      } else if (lang == "pt") {
-        icd_pattern_cols <- grep(
-          "causa_basica|causa_basica_original|diagnostico_principal|diagnostico_secundario|cid_principal|cid_secundario|causa_materna",
-          names(df),
-          value = TRUE,
-          ignore.case = TRUE
-        )
-      } else {
-        icd_pattern_cols <- grep(
-          "causa_basica|causa_basica_original|diagnostico_principal|diagnostico_secundario|cie_principal|cie_secundario|causa_materna",
-          names(df),
-          value = TRUE,
-          ignore.case = TRUE
-        )
-      }
+      icd_pattern_cols <- grep(
+        "underlying_cause|primary_diagnosis|secondary_diagnosis|primary_icd|secondary_icd|maternal_cause|causa_basica|diagnostico_principal|diagnostico_secundario|cid_principal|cid_secundario|cie_principal|cie_secundario|causa_materna",
+        names(df),
+        value = TRUE,
+        ignore.case = TRUE
+      )
       if (length(icd_pattern_cols) > 0) {
         icd_column <- icd_pattern_cols[1]
       }
@@ -1012,13 +997,7 @@ sus_data_filter_cid <- function(
 
     # If still NULL, try common patterns
     if (is.null(icd_column) || is.na(icd_column)) {
-      if (lang == "en") {
-        pattern <- "underlying_cause|primary_diagnosis|primary_icd|maternal_cause"
-      } else if (lang == "pt") {
-        pattern <- "causa_basica|diagnostico_principal|cid_principal|causa_materna"
-      } else {
-        pattern <- "causa_basica|diagnostico_principal|cie_principal|causa_materna"
-      }
+      pattern <- "underlying_cause|primary_diagnosis|primary_icd|maternal_cause|causa_basica|diagnostico_principal|cid_principal|cie_principal|causa_materna"
       matches <- grep(pattern, col_names, value = TRUE, ignore.case = TRUE)
       if (length(matches) > 0) {
         icd_column <- matches[1]

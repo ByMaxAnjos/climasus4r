@@ -305,7 +305,8 @@ sus_grid_pdsi <- function(
           .pdsi_read_raster_year(
             nc_path = file_years$cache_path[i],
             source  = source,
-            year    = file_years$year[i],
+            # NOAA PSL is one file for all years: filter to every requested year
+            year    = if (source == "noaa_psl") years else file_years$year[i],
             months  = months,
             bbox    = brazil_bbox
           ),
@@ -349,7 +350,8 @@ sus_grid_pdsi <- function(
 
   # \u2500\u2500 7. Extract by year \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
   result_list <- lapply(seq_len(nrow(manifest)), function(i) {
-    yr       <- manifest$year[i]
+    # NOAA PSL is one file for all years: filter to every requested year
+    yr       <- if (source == "noaa_psl") years else manifest$year[i]
     nc_path  <- manifest$cache_path[i]
     pq_path  <- manifest$cache_pq[i]
 
@@ -561,6 +563,8 @@ sus_grid_pdsi <- function(
   if (verbose) cli::cli_alert_info(
     glue::glue(msg$download_file, filename = filename))
 
+  old_opts <- options(timeout = max(3600, getOption("timeout")))  # TerraClimate files are ~165 MB
+  on.exit(options(old_opts), add = TRUE)
   tryCatch({
     utils::download.file(url = url, destfile = cache_path,
                          mode = "wb", quiet = !verbose, method = "auto")
