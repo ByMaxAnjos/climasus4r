@@ -257,18 +257,18 @@ sus_grid_meta_tree <- function(
 #' @noRd
 .meta_tree_msgs <- list(
   pt = list(
-    invalid_agg = "{.arg agg_fun} inválido. Opções: {valid}.",
-    invalid_res = "{.arg res} deve ser um número positivo (metros) ou NULL.",
-    invalid_threshold = "{.arg canopy_threshold} deve ser um número (metros) ou NULL.",
+    invalid_agg = "{.arg agg_fun} inv\u00e1lido. Op\u00e7\u00f5es: {valid}.",
+    invalid_res = "{.arg res} deve ser um n\u00famero positivo (metros) ou NULL.",
+    invalid_threshold = "{.arg canopy_threshold} deve ser um n\u00famero (metros) ou NULL.",
     need_input = "Informe {.arg municipalities} ou {.arg raster_area}.",
-    need_area = "{.arg raster_area = TRUE} não é suportado: informe um {.cls sf} ou uma sigla de UF.",
+    need_area = "{.arg raster_area = TRUE} n\u00e3o \u00e9 suportado: informe um {.cls sf} ou uma sigla de UF.",
     muni_not_sf = "{.arg municipalities} deve ser um {.cls sf} ou {.cls climasus_df}/data.frame com {.field code_muni} ou {.field code_tract}.",
     cache_hit = "Cache encontrado: {file}",
     streaming = "Lendo {n} tile(s) CHMv2 (Meta/WRI) por HTTP...",
-    no_tiles = "Nenhum tile CHMv2 cobre a área informada.",
+    no_tiles = "Nenhum tile CHMv2 cobre a \u00e1rea informada.",
     agg_start = "Agregando para {n} unidade(s)...",
-    done_table = "Concluído: {n} unidade(s).",
-    done_raster = "Raster de altura de dossel construído.",
+    done_table = "Conclu\u00eddo: {n} unidade(s).",
+    done_raster = "Raster de altura de dossel constru\u00eddo.",
     geotiff_written = "GeoTIFF gravado em: {path}"
   ),
   en = list(
@@ -287,15 +287,15 @@ sus_grid_meta_tree <- function(
     geotiff_written = "GeoTIFF written to: {path}"
   ),
   es = list(
-    invalid_agg = "{.arg agg_fun} inválido. Opciones: {valid}.",
-    invalid_res = "{.arg res} debe ser un número positivo (metros) o NULL.",
-    invalid_threshold = "{.arg canopy_threshold} debe ser un número (metros) o NULL.",
+    invalid_agg = "{.arg agg_fun} inv\u00e1lido. Opciones: {valid}.",
+    invalid_res = "{.arg res} debe ser un n\u00famero positivo (metros) o NULL.",
+    invalid_threshold = "{.arg canopy_threshold} debe ser un n\u00famero (metros) o NULL.",
     need_input = "Indique {.arg municipalities} o {.arg raster_area}.",
-    need_area = "{.arg raster_area = TRUE} no está soportado: indique un {.cls sf} o una sigla de UF.",
+    need_area = "{.arg raster_area = TRUE} no est\u00e1 soportado: indique un {.cls sf} o una sigla de UF.",
     muni_not_sf = "{.arg municipalities} debe ser un {.cls sf} o un {.cls climasus_df}/data.frame con {.field code_muni} o {.field code_tract}.",
-    cache_hit = "Caché encontrado: {file}",
+    cache_hit = "Cach\u00e9 encontrado: {file}",
     streaming = "Leyendo {n} tile(s) CHMv2 (Meta/WRI) por HTTP...",
-    no_tiles = "Ningún tile CHMv2 cubre el área indicada.",
+    no_tiles = "Ning\u00fan tile CHMv2 cubre el \u00e1rea indicada.",
     agg_start = "Agregando a {n} unidad(es)...",
     done_table = "Completo: {n} unidad(es).",
     done_raster = "Raster de altura de dosel construido.",

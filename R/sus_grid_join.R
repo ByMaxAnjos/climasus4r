@@ -225,11 +225,22 @@ sus_grid_join <- function(
     grid_data[, c(by, grid_cols), drop = FALSE])
 
   # ── 10. Left join ──────────────────────────────────────────────────────────────
+  # IBGE municipality codes come with 6 digits (DATASUS, sus_spatial_join()) or 7 digits
+  # (geobr; sus_grid_meta_tree(), sus_grid_pollution_ghap()): match on the first 6 so a
+  # width mismatch does not silently produce an all-NA join. health_tbl keeps its own code.
+  by_join <- by
+  if ("code_muni" %in% by) {
+    health_tbl[[".cm6"]] <- substr(as.character(health_tbl$code_muni), 1L, 6L)
+    grid_tbl[[".cm6"]]   <- substr(as.character(grid_tbl$code_muni), 1L, 6L)
+    grid_tbl$code_muni   <- NULL
+    by_join <- c(setdiff(by, "code_muni"), ".cm6")
+  }
   result <- dplyr::left_join(
     health_tbl,
     grid_tbl,
-    by = dplyr::all_of(by)
+    by = dplyr::all_of(by_join)
   )
+  result[[".cm6"]] <- NULL
 
   # ── 11. Update sus_meta ───────────────────────────────────────────────────────
   grid_type <- sus_meta(grid_data, "type")

@@ -13,6 +13,7 @@ sus_grid_plot(
   diverging = FALSE,
   palette = "viridis",
   name = NULL,
+  value = NULL,
   max_cells = 5e+05,
   title = NULL,
   subtitle = NULL,
@@ -26,7 +27,13 @@ sus_grid_plot(
 )
 }
 \arguments{
-\item{x}{A \code{terra::SpatRaster}; a single file path (\code{"file.tif"},
+\item{x}{A \code{terra::SpatRaster} (including the clipped canopy raster from
+\code{\link[=sus_grid_meta_tree]{sus_grid_meta_tree()}} and rasters from \code{\link[=sus_grid_pollution_ghap]{sus_grid_pollution_ghap()}}); a
+\strong{\code{climasus_df} table} returned by \code{\link[=sus_grid_meta_tree]{sus_grid_meta_tree()}} or
+\code{\link[=sus_grid_pollution_ghap]{sus_grid_pollution_ghap()}} (or any data.frame with \code{code_muni} /
+\code{code_tract} and a numeric column), drawn as a choropleth (polygons are
+taken from \code{municipalities} if it is an \code{sf}, otherwise fetched with \code{geobr}
+and cached); a single file path (\code{"file.tif"},
 \code{"file.tif.gz"}, \code{"file.nc"}); or a (named) character vector of file paths,
 as returned by \verb{sus_grid_*()} with \code{municipalities = NULL} (layers are
 stacked and named by the vector names). Any other class errors; an empty
@@ -42,7 +49,8 @@ name errors.}
 first \code{max_layers} are kept and a warning is printed. Default \code{12}.}
 
 \item{municipalities}{An \code{sf} polygon object (e.g. rows from \code{\link[geobr:read_municipality]{geobr::read_municipality()}}
-or a state polygon) or \code{NULL} (default). When supplied, the raster is
+or a state polygon) or \code{NULL} (default). For table input it supplies the
+unit polygons. For rasters, when supplied, the raster is
 reprojected-to-match, cropped and masked to it (cells outside become \code{NA} and
 are not drawn) and its boundary is overlaid. \code{NULL} = full raster extent.}
 
@@ -61,6 +69,11 @@ Unknown names fall back to \code{"YlOrRd"} with a warning.}
 
 \item{name}{Character scalar or \code{NULL} (default). Legend title; \code{NULL} uses
 the (first) layer name.}
+
+\item{value}{Character scalar or \code{NULL}. Only for table input: column to map.
+\code{NULL} picks it automatically (\verb{canopy_height_*}, \verb{<pollutant>_<agg>}, ...).
+Tables with a \code{date} column use \code{layer} to pick a date (index or
+\code{"YYYY-MM-DD"}) or \code{"all"} to facet by date.}
 
 \item{max_cells}{Numeric scalar. If the number of cells x layers exceeds this, the
 raster is regularly subsampled before plotting. Default \code{500000}.}

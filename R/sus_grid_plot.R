@@ -427,12 +427,12 @@ sus_grid_plot <- function(
                 label = lab("Altura do dossel (m)", "Canopy height (m)", "Altura del dosel (m)")))
   }
   if (grepl("^canopy_cover", nm)) {
-    return(list(palette = "YlGn", label = lab("Cobertura arbórea (%)", "Canopy cover (%)", "Cobertura arbórea (%)")))
+    return(list(palette = "YlGn", label = lab("Cobertura arb\u00f3rea (%)", "Canopy cover (%)", "Cobertura arb\u00f3rea (%)")))
   }
-  if (grepl("^pm25", nm)) return(list(palette = "YlOrRd", label = "PM2.5 (µg/m³)"))
-  if (grepl("^no2", nm))  return(list(palette = "YlOrRd", label = "NO2 (µg/m³)"))
+  if (grepl("^pm25", nm)) return(list(palette = "YlOrRd", label = "PM2.5 (\u00b5g/m\u00b3)"))
+  if (grepl("^no2", nm))  return(list(palette = "YlOrRd", label = "NO2 (\u00b5g/m\u00b3)"))
   if (grepl("^o3", nm))   return(list(palette = "YlOrRd", label = "O3 (ppb)"))
-  if (grepl("^co(_|$)", nm)) return(list(palette = "YlOrRd", label = "CO (mg/m³)"))
+  if (grepl("^co(_|$)", nm)) return(list(palette = "YlOrRd", label = "CO (mg/m\u00b3)"))
   list(palette = NULL, label = NULL)
 }
 
