@@ -79,9 +79,14 @@ trend/seasonality. \code{NULL} (default) computes it from \code{dof_per_year};
 \code{4L}; \code{0} (with \code{ns_df = NULL}) also suppresses time control. See
 \strong{Temporal confounding}.}
 
-\item{ref_value}{Numeric scalar or \code{NULL}. Exposure value with RR = 1
-(centring value of \code{dlnm::crosspred()}), in the units of \code{climate_col},
-e.g. \code{24}. \code{NULL} (default) uses the median of the lag-0 exposure.}
+\item{ref_value}{Numeric scalar, \code{"mmt"} or \code{NULL}. Exposure value with
+RR = 1 (centring value of \code{dlnm::crosspred()}), in the units of
+\code{climate_col}, e.g. \code{24}. \code{NULL} (default) uses the median of the lag-0
+exposure. \code{"mmt"} centres on the minimum-mortality temperature: the model
+is fitted once, the exposure value (within the 1st-99th percentile grid)
+that minimises the cumulative RR is located, and the cross-prediction is
+recomputed centred on it (the model fit itself does not depend on the
+centring value, so a single call replaces the usual two-step workflow).}
 
 \item{pred_at}{Numeric vector of probabilities in (0, 1) (scalar or
 vector, e.g. \code{c(0.50, 0.95)}). Exposure percentiles reported in

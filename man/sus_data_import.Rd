@@ -16,6 +16,7 @@ sus_data_import(
   use_cache = TRUE,
   cache_dir = "~/.climasus4r_cache/data",
   force_redownload = FALSE,
+  cache_max_age_days = 30,
   filter_residence_uf = TRUE,
   parallel = FALSE,
   workers = 4,
@@ -194,8 +195,8 @@ are matched. Default \code{NULL}.}
 
 \item{use_cache}{Logical scalar, default \code{TRUE}. Reuse files already
 downloaded to \code{cache_dir}. The cache key is system + UF + year + month
-(national SINAN files are keyed without UF). Files older than 30 days are
-considered stale and re-downloaded.}
+(national SINAN files are keyed without UF). Files older than
+\code{cache_max_age_days} are considered stale and re-downloaded.}
 
 \item{cache_dir}{Character scalar, directory for cached files (\code{~} is
 expanded; created if missing). Default \code{"~/.climasus4r_cache/data"}.
@@ -204,6 +205,11 @@ The arrow backend stores Parquet files under \code{cache_dir/raw}.}
 \item{force_redownload}{Logical scalar, default \code{FALSE}. If \code{TRUE}, ignores
 the cache and downloads everything again (useful for corrupted or
 outdated files).}
+
+\item{cache_max_age_days}{Numeric scalar >= 0, default \code{30}. Maximum age
+(in days) of a cached file before it is re-downloaded. Use \code{Inf} to keep
+cached files indefinitely (recommended for closed past years, whose DATASUS
+files no longer change).}
 
 \item{filter_residence_uf}{Logical. For state-level systems (SIM, SIH, SIA,
 SINASC), keep only records whose municipality code belongs to the
@@ -253,8 +259,8 @@ All data is sourced from the Brazilian Ministry of Health's DATASUS portal
 \subsection{Caching System}{
 
 One file is cached per system/UF/year(/month) combination (Parquet for
-\code{backend = "arrow"}, RDS for \code{"tibble"}). Cached files older than 30 days are
-re-downloaded.
+\code{backend = "arrow"}, RDS for \code{"tibble"}). Cached files older than
+\code{cache_max_age_days} (default 30) are re-downloaded; use \code{Inf} to never expire.
 }
 
 \subsection{Pipeline position}{

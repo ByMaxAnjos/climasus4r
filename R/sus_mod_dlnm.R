@@ -134,6 +134,11 @@ utils::globalVariables(c(
     en = "ns_df auto-computed: {ns_df} ({dof_per_year} df/yr x {n_yrs} years)",
     es = "ns_df calculado automaticamente: {ns_df} ({dof_per_year} gl/ano x {n_yrs} anos)"
   ),
+  info_ref_mmt = list(
+    pt = "Valor de referencia (RR = 1): temperatura de minima mortalidade (MMT) = {ref_val}",
+    en = "Reference value (RR = 1): minimum-mortality temperature (MMT) = {ref_val}",
+    es = "Valor de referencia (RR = 1): temperatura de minima mortalidad (MMT) = {ref_val}"
+  ),
   info_ref_value = list(
     pt = "Valor de referencia (RR = 1): mediana = {ref_val}",
     en = "Reference value (RR = 1): median = {ref_val}",
@@ -264,9 +269,14 @@ utils::globalVariables(c(
 #'   `ns_df = max(dof_per_year, round(dof_per_year * years_of_data))`. Default
 #'   `4L`; `0` (with `ns_df = NULL`) also suppresses time control. See
 #'   **Temporal confounding**.
-#' @param ref_value Numeric scalar or `NULL`. Exposure value with RR = 1
-#'   (centring value of `dlnm::crosspred()`), in the units of `climate_col`,
-#'   e.g. `24`. `NULL` (default) uses the median of the lag-0 exposure.
+#' @param ref_value Numeric scalar, `"mmt"` or `NULL`. Exposure value with
+#'   RR = 1 (centring value of `dlnm::crosspred()`), in the units of
+#'   `climate_col`, e.g. `24`. `NULL` (default) uses the median of the lag-0
+#'   exposure. `"mmt"` centres on the minimum-mortality temperature: the model
+#'   is fitted once, the exposure value (within the 1st-99th percentile grid)
+#'   that minimises the cumulative RR is located, and the cross-prediction is
+#'   recomputed centred on it (the model fit itself does not depend on the
+#'   centring value, so a single call replaces the usual two-step workflow).
 #' @param pred_at Numeric vector of probabilities in (0, 1) (scalar or
 #'   vector, e.g. `c(0.50, 0.95)`). Exposure percentiles reported in
 #'   `$exposure_response`. Default `c(0.25, 0.50, 0.75, 0.90, 0.95, 0.99)`.
@@ -547,7 +557,12 @@ sus_mod_dlnm <- function(
   }
 
   # ── Step 6: Reference value ───────────────────────────────────────────────
-  if (is.null(ref_value)) {
+  use_mmt <- is.character(ref_value) && length(ref_value) == 1L &&
+    identical(tolower(trimws(ref_value)), "mmt")
+  if (use_mmt) {
+    # provisional centre (median); replaced by the MMT after the fit (Step 9)
+    ref_value <- stats::median(expo_matrix[, 1L], na.rm = TRUE)
+  } else if (is.null(ref_value)) {
     ref_value <- stats::median(expo_matrix[, 1L], na.rm = TRUE)
     ref_val   <- round(ref_value, 2)
     if (verbose) cli::cli_alert_info(.mdll("info_ref_value", lang))
@@ -586,6 +601,23 @@ sus_mod_dlnm <- function(
     cen      = ref_value,
     ci.level = 1 - alpha
   )
+
+  # MMT: the GLM does not depend on the centring value, so only crosspred is
+  # recomputed, centred on the exposure with the lowest cumulative RR.
+  if (use_mmt) {
+    ref_value <- pred$predvar[[which.min(pred$allRRfit)]]
+    ref_val   <- round(ref_value, 2)
+    if (verbose) cli::cli_alert_info(.mdll("info_ref_mmt", lang))
+    pred <- dlnm::crosspred(
+      cb,
+      model,
+      at       = expo_grid,
+      bylag    = 1L,
+      cumul    = TRUE,
+      cen      = ref_value,
+      ci.level = 1 - alpha
+    )
+  }
 
   # ── Step 10: Model diagnostics ────────────────────────────────────────────
   if (verbose) cli::cli_progress_step(.mdll("step_diagnostics", lang))

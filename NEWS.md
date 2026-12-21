@@ -1,3 +1,13 @@
+# climasus4r (development)
+
+* New `sus_data_filter_classification()`: drops discarded (and optionally inconclusive) SINAN
+  notifications by final classification (`CLASSI_FIN`), handling pre- and post-2007 codings and the
+  standardised labels in pt/en/es.
+* `sus_mod_dlnm(ref_value = "mmt")` centres the cross-prediction on the minimum-mortality
+  temperature in a single call (previously required fitting twice).
+* `sus_data_import()` gains `cache_max_age_days` (default `30`, behaviour unchanged); use `Inf` to
+  never expire cached DATASUS files.
+
 # climasus4r 1.0.1
 
 * Pinned `geobr::read_municipality()`'s `year` argument in `get_spatial_munic_cache()` — geobr

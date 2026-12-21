@@ -148,8 +148,12 @@
 #'   are matched. Default `NULL`.
 #' @param use_cache Logical scalar, default `TRUE`. Reuse files already
 #'   downloaded to `cache_dir`. The cache key is system + UF + year + month
-#'   (national SINAN files are keyed without UF). Files older than 30 days are
-#'   considered stale and re-downloaded.
+#'   (national SINAN files are keyed without UF). Files older than
+#'   `cache_max_age_days` are considered stale and re-downloaded.
+#' @param cache_max_age_days Numeric scalar >= 0, default `30`. Maximum age
+#'   (in days) of a cached file before it is re-downloaded. Use `Inf` to keep
+#'   cached files indefinitely (recommended for closed past years, whose DATASUS
+#'   files no longer change).
 #' @param cache_dir Character scalar, directory for cached files (`~` is
 #'   expanded; created if missing). Default `"~/.climasus4r_cache/data"`.
 #'   The arrow backend stores Parquet files under `cache_dir/raw`.
@@ -190,8 +194,8 @@
 #'
 #' ## Caching System
 #' One file is cached per system/UF/year(/month) combination (Parquet for
-#' `backend = "arrow"`, RDS for `"tibble"`). Cached files older than 30 days are
-#' re-downloaded.
+#' `backend = "arrow"`, RDS for `"tibble"`). Cached files older than
+#' `cache_max_age_days` (default 30) are re-downloaded; use `Inf` to never expire.
 #'
 #' ## Pipeline position
 #' First step of the pipeline (stage `"import"`). Next: [sus_data_clean_encoding()]
@@ -278,11 +282,17 @@ sus_data_import <- function(uf = NULL,
                             use_cache = TRUE,
                             cache_dir = "~/.climasus4r_cache/data",
                             force_redownload = FALSE,
+                            cache_max_age_days = 30,
                             filter_residence_uf = TRUE,
                             parallel = FALSE,
                             workers = 4,
                             lang = "pt",
                             verbose = TRUE) {
+
+  if (!is.numeric(cache_max_age_days) || length(cache_max_age_days) != 1L ||
+      is.na(cache_max_age_days) || cache_max_age_days < 0) {
+    cli::cli_abort("{.arg cache_max_age_days} must be a single number >= 0 (use {.code Inf} to never expire).")
+  }
   
   # --- Backend Selection ---
   if (backend == "arrow") {
@@ -298,6 +308,7 @@ sus_data_import <- function(uf = NULL,
         use_cache = use_cache, 
         cache_dir = cache_dir, 
         force_redownload = force_redownload, 
+        cache_max_age_days = cache_max_age_days,
         filter_residence_uf = filter_residence_uf,
         parallel = parallel,
         workers = workers, 
@@ -328,6 +339,7 @@ sus_data_import <- function(uf = NULL,
         use_cache = use_cache, 
         cache_dir = cache_dir, 
         force_redownload = force_redownload, 
+        cache_max_age_days = cache_max_age_days,
         filter_residence_uf = filter_residence_uf,
         parallel = parallel,
         workers = workers, 
@@ -342,7 +354,7 @@ sus_data_import <- function(uf = NULL,
 .import_tibble_internal <- function(
      uf, region, year, system, month, city, municipality_code,
      use_cache, cache_dir, force_redownload, filter_residence_uf, parallel,
-     workers, lang, verbose
+     workers, lang, verbose, cache_max_age_days = 30
     ) {
   # Validate language
   if (!lang %in% c("en", "pt", "es")) {
@@ -782,7 +794,7 @@ sus_data_import <- function(uf = NULL,
   }
 
   # Function to check if cache is valid (not older than 30 days by default)
-  is_cache_valid <- function(cache_path, max_age_days = 30) {
+  is_cache_valid <- function(cache_path, max_age_days = cache_max_age_days) {
     if (!fs::file_exists(cache_path)) return(FALSE)
     
     file_info <- fs::file_info(cache_path)
@@ -1042,6 +1054,7 @@ save_to_cache <- function(data, cache_path, year_i, uf_i, system_i, month_i = NU
           "is_national",
           "use_cache",
           "force_redownload",
+          "cache_max_age_days",
           "filter_residence_uf",
           "cache_dir"
         )
@@ -1295,7 +1308,7 @@ save_to_cache <- function(data, cache_path, year_i, uf_i, system_i, month_i = NU
 .import_arrow_internal <- function(
      uf, region, year, system, month, city, municipality_code,
      use_cache, cache_dir, force_redownload, filter_residence_uf, parallel,
-     workers, lang, verbose
+     workers, lang, verbose, cache_max_age_days = 30
     ) {
   #  0. Validacoes basicas 
   if (!lang %in% c("en", "pt", "es"))
@@ -1687,7 +1700,7 @@ if (!is.null(city) || !is.null(municipality_code)) {
 
   .cache_path <- function(key) file.path(raw_dir, paste0(key, ".parquet"))
 
-  .cache_valid <- function(path, max_days = 30L) {
+  .cache_valid <- function(path, max_days = cache_max_age_days) {
     if (!fs::file_exists(path)) return(FALSE)
     age <- as.numeric(
       difftime(Sys.time(), fs::file_info(path)$modification_time, units = "days")
@@ -1773,7 +1786,7 @@ if (!is.null(city) || !is.null(municipality_code)) {
         globals  = c(
           "download_one_raw", ".make_cache_key", ".cache_path", ".cache_valid",
           "system", "is_national", "request_ufs",
-          "use_cache", "force_redownload", "raw_dir", "verbose",
+          "use_cache", "force_redownload", "cache_max_age_days", "raw_dir", "verbose",
           "params"
         )
       )
