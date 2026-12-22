@@ -382,8 +382,9 @@ sus_climate_inmet <- function(
   }
 
   climate_data <- download_inmet(
-    years     = years,
-    uf        = uf,
+    years        = years,
+    uf           = uf,
+    station_code = station_code,
     cache_dir = cache_dir,
     use_cache = use_cache,
     parallel  = parallel,
@@ -530,7 +531,8 @@ sus_climate_inmet <- function(
 #' @noRd
 download_inmet <- function(
     years,
-    uf        = NULL,
+    uf           = NULL,
+    station_code = NULL,
     cache_dir = "~/.climasus4r_cache/climate",
     use_cache = TRUE,
     parallel  = FALSE,
@@ -822,8 +824,27 @@ download_inmet <- function(
         if (verbose)
           cli::cli_alert_info("Year {year_int}: Loading from Parquet cache")
 
-        data_cached <- tryCatch(
-          arrow::open_dataset(year_cache_path) |> dplyr::collect(),
+        # Filter inside Arrow before collect(): the yearly cache holds every
+        # station of the country at hourly resolution, so collecting it and
+        # filtering in R pulled millions of rows into memory per year.
+        # The emptiness check uses the file metadata (whole cache), so a
+        # station with no data in a given year does not trigger a re-download.
+        data_cached <- tryCatch({
+          ds <- arrow::open_dataset(year_cache_path)
+          if (nrow(ds) == 0L) {
+            NULL
+          } else {
+            if (!is.null(uf) && "UF" %in% names(ds)) {
+              uf_up <- toupper(uf)
+              ds <- dplyr::filter(ds, .data$UF %in% uf_up)
+            }
+            if (!is.null(station_code) && "station_code" %in% names(ds)) {
+              codes <- toupper(station_code)
+              ds <- dplyr::filter(ds, toupper(.data$station_code) %in% codes)
+            }
+            dplyr::collect(ds)
+          }
+        },
           error = function(e) {
             if (verbose)
               cli::cli_alert_warning(
@@ -833,10 +854,7 @@ download_inmet <- function(
           }
         )
 
-        if (!is.null(data_cached) && nrow(data_cached) > 0) {
-          if (!is.null(uf) && "UF" %in% names(data_cached)) {
-            data_cached <- dplyr::filter(data_cached, .data$UF %in% toupper(uf))
-          }
+        if (!is.null(data_cached)) {
           return(dplyr::as_tibble(data_cached))
         }
 
