@@ -4,9 +4,7 @@
 # =============================================================================
 library(climasus4r)
 
-# -----------------------------------------------------------------------------
 # 1. Health data: import, clean and standardise
-# -----------------------------------------------------------------------------
 health_df <- sus_data_import(
   uf       = "SP",
   year     = 2010:2019,
@@ -14,7 +12,7 @@ health_df <- sus_data_import(
   parallel = TRUE,
   workers  = 4
 ) |>
-  sus_data_clean_encoding(lang = "en") |>      # repair encoding problems
+  sus_data_clean_encoding() |>      # repair encoding problems
   sus_data_standardize(lang = "en") |>         # harmonise names and labels
   sus_data_filter_cid(
     disease_group = "respiratory",             # ICD-10 chapter J
@@ -26,36 +24,33 @@ health_df <- sus_data_import(
     lang      = "en"
   )
 
-# State-wide deaths by municipality (used only for the incidence map; the rate
-# uses the total resident population of each municipality as denominator)
-health_sp <- sus_data_aggregate(health_df, time_unit = "day", lang="en")
+# State-wide deaths by municipality (used only for the map)
+health_sp <- sus_data_aggregate(health_df, time_unit = "day", lang = "en")
 
-# Panel A: deaths per 100,000 inhabitants, log-scaled bubble map
+# Panel A: annual deaths per 100,000 people aged 65+, log-scaled choropleth.
 fig_A <- sus_data_plot_aggregate_map(
   health_sp,
-  map_type      = "bubble",
+  map_type      = "choropleth",
   rate_per_100k = TRUE,
+  n_years       = 10,
   log_scale     = TRUE,
   lang          = "en"
 )
 
-# Daily series for the municipality of Sao Paulo. complete_dates = TRUE adds the
-# days without deaths (count = 0): a count model needs them, otherwise only
+# Daily series for the municipality of Sao Paulo. 
 health_city <- health_df |>
   sus_data_filter_demographics(city = "Sao Paulo", lang = "en") |>
   sus_data_aggregate(time_unit = "day", complete_dates = TRUE, lang = "en")
 
-# -----------------------------------------------------------------------------
 # 2. Climate exposure: one representative station, then lagged exposures
-# -----------------------------------------------------------------------------
+
 # INMET station A701 (Mirante de Santana) is the reference station of the city
 health_city <- sus_spatial_join(health_city, level = "munic")
 
 clima_sp <- sus_climate_inmet(years = 2010:2019, station_code = "A701")
 clima_sp_filled <- sus_climate_fill_inmet(clima_sp, target_var = "tair_dry_bulb_c")
 
-# Daily mean air temperature at lags 0-21 days for each day. Days without a
-# complete 21-day history (first weeks of 2010) are dropped by the model.
+# Daily mean air temperature at lags 0-21 days for each day.
 exposure_dl <- sus_climate_aggregate(
   health_data       = health_city,
   climate_data      = clima_sp_filled,
@@ -63,15 +58,7 @@ exposure_dl <- sus_climate_aggregate(
   temporal_strategy = "distributed_lag",
   lag_days          = 21
 )
-
-# -----------------------------------------------------------------------------
 # 3. Distributed lag non-linear model (DLNM)
-# -----------------------------------------------------------------------------
-# Quasi-Poisson GLM on the daily series, with:
-#   - a cross-basis of natural splines for exposure (df = 4) and lag (df = 3);
-#   - a natural spline of calendar time for trend and seasonality
-#     (7 df per year, following Bhaskaran et al., 2013);
-#   - RR = 1 at the minimum-mortality temperature (MMT).
 fit_dlnm <- sus_mod_dlnm(
   df           = exposure_dl,
   lag_max      = 21,
@@ -87,13 +74,11 @@ fit_dlnm <- sus_mod_dlnm(
 fit_dlnm$diagnostics
 fit_dlnm$exposure_response     # cumulative RR at selected temperature percentiles
 
-# -----------------------------------------------------------------------------
 # 4. Model plots (screen size; the composite figure below rebuilds them at
 #    print size)
-# -----------------------------------------------------------------------------
 fig_BC <- sus_mod_plot_dlnm(fit_dlnm, type = "overall", lang = "en")  # panels B, C
 fig_D  <- sus_mod_plot_dlnm(fit_dlnm, type = "surface", lang = "en")  # 3-D surface (plotly)
-fig_E  <- sus_mod_plot_dlnm(fit_dlnm, type = "contour",   lang = "en")  # lag-specific curves
+fig_E  <- sus_mod_plot_dlnm(fit_dlnm, type = "slice",   lang = "en")  # lag-specific curves
 
 
 # ---------------------------------------------------------------------------
@@ -114,7 +99,8 @@ fig_h_mm <- 175
 base_pt  <- 8              # font size (pt) at final print size
 
 c_map <- sus_data_plot_aggregate_map(
-  health_sp, map_type = "choropleth", rate_per_100k = TRUE, log_scale = TRUE,
+  health_sp, map_type = "choropleth", rate_per_100k = TRUE,
+  age_range = c(65, Inf), n_years = 10, log_scale = TRUE,
   lang = "en", base_size = base_pt
 )
 c_overall <- sus_mod_plot_dlnm(fit_dlnm, type = "overall", lang = "en", base_size = base_pt)
@@ -149,7 +135,10 @@ cell_w <- fig_w_mm / 2
 cell_h <- fig_h_mm / 2
 c_surface <- surface_to_panel(fig_D, cell_w, cell_h)
 
-fig_composite <- (c_map | c_overall) / (c_surface | c_slice) +
+# wrap_elements(): the map is laid out on its own. Otherwise patchwork aligns
+# the bottom of panel C with the bottom of the map panel, and the map legend and
+# caption below it leave blank space under C, squeezing panels B and C.
+fig_composite <- (wrap_elements(full = c_map) | c_overall) / (c_surface | c_slice) +
   plot_layout(heights = c(1, 1)) +
   plot_annotation(tag_levels = "A") &
   # panel letters replace in-plot titles; put descriptions in the figure legend text

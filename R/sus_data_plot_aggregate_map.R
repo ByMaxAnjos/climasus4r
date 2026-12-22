@@ -53,6 +53,24 @@ utils::globalVariables(c(
 #' @param rate_per_100k Logical.  If `TRUE`, divides `total_cases` by `pop_25`
 #'   (from `municipio_meta`) and multiplies by 1e5 to compute incidence per
 #'   100,000 inhabitants.  Default `FALSE`.
+#' @param population `NULL` (default) or a data frame with the denominator of
+#'   the rate, one row per municipality: columns `code_muni` (6- or 7-digit
+#'   IBGE code) and `pop`. Only used when `rate_per_100k = TRUE`. Takes
+#'   precedence over `age_range`.
+#' @param age_range `NULL` (default) or `c(min, max)` in years (ends inclusive,
+#'   as in [sus_data_filter_demographics()]), e.g. `c(65, Inf)`, `c(0, 4)`.
+#'   When given (and `population` is `NULL`), the denominator is the population
+#'   of that age group in each municipality, from the 2010 and 2022 IBGE
+#'   Censuses (SIDRA API, cached) interpolated to the years present in `df`.
+#'   Use the same range used to filter the cases: with the default total
+#'   population (`pop_25`), municipalities with older populations appear to have
+#'   higher risk. Bounds must follow five-year groups (`min` multiple of 5;
+#'   `max` a multiple of 5 minus 1, or `Inf`). Needs internet on first use.
+#' @param n_years `NULL` (default) or a positive number. Number of years covered
+#'   by `df`. When given, the rate is divided by it (cases per year), so the
+#'   result is an **annual** rate; `NULL` gives the cumulative rate over the
+#'   whole period of `df`. The legend says "Annual rate" only when `n_years` is
+#'   supplied.
 #' @param period `NULL` (default, all rows), a start date, or `c(start, end)`;
 #'   `Date` or strings coercible by `as.Date()` (e.g. `"2022-01-01"`,
 #'   `c("2022-01-01", "2022-06-30")`), bounds inclusive. A single value means
@@ -167,7 +185,10 @@ sus_data_plot_aggregate_map <- function(
     use_cache      = TRUE,
     cache_dir      = "~/.climasus4r_cache/spatial",
     lang           = "pt",
-    verbose        = TRUE
+    verbose        = TRUE,
+    population     = NULL,
+    age_range      = NULL,
+    n_years        = NULL
 ) {
 
   # ---------------------------------------------------------------------------
@@ -208,6 +229,8 @@ sus_data_plot_aggregate_map <- function(
       rate_label        = "Taxa por 100.000 habitantes",
       fill_label_log    = "Eventos notificados (n, escala log1p)",
       rate_label_log    = "Taxa por 100.000 hab. (escala log1p)",
+      rate_label_annual     = "Taxa anual por 100.000 habitantes",
+      rate_label_annual_log = "Taxa anual por 100.000 hab. (log1p)",
       size_label        = "Total de eventos (n)",
       caption           = "Fonte: DATASUS / Minist\u00e9rio da Sa\u00fade",
       municipalities    = "munic\u00edpios",
@@ -238,6 +261,8 @@ sus_data_plot_aggregate_map <- function(
       title_quantile    = "Classified municipal incidence (quintiles)",
       fill_label_log    = "Reported events (n, log1p scale)",
       rate_label_log    = "Rate per 100,000 pop. (log1p scale)",
+      rate_label_annual     = "Annual rate per 100,000 population",
+      rate_label_annual_log = "Annual rate per 100,000 pop. (log1p)",
       size_label        = "Total events (n)",
       caption           = "Source: DATASUS / Brazilian Ministry of Health",
       municipalities    = "municipalities",
@@ -267,6 +292,8 @@ sus_data_plot_aggregate_map <- function(
       rate_label        = "Tasa por 100.000 habitantes",
       fill_label_log    = "Eventos notificados (n, escala log1p)",
       rate_label_log    = "Tasa por 100.000 hab. (log1p)",
+      rate_label_annual     = "Tasa anual por 100.000 habitantes",
+      rate_label_annual_log = "Tasa anual por 100.000 hab. (log1p)",
       size_label        = "Total de eventos (n)",
       caption           = "Fuente: DATASUS / Ministerio de Salud de Brasil",
       municipalities    = "municipios",
@@ -440,18 +467,60 @@ sus_data_plot_aggregate_map <- function(
   # ---------------------------------------------------------------------------
   # 11.  Incidence rate (optional)
   # ---------------------------------------------------------------------------
+  annual_rate <- FALSE
   if (rate_per_100k) {
     if (verbose) cli::cli_alert_info(msg$computing_rate)
-    if (!"pop_25" %in% names(muni_data)) {
+    denom <- NULL
+
+    if (is.null(population) && !is.null(age_range)) {
+      if (!"date" %in% names(df)) {
+        cli::cli_abort(
+          "{.arg age_range} needs a {.field date} column in {.arg df} to know the study years; supply {.arg population} instead."
+        )
+      }
+      pop_years <- sort(unique(as.integer(format(df$date[!is.na(df$date)], "%Y"))))
+      pop_ufs   <- intersect(unique(substr(df$._muni6, 1L, 2L)),
+                             as.character(.pop_uf_codes))   # skip invalid codes
+      population <- .sus_population_age(
+        uf        = pop_ufs,
+        age_range = age_range,
+        years     = pop_years,
+        lang      = lang,
+        verbose   = verbose
+      )
+    }
+
+    if (!is.null(population)) {
+      if (!is.data.frame(population) ||
+          !all(c("code_muni", "pop") %in% names(population))) {
+        cli::cli_abort(
+          "{.arg population} must be a data frame with columns {.field code_muni} and {.field pop}."
+        )
+      }
+      pop6  <- substr(as.character(population$code_muni), 1L, 6L)
+      denom <- population$pop[match(muni_data$._muni6, pop6)]
+    } else if ("pop_25" %in% names(muni_data)) {
+      denom <- muni_data$pop_25
+    } else {
       cli::cli_warn(c(
         "!" = "Column {.val pop_25} not found in municipio_meta.",
         "i" = "Falling back to raw counts."
       ))
       rate_per_100k <- FALSE
-    } else {
+    }
+
+    if (rate_per_100k) {
+      yrs <- 1
+      if (!is.null(n_years)) {
+        if (!is.numeric(n_years) || length(n_years) != 1L || n_years <= 0) {
+          cli::cli_abort("{.arg n_years} must be a single positive number.")
+        }
+        yrs <- n_years
+        annual_rate <- TRUE
+      }
       muni_data$rate <- ifelse(
-        !is.na(muni_data$pop_25) & muni_data$pop_25 > 0,
-        (muni_data$total_cases / muni_data$pop_25) * 1e5,
+        !is.na(denom) & denom > 0,
+        (muni_data$total_cases / yrs / denom) * 1e5,
         NA_real_
       )
     }
@@ -470,8 +539,12 @@ sus_data_plot_aggregate_map <- function(
   # ---------------------------------------------------------------------------
   # 13.  Axis / legend labels
   # ---------------------------------------------------------------------------
-  fill_lbl_base <- if (rate_per_100k) msg$rate_label     else msg$fill_label
-  fill_lbl_log  <- if (rate_per_100k) msg$rate_label_log else msg$fill_label_log
+  fill_lbl_base <- if (rate_per_100k && annual_rate) msg$rate_label_annual
+                   else if (rate_per_100k) msg$rate_label
+                   else msg$fill_label
+  fill_lbl_log  <- if (rate_per_100k && annual_rate) msg$rate_label_annual_log
+                   else if (rate_per_100k) msg$rate_label_log
+                   else msg$fill_label_log
   fill_lbl <- if (log_scale) fill_lbl_log else fill_lbl_base
   size_lbl <- msg$size_label
 

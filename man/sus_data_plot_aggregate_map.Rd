@@ -26,7 +26,10 @@ sus_data_plot_aggregate_map(
   use_cache = TRUE,
   cache_dir = "~/.climasus4r_cache/spatial",
   lang = "pt",
-  verbose = TRUE
+  verbose = TRUE,
+  population = NULL,
+  age_range = NULL,
+  n_years = NULL
 )
 }
 \arguments{
@@ -110,6 +113,27 @@ Default \code{"~/.climasus4r_cache/spatial"}.}
 \code{"pt"} (default), \code{"en"}, \code{"es"}.}
 
 \item{verbose}{Logical.  Print progress messages.  Default \code{TRUE}.}
+
+\item{population}{\code{NULL} (default) or a data frame with the denominator of
+the rate, one row per municipality: columns \code{code_muni} (6- or 7-digit
+IBGE code) and \code{pop}. Only used when \code{rate_per_100k = TRUE}. Takes
+precedence over \code{age_range}.}
+
+\item{age_range}{\code{NULL} (default) or \code{c(min, max)} in years (ends inclusive,
+as in \code{\link[=sus_data_filter_demographics]{sus_data_filter_demographics()}}), e.g. \code{c(65, Inf)}, \code{c(0, 4)}.
+When given (and \code{population} is \code{NULL}), the denominator is the population
+of that age group in each municipality, from the 2010 and 2022 IBGE
+Censuses (SIDRA API, cached) interpolated to the years present in \code{df}.
+Use the same range used to filter the cases: with the default total
+population (\code{pop_25}), municipalities with older populations appear to have
+higher risk. Bounds must follow five-year groups (\code{min} multiple of 5;
+\code{max} a multiple of 5 minus 1, or \code{Inf}). Needs internet on first use.}
+
+\item{n_years}{\code{NULL} (default) or a positive number. Number of years covered
+by \code{df}. When given, the rate is divided by it (cases per year), so the
+result is an \strong{annual} rate; \code{NULL} gives the cumulative rate over the
+whole period of \code{df}. The legend says "Annual rate" only when \code{n_years} is
+supplied.}
 }
 \value{
 A \code{ggplot2} object (class \code{"gg"} / \code{"ggplot"}), a \code{leaflet}

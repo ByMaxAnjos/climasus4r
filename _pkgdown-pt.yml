@@ -37,6 +37,7 @@ navbar:
       href: https://climasus4r.manus.space/
       target: "_blank"
     - icon: fa-github
+      aria-label: GitHub
       href: https://github.com/ByMaxAnjos/climasus4r
     - text: "English"
       href: ../en/index.html
@@ -67,6 +68,7 @@ reference:
     contents:
       - sus_data_filter_cid
       - sus_data_filter_demographics
+      - sus_data_filter_classification
       - sus_data_plot_demographics
       - sus_data_plot_aggregate_ts
       - sus_data_plot_aggregate_map

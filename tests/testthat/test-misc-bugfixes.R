@@ -5,9 +5,19 @@ test_that("sus_data_export infers parquet for non-spatial .parquet", {
   expect_true(file.exists(f))
 })
 
-test_that("sus_data_read errors clearly for directory without format", {
+test_that("sus_data_read errors clearly for a directory with no supported files", {
+  # With format = NULL the format is detected from the files in the folder
+  # (commit dac32f1); an empty folder must fail naming the folder.
   d <- tempfile(); dir.create(d)
-  expect_error(sus_data_read(d, verbose = FALSE), "format")
+  expect_error(sus_data_read(d, verbose = FALSE), basename(d), fixed = TRUE)
+})
+
+test_that("sus_data_read detects the format of a directory when format = NULL", {
+  skip_if_not_installed("arrow")
+  d <- tempfile(); dir.create(d)
+  arrow::write_parquet(data.frame(a = 1:3), file.path(d, "x.parquet"))
+  df <- sus_data_read(d, verbose = FALSE)
+  expect_equal(nrow(df), 3L)
 })
 
 test_that("sus_cache_info/clear are recursive and stay inside cache_dir", {
