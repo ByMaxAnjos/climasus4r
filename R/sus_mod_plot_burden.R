@@ -55,7 +55,12 @@ utils::globalVariables(c(
   ),
 
   x_city       = list(pt = "Cidade",               en = "City",           es = "Ciudad"),
-  y_an         = list(pt = "NA (casos)",            en = "AN (cases)",     es = "NA (casos)"),
+  x_cities     = list(pt = "Cidades",              en = "Cities",         es = "Ciudades"),
+  y_an         = list(
+    pt = "N\u00FAmero atribu\u00EDvel (casos)",
+    en = "Attributable number (cases)",
+    es = "N\u00FAmero atribuible (casos)"
+  ),
   y_excess     = list(pt = "Excesso (casos)",        en = "Excess (cases)", es = "Exceso (casos)"),
   x_cities_pct = list(
     pt = "Cidades acumuladas (%)",
@@ -381,13 +386,14 @@ sus_mod_plot_burden <- function(
     ggplot2::labs(
       title    = .bpl("lorenz_title", lang),
       subtitle = glue::glue(
-        "{meta$n_cities} {.bpl('x_city', lang)} \u2014 {meta$rank_by}"
+        "{meta$n_cities} {.bpl('x_cities', lang)} \u2014 {meta$rank_by}"
       ),
       caption  = .burd_caption,
       x        = .bpl("x_cities_pct", lang),
       y        = .bpl("y_burden_pct", lang)
     ) +
-    .burd_theme(base_size)
+    .burd_theme(base_size) +
+    .plot_legend_theme(base_size)
 }
 
 #' @keywords internal
@@ -418,7 +424,7 @@ sus_mod_plot_burden <- function(
     ggplot2::scale_fill_manual(values = fill_vals, name = .bpl("legend_component", lang)) +
     ggplot2::labs(
       title    = .bpl("stacked_title", lang),
-      subtitle = glue::glue("{meta$n_cities} {.bpl('x_city', lang)}"),
+      subtitle = glue::glue("{meta$n_cities} {.bpl('x_cities', lang)}"),
       caption  = .burd_caption,
       x        = .bpl("x_city", lang),
       y        = .bpl("y_an", lang)
@@ -426,5 +432,6 @@ sus_mod_plot_burden <- function(
     .burd_theme(base_size) +
     ggplot2::theme(
       axis.text.x = ggplot2::element_text(angle = 30, hjust = 1)
-    )
+    ) +
+    .plot_legend_theme(base_size)
 }

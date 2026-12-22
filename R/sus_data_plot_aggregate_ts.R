@@ -110,11 +110,12 @@ utils::globalVariables(c(
   ),
   # axis / label helpers
   y_label = list(
-    pt = "Eventos notificados",
-    en = "Reported events",
-    es = "Eventos notificados"
+    pt = "Eventos notificados (n)",
+    en = "Reported events (n)",
+    es = "Eventos notificados (n)"
   ),
   x_year   = list(pt = "Ano",   en = "Year",  es = "A\u00F1o"),
+  x_date   = list(pt = "Data",  en = "Date",  es = "Fecha"),
   x_month  = list(pt = "M\u00EAs", en = "Month", es = "Mes"),
   log_note = list(
     pt = " (escala log1p; r\u00F3tulos em contagem original)",
@@ -135,9 +136,9 @@ utils::globalVariables(c(
     es = "Valor medio"
   ),
   fill_label_hm = list(
-    pt = "M\u00E9dia de eventos notificados",
-    en = "Mean reported events",
-    es = "Media de eventos notificados"
+    pt = "M\u00E9dia de eventos notificados (n)",
+    en = "Mean reported events (n)",
+    es = "Media de eventos notificados (n)"
   ),
   loading_meta = list(
     pt = "Carregando metadados municipais...",
@@ -225,11 +226,38 @@ utils::globalVariables(c(
     )
 }
 
+# Order labels by the first number they contain ("5-9" < "10-14" < "60+");
+# labels without digits go last. Factors keep their own level order.
+#' @keywords internal
+#' @noRd
+.ts_ord_levels <- function(x) {
+  if (is.factor(x)) return(levels(droplevels(x)))
+  u <- unique(as.character(x[!is.na(x)]))
+  num <- suppressWarnings(as.numeric(sub("^[^0-9]*([0-9]+).*$", "\\1", ifelse(grepl("[0-9]", u), u, NA_character_))))
+  if (all(is.na(num))) return(sort(u))
+  num[is.na(num)] <- Inf
+  u[order(num, u)]
+}
+
 # Prettify a raw column name into a legend title (e.g. "faixa_etaria" -> "Faixa Etaria")
 #' @keywords internal
 #' @noRd
-.ts_legend_title <- function(col) {
+.ts_legend_title <- function(col, lang = "pt") {
   if (is.null(col) || !nzchar(col)) return(ggplot2::waiver())
+  key <- tolower(col)
+  dict <- list(
+    age_group = c(pt = "Faixa et\u00E1ria (anos)", en = "Age group (years)", es = "Grupo de edad (a\u00F1os)"),
+    faixa_etaria = c(pt = "Faixa et\u00E1ria (anos)", en = "Age group (years)", es = "Grupo de edad (a\u00F1os)"),
+    faixa_etaria_ibge = c(pt = "Faixa et\u00E1ria (anos)", en = "Age group (years)", es = "Grupo de edad (a\u00F1os)"),
+    sex = c(pt = "Sexo", en = "Sex", es = "Sexo"),
+    sexo = c(pt = "Sexo", en = "Sex", es = "Sexo"),
+    race = c(pt = "Ra\u00E7a/cor", en = "Race/ethnicity", es = "Raza/etnia"),
+    raca_cor = c(pt = "Ra\u00E7a/cor", en = "Race/ethnicity", es = "Raza/etnia"),
+    name_muni = c(pt = "Munic\u00EDpio", en = "Municipality", es = "Municipio"),
+    municipio = c(pt = "Munic\u00EDpio", en = "Municipality", es = "Municipio"),
+    abbrev_state = c(pt = "UF", en = "State", es = "Estado")
+  )
+  if (!is.null(dict[[key]])) return(unname(dict[[key]][lang]))
   txt <- gsub("[._]+", " ", col)
   tools::toTitleCase(txt)
 }
@@ -385,6 +413,9 @@ utils::globalVariables(c(
   secondary_col <- pal[[6L]] %||% pal[[length(pal)]]
 
   has_group <- !is.null(group_col) && group_col %in% names(df_e)
+  if (has_group) {
+    df_e[[group_col]] <- factor(df_e[[group_col]], levels = .ts_ord_levels(df_e[[group_col]]))
+  }
 
   if (has_group) {
     p <- ggplot2::ggplot(df_e, ggplot2::aes(
@@ -425,22 +456,31 @@ utils::globalVariables(c(
     )
   }
 
-  p <- p +
+  x_scale <- if (is.null(date_labels) && is.null(year_breaks)) {
+    .plot_date_scale(df_e$.date, lang)
+  } else {
+    # user-specified breaks / labels
     ggplot2::scale_x_date(
-      date_breaks = year_breaks,
-      date_labels = date_labels,
+      date_breaks = year_breaks %||% ggplot2::waiver(),
+      date_labels = date_labels %||% ggplot2::waiver(),
       expand      = ggplot2::expansion(mult = c(0.01, 0.02))
-    ) +
+    )
+  }
+
+  p <- p +
+    x_scale +
     y_scale +
     ggplot2::labs(
       title    = title    %||% .tsm("title_epidemic", lang),
       subtitle = subtitle,
       caption  = caption,
-      x        = NULL,
-      color    = .ts_legend_title(group_col),
-      fill     = .ts_legend_title(group_col)
+      x        = .tsm("x_date", lang),
+      color    = .ts_legend_title(group_col, lang),
+      fill     = .ts_legend_title(group_col, lang)
     ) +
-    .ts_theme(base_size)
+    .ts_theme(base_size) +
+    ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 0, hjust = 0.5)) +
+    .plot_legend_theme(base_size)
 
   if (has_group) {
     n_grps <- dplyr::n_distinct(df_e[[group_col]])
@@ -489,6 +529,10 @@ utils::globalVariables(c(
   primary_col   <- pal[[1L]]
   secondary_col <- pal[[6L]] %||% pal[[length(pal)]]
 
+  if (!is.null(group_col) && group_col %in% names(df_s)) {
+    df_s[[group_col]] <- factor(df_s[[group_col]], levels = .ts_ord_levels(df_s[[group_col]]))
+  }
+
   fill_aes <- if (!is.null(group_col) && group_col %in% names(df_s)) {
     ggplot2::aes(x = .month_lbl, y = .val_s,
                  fill = .data[[group_col]])
@@ -511,6 +555,8 @@ utils::globalVariables(c(
       fun     = stats::median,
       geom    = "line",
       mapping = ggplot2::aes(group = 1),
+      inherit.aes = TRUE,
+      show.legend = FALSE,
       color   = secondary_col,
       linewidth = 0.90,
       alpha   = 0.85
@@ -518,6 +564,7 @@ utils::globalVariables(c(
     ggplot2::stat_summary(
       fun     = stats::median,
       geom    = "point",
+      show.legend = FALSE,
       color   = secondary_col,
       size    = 1.8,
       shape   = 21,
@@ -540,10 +587,11 @@ utils::globalVariables(c(
       subtitle = subtitle,
       caption  = caption,
       x        = .tsm("x_month", lang),
-      fill     = .ts_legend_title(group_col)
+      fill     = .ts_legend_title(group_col, lang)
     ) +
     .ts_theme(base_size) +
-    ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 0, hjust = 0.5))
+    ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 0, hjust = 0.5)) +
+    .plot_legend_theme(base_size)
 
   if (is.null(group_col) || !group_col %in% names(df_s)) {
     p <- p +
@@ -625,12 +673,7 @@ utils::globalVariables(c(
       } else {
         scales::comma
       },
-      guide = ggplot2::guide_colorbar(
-        title.position = "top",
-        barwidth       = ggplot2::unit(12, "lines"),
-        barheight      = ggplot2::unit(0.55, "lines"),
-        ticks.linewidth = 0.4
-      )
+      guide = .plot_colorbar()
     ) +
     ggplot2::scale_x_continuous(
       breaks = 1:12,
@@ -653,7 +696,8 @@ utils::globalVariables(c(
                                                  size = base_size * 0.78),
       axis.text.y       = ggplot2::element_text(size = base_size * 0.78),
       panel.grid        = ggplot2::element_blank()
-    )
+    ) +
+    .plot_legend_theme(base_size)
 
   if (!is.null(facet_col) && facet_col %in% names(df)) {
     # re-build with facet grouping
@@ -685,12 +729,7 @@ utils::globalVariables(c(
         } else {
           scales::comma
         },
-        guide = ggplot2::guide_colorbar(
-          title.position = "top",
-          barwidth       = ggplot2::unit(12, "lines"),
-          barheight      = ggplot2::unit(0.55, "lines"),
-          ticks.linewidth = 0.4
-        )
+        guide = .plot_colorbar()
       ) +
       ggplot2::scale_x_continuous(
         breaks = 1:12, labels = month_abbr, expand = c(0, 0),
@@ -710,7 +749,8 @@ utils::globalVariables(c(
         axis.text.x      = ggplot2::element_text(angle = 0, hjust = 0.5,
                                                   size = base_size * 0.78),
         panel.grid       = ggplot2::element_blank()
-      )
+      ) +
+      .plot_legend_theme(base_size)
   }
 
   p
@@ -783,7 +823,8 @@ utils::globalVariables(c(
     .ts_theme(base_size) +
     ggplot2::theme(
       panel.grid.major.x = ggplot2::element_blank(),
-      axis.text.x        = ggplot2::element_text(angle = 45, hjust = 1)
+      axis.text.x        = ggplot2::element_text(angle = if (nrow(df_t) > 10) 45 else 0,
+                                                 hjust = if (nrow(df_t) > 10) 1 else 0.5)
     )
 
   if (!is.null(facet_col) && facet_col %in% names(df)) {
@@ -839,7 +880,8 @@ utils::globalVariables(c(
       .ts_theme(base_size) +
       ggplot2::theme(
         panel.grid.major.x = ggplot2::element_blank(),
-        axis.text.x        = ggplot2::element_text(angle = 45, hjust = 1)
+        axis.text.x        = ggplot2::element_text(angle = if (dplyr::n_distinct(df_tf$.year_val) > 10) 45 else 0,
+                                                   hjust = if (dplyr::n_distinct(df_tf$.year_val) > 10) 1 else 0.5)
       )
   }
 
@@ -890,9 +932,11 @@ utils::globalVariables(c(
 #' @param theme_style Character. Reserved for future theme variants.
 #'   Currently only `"publication"` (default) is implemented.
 #' @param date_labels Character. `strftime` format string for x-axis date
-#'   labels. Default `"%b/%y"`.
-#' @param year_breaks Character. `date_breaks` string for the x-axis. Default
-#'   `"3 months"`.
+#'   labels of the epidemic curve. When neither `date_labels` nor `year_breaks`
+#'   is supplied (default), breaks and localized month labels adapt
+#'   automatically to the time span (days, weeks, months or years).
+#' @param year_breaks Character. `date_breaks` string for the x-axis (e.g.
+#'   `"3 months"`). Overrides the adaptive default.
 #' @param base_size Numeric. Base font size for the ggplot2 theme. Default `11`.
 #' @param interactive Logical. Return a [plotly::ggplotly()] widget instead of
 #'   a static ggplot2 object. Default `FALSE`.
@@ -1179,6 +1223,10 @@ sus_data_plot_aggregate_ts <- function(
     }
   }
 
+  # Adaptive localized date axis unless the user supplied date_labels/year_breaks
+  date_labels_eff <- if (missing(date_labels)) NULL else date_labels
+  year_breaks_eff <- if (missing(year_breaks)) NULL else year_breaks
+
   # -- 12. Dispatch to plot engines ---------------------------------------------
   plots <- lapply(plot_type, function(tp) {
     switch(
@@ -1197,8 +1245,8 @@ sus_data_plot_aggregate_ts <- function(
         title         = title,
         subtitle      = plot_subtitle,
         caption       = plot_caption,
-        date_labels   = date_labels,
-        year_breaks   = year_breaks,
+        date_labels   = date_labels_eff,
+        year_breaks   = year_breaks_eff,
         base_size     = base_size,
         lang          = lang
       ),

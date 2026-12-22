@@ -313,9 +313,6 @@ sus_grid_plot <- function(
     ) +
     ggplot2::theme_void(base_size = base_size) +
     ggplot2::theme(
-      legend.position = "bottom",
-      legend.title    = ggplot2::element_text(face = "bold", size = base_size - 1),
-      legend.text     = ggplot2::element_text(size = base_size - 2),
       plot.title      = ggplot2::element_text(face = "bold", size = base_size + 1,
                                               hjust = 0),
       plot.subtitle   = ggplot2::element_text(colour = "grey45",
@@ -324,7 +321,8 @@ sus_grid_plot <- function(
       plot.caption    = ggplot2::element_text(size = base_size - 2,
                                               color = "#888888", hjust = 1),
       strip.text      = ggplot2::element_text(face = "bold", size = base_size)
-    )
+    ) +
+    .plot_legend_theme(base_size)
 
   if (facet) {
     p <- p + ggplot2::facet_wrap(~layer_lbl)
@@ -394,10 +392,7 @@ sus_grid_plot <- function(
 #' @keywords internal
 #' @noRd
 .gridplot_fill_scale <- function(diverging, palette, legend_lbl, rng, msg) {
-  guide <- ggplot2::guide_colorbar(
-    barwidth = ggplot2::unit(9, "lines"), barheight = ggplot2::unit(0.6, "lines"),
-    title.position = "top", title.hjust = 0.5, ticks = FALSE
-  )
+  guide <- .plot_colorbar(width = 14, height = 1)
   if (diverging) {
     lim <- max(abs(rng))
     ggplot2::scale_fill_gradient2(
@@ -539,12 +534,11 @@ sus_grid_plot <- function(
       caption = caption %||% msg$default_caption) +
     ggplot2::theme_void(base_size = base_size) +
     ggplot2::theme(
-      legend.position = "bottom",
-      legend.title = ggplot2::element_text(face = "bold", size = base_size - 1),
       plot.title = ggplot2::element_text(face = "bold", size = base_size + 1, hjust = 0),
       plot.subtitle = ggplot2::element_text(colour = "grey45", size = base_size * 0.88, hjust = 0),
       plot.caption = ggplot2::element_text(size = base_size - 2, color = "#888888", hjust = 1),
-      strip.text = ggplot2::element_text(face = "bold", size = base_size))
+      strip.text = ggplot2::element_text(face = "bold", size = base_size)) +
+    .plot_legend_theme(base_size)
   if (facet) p <- p + ggplot2::facet_wrap(~date)
   if (verbose) cli::cli_alert_success(glue::glue(msg$done, n = if (facet) dplyr::n_distinct(geo$date) else 1))
   if (interactive) {

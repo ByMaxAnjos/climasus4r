@@ -25,9 +25,9 @@ utils::globalVariables(c(
   ),
 
   caption_rr = list(
-    pt = "Preenchimento: Risco Relativo (RR). Contorno espesso = aglomerado significativo.",
-    en = "Fill: Relative Risk (RR). Thick border = significant cluster.",
-    es = "Relleno: Riesgo Relativo (RR). Borde grueso = aglomerado significativo."
+    pt = "Preenchimento: Risco Relativo (RR, escala logar\u00edtmica centrada em 1). Cinza = fora dos aglomerados. Contorno espesso = aglomerado significativo.",
+    en = "Fill: Relative Risk (RR, log scale centred at 1). Grey = outside clusters. Thick border = significant cluster.",
+    es = "Relleno: Riesgo Relativo (RR, escala logar\u00edtmica centrada en 1). Gris = fuera de los aglomerados. Borde grueso = aglomerado significativo."
   ),
 
   caption_cat = list(
@@ -328,6 +328,12 @@ sus_mod_plot_spatial_scan <- function(
       drop = FALSE
     ]
 
+    rr_sc <- .plot_rr_fill_scale(merged_sf$RR, .pscan_lbl("legend_rr", lang), lang,
+                                 high = "red3")
+    if (!is.null(rr_sc$note)) {
+      plot_caption <- paste(plot_caption, rr_sc$note, sep = "\n")
+    }
+
     p <- ggplot2::ggplot(merged_sf) +
       ggplot2::geom_sf(
         ggplot2::aes(fill = RR),
@@ -335,30 +341,17 @@ sus_mod_plot_spatial_scan <- function(
         linewidth = 0.1
       ) +
       ggplot2::geom_sf(
-        data      = sig_sf,
-        fill      = NA,
-        color     = "black",
-        linewidth = 1.5
+        data        = sig_sf,
+        fill        = NA,
+        color       = "black",
+        linewidth   = 0.9,
+        inherit.aes = FALSE
       ) +
-      ggplot2::scale_fill_gradient2(
-        low      = "navy",
-        mid      = "white",
-        high     = "red",
-        midpoint = 1,
-        na.value = "grey80",
-        name     = .pscan_lbl("legend_rr", lang),
-        guide    = ggplot2::guide_colorbar(
-          title.position = "top",
-          title.hjust    = 0.5,
-          barwidth       = ggplot2::unit(9, "lines"),
-          barheight      = ggplot2::unit(0.45, "lines"),
-          ticks          = FALSE
-        )
-      ) +
+      rr_sc$scale +
       ggplot2::theme_void(base_size = 11) +
       ggplot2::labs(
         title   = plot_title,
-        caption = plot_caption
+        caption = paste(strwrap(plot_caption, width = 85), collapse = "\n")
       ) +
       ggplot2::theme(
         plot.title      = ggplot2::element_text(face = "bold", hjust = 0),
@@ -366,7 +359,8 @@ sus_mod_plot_spatial_scan <- function(
                                                 size = 8),
         legend.position = "bottom",
         legend.title    = ggplot2::element_text(face = "bold", size = 10)
-      )
+      ) +
+      .plot_legend_theme(11)
 
   } else {
 
@@ -400,13 +394,15 @@ sus_mod_plot_spatial_scan <- function(
         drop     = FALSE,
         guide    = ggplot2::guide_legend(
           title.position = "top",
-          title.hjust    = 0.5
+          title.hjust    = 0.5,
+          nrow           = 2,
+          byrow          = TRUE
         )
       ) +
       ggplot2::theme_void(base_size = 11) +
       ggplot2::labs(
         title   = plot_title,
-        caption = plot_caption
+        caption = paste(strwrap(plot_caption, width = 85), collapse = "\n")
       ) +
       ggplot2::theme(
         plot.title      = ggplot2::element_text(face = "bold", hjust = 0),
@@ -415,7 +411,8 @@ sus_mod_plot_spatial_scan <- function(
         legend.position = "bottom",
         legend.title    = ggplot2::element_text(face = "bold", size = 10),
         legend.key.size = ggplot2::unit(0.4, "cm")
-      )
+      ) +
+      .plot_legend_theme(11)
   }
 
   p

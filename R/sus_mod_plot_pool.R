@@ -11,7 +11,7 @@
 utils::globalVariables(c(
   "exposure", "rr", "lo", "hi",
   "city", "n", "blup_rr", "blup_lo", "blup_hi",
-  "lag", "rr_lag"
+  "lag", "rr_lag", "est_orig", "est_blup", "series"
 ))
 
 # -- Local i18n ---------------------------------------------------------------
@@ -38,7 +38,11 @@ utils::globalVariables(c(
     en = "Exposure",
     es = "Exposici\u00F3n"
   ),
-  y_rr   = list(pt = "RR (IC 95%)",  en = "RR (95% CI)", es = "RR (IC 95%)"),
+  y_rr   = list(
+    pt = "Risco relativo (RR, IC 95%)",
+    en = "Relative risk (RR, 95% CI)",
+    es = "Riesgo relativo (RR, IC 95%)"
+  ),
   y_city = list(pt = "Cidade",        en = "City",        es = "Ciudad"),
 
   forest_cap_blup = list(
@@ -47,6 +51,27 @@ utils::globalVariables(c(
     es = "\u25C6 estimativa original  \u25CF BLUP"
   ),
   cities = list(pt = "cidades", en = "cities", es = "ciudades"),
+
+  leg_title = list(pt = "Estimativa", en = "Estimate", es = "Estimaci\u00F3n"),
+  leg_original = list(
+    pt = "Original (cidade)", en = "Original (city)", es = "Original (ciudad)"
+  ),
+  leg_blup = list(
+    pt = "BLUP (encolhida)", en = "BLUP (shrunken)", es = "BLUP (encogida)"
+  ),
+  leg_city_blup = list(
+    pt = "BLUP por cidade", en = "City BLUP", es = "BLUP por ciudad"
+  ),
+  leg_pooled = list(
+    pt = "Agrupada (efeitos aleat\u00F3rios)",
+    en = "Pooled (random effects)",
+    es = "Agrupada (efectos aleatorios)"
+  ),
+  y_rr_city = list(
+    pt = "Risco relativo (RR, IC 95%)",
+    en = "Relative risk (RR, 95% CI)",
+    es = "Riesgo relativo (RR, IC 95%)"
+  ),
 
   ref_line_note = list(
     pt = "Linha tracejada: RR = 1 (sem efeito)",
@@ -323,40 +348,51 @@ sus_mod_plot_pool <- function(
 
   # Order by ascending RR so highest city is at the top of a horizontal plot
   ct      <- ct[order(ct$rr), ]
-  ct$city <- factor(ct$city, levels = ct$city)
+  ct$city <- factor(gsub("_", " ", ct$city), levels = gsub("_", " ", ct$city))
 
   has_blup    <- !all(is.na(ct$blup_rr))
-  caption_txt <- .poolplot_caption(
-    lang,
-    extra          = if (has_blup) .poolpl("forest_cap_blup", lang) else NULL,
-    ref_value_line = FALSE
-  )
+  caption_txt <- .poolplot_caption(lang, ref_value_line = FALSE)
+
+  lbl_orig <- .poolpl("leg_original", lang)
+  lbl_blup <- .poolpl("leg_blup", lang)
+  ct$est_orig <- factor(lbl_orig, levels = c(lbl_orig, lbl_blup))
+  ct$est_blup <- factor(lbl_blup, levels = c(lbl_orig, lbl_blup))
 
   p <- ggplot2::ggplot(ct, ggplot2::aes(y = city)) +
     ggplot2::geom_vline(xintercept = 1, linetype = "dashed", color = "gray40") +
-    ggplot2::geom_errorbar(ggplot2::aes(xmin = lo, xmax = hi),
-                           width = 0.2, linewidth = 0.8, color = "gray55",
+    ggplot2::geom_errorbar(ggplot2::aes(xmin = lo, xmax = hi, color = est_orig),
+                           width = 0.2, linewidth = 0.8, show.legend = FALSE,
                            orientation = "y") +
-    ggplot2::geom_point(ggplot2::aes(x = rr), shape = 18L, size = 3.5, color = "gray45")
+    ggplot2::geom_point(ggplot2::aes(x = rr, color = est_orig, shape = est_orig),
+                        size = 3.5)
 
   if (has_blup) {
     p <- p +
       ggplot2::geom_errorbar(
-        ggplot2::aes(xmin = blup_lo, xmax = blup_hi),
-        width = 0.2, linewidth = 0.8, color = "#4472C4",
+        ggplot2::aes(xmin = blup_lo, xmax = blup_hi, color = est_blup),
+        width = 0.2, linewidth = 0.8, show.legend = FALSE,
         orientation = "y",
         position = ggplot2::position_nudge(y = -0.3),
         na.rm = TRUE
       ) +
       ggplot2::geom_point(
-        ggplot2::aes(x = blup_rr),
-        shape = 16L, size = 3.0, color = "#4472C4",
+        ggplot2::aes(x = blup_rr, color = est_blup, shape = est_blup),
+        size = 3.0,
         position = ggplot2::position_nudge(y = -0.3),
         na.rm = TRUE
       )
   }
 
+  leg_name <- .poolpl("leg_title", lang)
   p +
+    ggplot2::scale_color_manual(
+      name = leg_name, drop = FALSE,
+      values = stats::setNames(c("gray45", "#4472C4"), c(lbl_orig, lbl_blup))
+    ) +
+    ggplot2::scale_shape_manual(
+      name = leg_name, drop = FALSE,
+      values = stats::setNames(c(18L, 16L), c(lbl_orig, lbl_blup))
+    ) +
     ggplot2::labs(
       title    = .poolpl("forest_title", lang),
       subtitle = glue::glue(
@@ -367,7 +403,8 @@ sus_mod_plot_pool <- function(
       y        = .poolpl("y_city", lang)
     ) +
     .poolplot_theme(base_size) +
-    ggplot2::theme(panel.grid.major.y = ggplot2::element_blank())
+    ggplot2::theme(panel.grid.major.y = ggplot2::element_blank()) +
+    .plot_legend_theme(base_size)
 }
 
 #' @keywords internal
@@ -386,11 +423,17 @@ sus_mod_plot_pool <- function(
     )
   }) |> purrr::compact() |> purrr::list_rbind()
 
+  lbl_city <- .poolpl("leg_city_blup", lang)
+  lbl_pool <- .poolpl("leg_pooled", lang)
+  city_curves$series <- factor(lbl_city, levels = c(lbl_city, lbl_pool))
+  pooled$series      <- factor(lbl_pool, levels = c(lbl_city, lbl_pool))
+
   ggplot2::ggplot() +
     ggplot2::geom_line(
       data = city_curves,
-      ggplot2::aes(x = exposure, y = rr, group = city),
-      color = "gray70", linewidth = 0.5, alpha = 0.8
+      ggplot2::aes(x = exposure, y = rr, group = city, color = series,
+                   linewidth = series),
+      alpha = 0.8
     ) +
     ggplot2::geom_ribbon(
       data = pooled,
@@ -399,8 +442,15 @@ sus_mod_plot_pool <- function(
     ) +
     ggplot2::geom_line(
       data = pooled,
-      ggplot2::aes(x = exposure, y = rr),
-      color = "#4472C4", linewidth = 1.3
+      ggplot2::aes(x = exposure, y = rr, color = series, linewidth = series)
+    ) +
+    ggplot2::scale_color_manual(
+      name = .poolpl("leg_title", lang), drop = FALSE,
+      values = stats::setNames(c("gray65", "#4472C4"), c(lbl_city, lbl_pool))
+    ) +
+    ggplot2::scale_linewidth_manual(
+      name = .poolpl("leg_title", lang), drop = FALSE,
+      values = stats::setNames(c(0.5, 1.3), c(lbl_city, lbl_pool))
     ) +
     ggplot2::geom_hline(yintercept = 1, linetype = "dashed", color = "gray30") +
     ggplot2::geom_vline(xintercept = meta$ref_value,
@@ -412,7 +462,8 @@ sus_mod_plot_pool <- function(
       ),
       x       = paste0(.poolpl("x_exposure", lang), unit),
       y       = .poolpl("y_rr", lang),
-      caption = .poolplot_caption(lang, extra = .poolpl("spaghetti_legend_note", lang))
+      caption = .poolplot_caption(lang)
     ) +
-    .poolplot_theme(base_size)
+    .poolplot_theme(base_size) +
+    .plot_legend_theme(base_size)
 }

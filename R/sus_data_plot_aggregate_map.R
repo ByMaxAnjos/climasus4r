@@ -204,11 +204,11 @@ sus_data_plot_aggregate_map <- function(
       city_filter       = "Filtrando municipio(s): {city}",
       no_city_match     = "Nenhum municipio informado em {.arg city} foi encontrado nos dados.",
       title_quantile    = "Incid\u00eancia municipal classificada por quintis",
-      fill_label        = "Eventos notificados",
+      fill_label        = "Eventos notificados (n)",
       rate_label        = "Taxa por 100.000 habitantes",
-      fill_label_log    = "Eventos notificados (log1p)",
-      rate_label_log    = "Taxa por 100.000 hab. (log1p)",
-      size_label        = "Total de eventos",
+      fill_label_log    = "Eventos notificados (n, escala log1p)",
+      rate_label_log    = "Taxa por 100.000 hab. (escala log1p)",
+      size_label        = "Total de eventos (n)",
       caption           = "Fonte: DATASUS / Minist\u00e9rio da Sa\u00fade",
       municipalities    = "munic\u00edpios",
       to                = " a ",
@@ -233,12 +233,12 @@ sus_data_plot_aggregate_map <- function(
       period_filter     = "Filtering period: {s} \u2013 {e}",
       city_filter       = "Filtering municipality/cities: {city}",
       no_city_match     = "No municipality supplied in {.arg city} was found in the data.",
-      fill_label        = "Reported events",
+      fill_label        = "Reported events (n)",
       rate_label        = "Rate per 100,000 population",
       title_quantile    = "Classified municipal incidence (quintiles)",
-      fill_label_log    = "Reported events (log1p)",
-      rate_label_log    = "Rate per 100,000 pop. (log1p)",
-      size_label        = "Total events",
+      fill_label_log    = "Reported events (n, log1p scale)",
+      rate_label_log    = "Rate per 100,000 pop. (log1p scale)",
+      size_label        = "Total events (n)",
       caption           = "Source: DATASUS / Brazilian Ministry of Health",
       municipalities    = "municipalities",
       to                = " to ",
@@ -263,11 +263,11 @@ sus_data_plot_aggregate_map <- function(
       city_filter       = "Filtrando municipio(s): {city}",
       no_city_match     = "Ningun municipio indicado en {.arg city} fue encontrado en los datos.",
       title_quantile    = "Incidencia municipal clasificada (quintiles)",
-      fill_label        = "Eventos notificados",
+      fill_label        = "Eventos notificados (n)",
       rate_label        = "Tasa por 100.000 habitantes",
-      fill_label_log    = "Eventos notificados (log1p)",
+      fill_label_log    = "Eventos notificados (n, escala log1p)",
       rate_label_log    = "Tasa por 100.000 hab. (log1p)",
-      size_label        = "Total de eventos",
+      size_label        = "Total de eventos (n)",
       caption           = "Fuente: DATASUS / Ministerio de Salud de Brasil",
       municipalities    = "municipios",
       to                = " a ",
@@ -499,7 +499,7 @@ sus_data_plot_aggregate_map <- function(
       paste0(msg$sep, p1)
     }
   }
-  auto_subtitle <- paste0(n_muni_sub, " ", msg$municipalities, msg$sep, fill_lbl, per_sub)
+  auto_subtitle <- paste0(n_muni_sub, " ", msg$municipalities, msg$sep, if (map_type == "quantile_choropleth") fill_lbl_base else fill_lbl, per_sub)
   map_subtitle  <- subtitle %||% auto_subtitle
 
   # Scale transformation
@@ -674,8 +674,6 @@ sus_data_plot_aggregate_map <- function(
     # Explicit legend layout: size legend (circles) above colorbar
     p <- p + ggplot2::guides(
       size = ggplot2::guide_legend(
-        title.position = "top",
-        label.position = "bottom",
         nrow           = 1L,
         override.aes   = list(
           shape  = 21,
@@ -686,14 +684,7 @@ sus_data_plot_aggregate_map <- function(
         ),
         order = 1L
       ),
-      fill = ggplot2::guide_colorbar(
-        barwidth       = ggplot2::unit(9, "lines"),
-        barheight      = ggplot2::unit(0.45, "lines"),
-        title.position = "top",
-        title.hjust    = 0.5,
-        ticks          = FALSE,
-        order          = 2L
-      )
+      fill = .plot_colorbar(width = 14, height = 1)
     )
 
     # Dynamic zoom from data bounding box
@@ -837,14 +828,7 @@ sus_data_plot_aggregate_map <- function(
 
       p <- p + fill_scale_base
       p <- p + ggplot2::guides(
-        fill = ggplot2::guide_colorbar(
-          barwidth       = ggplot2::unit(10, "lines"),
-          barheight      = ggplot2::unit(0.5, "lines"),
-          title.position = "top",
-          title.hjust    = 0.5,
-          ticks          = FALSE,
-          order          = 1L
-        )
+        fill = .plot_colorbar(width = 14, height = 1)
       )
 
     } else {
@@ -883,12 +867,13 @@ sus_data_plot_aggregate_map <- function(
 
       p <- p + ggplot2::scale_fill_manual(
         values   = .cls_cols,
-        name     = fill_lbl,
+        name     = fill_lbl_base,  # classes are quantiles of the raw values (no log)
         na.value = "#EBEBEB",
+        breaks   = levels(poly_joined$fill_class),
         drop     = FALSE,
         guide    = ggplot2::guide_legend(
-          title.position = "top",
           nrow           = 2L,
+          byrow          = TRUE,
           reverse        = FALSE,
           order          = 1L
         )
@@ -923,17 +908,11 @@ sus_data_plot_aggregate_map <- function(
       title    = map_title,
       subtitle = map_subtitle,
       caption  = cap_lbl,
-      fill     = fill_lbl,
-      size     = size_lbl
+      fill     = if (map_type == "quantile_choropleth") fill_lbl_base else fill_lbl
     ) +
     ggplot2::theme_void(base_size = base_size) +
     ggplot2::theme(
-      legend.position    = "bottom",
-      legend.direction   = "horizontal",
       legend.box         = "horizontal",
-      legend.title       = ggplot2::element_text(size = base_size - 1,
-                                                  face = "bold"),
-      legend.text        = ggplot2::element_text(size = base_size - 2),
       plot.margin        = ggplot2::margin(4, 4, 4, 4),
       plot.title         = ggplot2::element_text(face = "bold",
                                                   size = base_size + 1,
@@ -945,7 +924,8 @@ sus_data_plot_aggregate_map <- function(
       plot.caption       = ggplot2::element_text(size   = base_size - 2,
                                                   color  = "#888888",
                                                   hjust  = 0)
-    )
+    ) +
+    .plot_legend_theme(base_size)
 
   # ---------------------------------------------------------------------------
   # 18.  Verbose summary

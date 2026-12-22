@@ -38,10 +38,26 @@ utils::globalVariables(c(
     en = "Exposure",
     es = "Exposici\u00f3n"
   ),
-  y_rr      = list(pt = "RR (IC 95%)",  en = "RR (95% CI)",  es = "RR (IC 95%)"),
-  x_cold_rr = list(pt = "RR Frio",      en = "Cold RR",      es = "RR Fr\u00edo"),
-  y_hot_rr  = list(pt = "RR Calor",     en = "Hot RR",       es = "RR Calor"),
-  x_rr      = list(pt = "RR (IC 95%)",  en = "RR (95% CI)",  es = "RR (IC 95%)"),
+  y_rr      = list(
+    pt = "Risco relativo (RR, IC 95%)",
+    en = "Relative risk (RR, 95% CI)",
+    es = "Riesgo relativo (RR, IC 95%)"
+  ),
+  x_cold_rr = list(
+    pt = "RR do frio (extremo frio vs. refer\u00eancia)",
+    en = "Cold RR (extreme cold vs. reference)",
+    es = "RR del fr\u00edo (fr\u00edo extremo vs. referencia)"
+  ),
+  y_hot_rr  = list(
+    pt = "RR do calor (extremo calor vs. refer\u00eancia)",
+    en = "Hot RR (extreme heat vs. reference)",
+    es = "RR del calor (calor extremo vs. referencia)"
+  ),
+  x_rr      = list(
+    pt = "Risco relativo (RR, IC 95%)",
+    en = "Relative risk (RR, 95% CI)",
+    es = "Riesgo relativo (RR, IC 95%)"
+  ),
   y_stratum = list(pt = "Estrato",       en = "Stratum",      es = "Estrato"),
   strata    = list(pt = "estratos",      en = "strata",       es = "estratos"),
   comp_hot  = list(pt = "Calor",         en = "Hot",          es = "Calor"),
@@ -233,13 +249,27 @@ sus_mod_plot_sensitivity <- function(
 
 #' @keywords internal
 #' @noRd
+.sns_label_order <- function(labels, si_order) {
+  # Labels with embedded numbers (age bands, years...) follow numeric order;
+  # otherwise keep the sensitivity-index order.
+  labels <- unique(as.character(labels))
+  if (all(grepl("[0-9]", labels))) {
+    # order by the FIRST number in each label ("5-14" before "15-59" before "75+")
+    num <- as.numeric(sub("^[^0-9]*([0-9]+(\\.[0-9]+)?).*$", "\\1", labels))
+    labels[order(num, seq_along(labels))]
+  } else {
+    intersect(as.character(si_order), labels)
+  }
+}
+
 .sns_plot_curves <- function(x, lang, base_size) {
   sc   <- x$stratum_curves
   meta <- x$meta
 
-  # Order legend by SI descending (highest sensitivity stratum listed first)
-  si_order <- x$comparison$label
-  sc$label <- factor(sc$label, levels = si_order)
+  # Legend order: numeric when labels embed numbers, else SI descending
+  sc$label <- factor(sc$label,
+                     levels = .sns_label_order(sc$label, x$comparison$label))
+  unit <- .cpa_unit_label(meta$climate_col)
 
   ggplot2::ggplot(
     sc,
@@ -257,18 +287,20 @@ sus_mod_plot_sensitivity <- function(
     ) +
     ggplot2::geom_line(linewidth = 0.9) +
     ggplot2::geom_hline(yintercept = 1, linetype = "dashed", color = "gray30") +
+    ggplot2::scale_y_continuous(n.breaks = 6) +
     ggplot2::labs(
       title    = .snpl("curves_title", lang),
       subtitle = glue::glue(
         "{meta$climate_col} | {meta$n_strata} {.snpl('strata', lang)}"
       ),
-      x       = .snpl("x_exposure", lang),
+      x       = paste0(.snpl("x_exposure", lang), unit),
       y       = .snpl("y_rr",       lang),
       color   = .snpl("y_stratum",  lang),
       fill    = .snpl("y_stratum",  lang),
       caption = .sns_caption
     ) +
-    .sns_theme(base_size)
+    .sns_theme(base_size) +
+    .plot_legend_theme(base_size)
 }
 
 #' @keywords internal
@@ -290,13 +322,15 @@ sus_mod_plot_sensitivity <- function(
     ) +
     ggplot2::geom_text(
       ggplot2::aes(label = label),
-      size = base_size * 0.25,
+      size = base_size * 0.25, check_overlap = TRUE,
       vjust = -1.2, color = "gray20"
     ) +
     ggplot2::scale_size_continuous(
       name  = .snpl("size_si", lang),
       range = c(3, 9)
     ) +
+    ggplot2::scale_x_continuous(expand = ggplot2::expansion(mult = 0.1)) +
+    ggplot2::scale_y_continuous(expand = ggplot2::expansion(mult = 0.1)) +
     ggplot2::labs(
       title    = .snpl("scatter_title", lang),
       subtitle = glue::glue(
@@ -306,7 +340,8 @@ sus_mod_plot_sensitivity <- function(
       y       = .snpl("y_hot_rr",  lang),
       caption = .sns_caption
     ) +
-    .sns_theme(base_size)
+    .sns_theme(base_size) +
+    .plot_legend_theme(base_size)
 }
 
 #' @keywords internal
@@ -316,7 +351,7 @@ sus_mod_plot_sensitivity <- function(
   meta   <- x$meta
 
   # Strata ordered by SI descending; highest SI at top of horizontal plot
-  si_order <- x$comparison$label
+  si_order <- .sns_label_order(x$comparison$label, x$comparison$label)
 
   lbl_hot  <- .snpl("comp_hot",  lang)
   lbl_cold <- .snpl("comp_cold", lang)
@@ -363,5 +398,6 @@ sus_mod_plot_sensitivity <- function(
       # not the categorical stratum (y) axis.
       panel.grid.major.y = ggplot2::element_blank(),
       panel.grid.major.x = ggplot2::element_line(color = "#EBEBEB", linewidth = 0.3)
-    )
+    ) +
+    .plot_legend_theme(base_size)
 }

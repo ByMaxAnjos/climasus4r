@@ -36,12 +36,19 @@ utils::globalVariables(c(
 
   x_component = list(pt = "Componente",        en = "Component",     es = "Componente"),
   y_af_pct    = list(pt = "FA (%)",             en = "AF (%)",        es = "FA (%)"),
-  y_an        = list(pt = "NA (casos)",          en = "AN (cases)",    es = "NA (casos)"),
+  y_an        = list(
+    pt = "N\u00FAmero atribu\u00EDvel (casos)",
+    en = "Attributable number (cases)",
+    es = "N\u00FAmero atribuible (casos)"
+  ),
   x_quantile  = list(
     pt = "Faixa de Percentil",
     en = "Quantile Range",
     es = "Rango de Percentil"
   ),
+
+  q_above = list(pt = "Acima de", en = "Above", es = "Sobre"),
+  q_below = list(pt = "Abaixo de", en = "Below", es = "Bajo"),
 
   comp_total  = list(pt = "Total", en = "Total", es = "Total"),
   comp_heat   = list(pt = "Calor", en = "Heat",  es = "Calor"),
@@ -310,8 +317,15 @@ sus_mod_plot_af <- function(
 #' @keywords internal
 #' @noRd
 .afplot_quantile <- function(qtl, lbl_heat, lbl_cold, meta, lang, base_size) {
+  # Natural temperature order: coldest band (Below P1) ... hottest (Above P99)
+  if ("quantile_prob" %in% names(qtl)) {
+    qtl <- qtl[order(qtl$quantile_prob), , drop = FALSE]
+  }
   if ("quantile_label" %in% names(qtl)) {
-    qtl$x_val <- factor(qtl$quantile_label, levels = unique(qtl$quantile_label))
+    lab <- as.character(qtl$quantile_label)
+    lab <- sub("^Above\\s+", paste0(.afpl("q_above", lang), " "), lab)
+    lab <- sub("^Below\\s+", paste0(.afpl("q_below", lang), " "), lab)
+    qtl$x_val <- factor(lab, levels = unique(lab))
   } else {
     qtl$x_val <- factor(as.character(qtl$quantile_prob))
   }
@@ -344,5 +358,6 @@ sus_mod_plot_af <- function(
     .afplot_theme(base_size) +
     ggplot2::theme(
       axis.text.x = ggplot2::element_text(angle = 30, hjust = 1)
-    )
+    ) +
+    .plot_legend_theme(base_size)
 }

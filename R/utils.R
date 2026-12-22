@@ -2229,3 +2229,32 @@ sus_install_deps <- function(
     });
   }")
 }
+
+
+#' Resolve the outcome (count) column independently of the output language
+#'
+#' `sus_data_aggregate()` names the count column after `lang` (`n_obitos`,
+#' `n_deaths`, `n_muertes`, ...), so a downstream function called with another
+#' `lang` (or its Portuguese default `"n_obitos"`) would not find it. If
+#' `outcome_col` is absent from `df`, the first known count column present is
+#' returned; otherwise `outcome_col` is returned unchanged so the caller's own
+#' "column not found" error still fires.
+#' @keywords internal
+#' @noRd
+.resolve_outcome_col <- function(df, outcome_col, verbose = FALSE) {
+  if (outcome_col %in% names(df)) return(outcome_col)
+  count_cols <- c(
+    "n_obitos", "n_deaths", "n_muertes",
+    "n_internacoes", "n_hospitalizations", "n_hospitalizaciones",
+    "n_casos", "n_cases",
+    "n_nascimentos", "n_births", "n_nacimientos",
+    "n_procedimentos", "n_procedures",
+    "n_estabelecimentos", "n_establishments", "n_establecimientos"
+  )
+  found <- intersect(count_cols, names(df))
+  if (length(found) == 0L) return(outcome_col)
+  if (verbose) {
+    cli::cli_alert_info("Outcome column auto-detected: {.val {found[[1L]]}}")
+  }
+  found[[1L]]
+}

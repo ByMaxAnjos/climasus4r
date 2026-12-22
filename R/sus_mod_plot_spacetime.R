@@ -30,7 +30,7 @@ utils::globalVariables(c(
   # fixed-effects data frame
   "term", "mean", "lower95", "upper95",
   # dplyr helpers
-  "geometry", "reorder",
+  "geometry", "reorder", "term_lbl",
   # internal temporary columns
   "ci_width", "sig_elevated"
 ))
@@ -50,9 +50,14 @@ utils::globalVariables(c(
     es = "Riesgo Relativo Espacio-Temporal -- per\u00edodo {t}"
   ),
   rr_fill = list(
-    pt = "RR",
-    en = "RR",
-    es = "RR"
+    pt = "RR (m\u00e9dia posterior)",
+    en = "RR (posterior mean)",
+    es = "RR (media posterior)"
+  ),
+  rr_scale_note = list(
+    pt = "Escala logar\u00edtmica centrada em RR = 1.",
+    en = "Logarithmic scale centred at RR = 1.",
+    es = "Escala logar\u00edtmica centrada en RR = 1."
   ),
   rr_sig_note = list(
     pt = "Contorno preto: IC95% inferior > 1 (risco significativamente elevado)",
@@ -77,14 +82,17 @@ utils::globalVariables(c(
     es = "Media posterior con intervalo de credibilidad del 95%"
   ),
   x_time = list(
-    pt = "\u00cdndice de Tempo",
-    en = "Time Index",
-    es = "\u00cdndice de Tiempo"
+    pt = "\u00cdndice de tempo (per\u00edodo)",
+    en = "Time index (period)",
+    es = "\u00cdndice de tiempo (per\u00edodo)"
   ),
+  x_year = list(pt = "Ano", en = "Year", es = "A\u00f1o"),
+  x_month = list(pt = "M\u00eas", en = "Month", es = "Mes"),
+  x_week = list(pt = "Semana", en = "Week", es = "Semana"),
   y_rr = list(
-    pt = "Risco Relativo (IC 95%)",
-    en = "Relative Risk (95% CI)",
-    es = "Riesgo Relativo (IC 95%)"
+    pt = "Risco relativo (RR) m\u00e9dio, IC 95%",
+    en = "Mean relative risk (RR), 95% CI",
+    es = "Riesgo relativo (RR) medio, IC 95%"
   ),
   ref_line = list(
     pt = "Refer\u00eancia (RR=1)",
@@ -104,19 +112,19 @@ utils::globalVariables(c(
     es = "Media posterior del componente de interacci\u00f3n (\u03b3)"
   ),
   x_time_idx = list(
-    pt = "Per\u00edodo",
-    en = "Period",
-    es = "Per\u00edodo"
+    pt = "Per\u00edodo (\u00edndice de tempo)",
+    en = "Period (time index)",
+    es = "Per\u00edodo (\u00edndice de tiempo)"
   ),
   y_muni = list(
-    pt = "Munic\u00edpio",
-    en = "Municipality",
-    es = "Municipio"
+    pt = "Unidade de \u00e1rea (c\u00f3digo IBGE)",
+    en = "Area unit (IBGE code)",
+    es = "Unidad de \u00e1rea (c\u00f3digo IBGE)"
   ),
   gamma_fill = list(
-    pt = "\u03b3 (intera\u00e7\u00e3o)",
-    en = "\u03b3 (interaction)",
-    es = "\u03b3 (interacci\u00f3n)"
+    pt = "Intera\u00e7\u00e3o \u03b3 (escala log do RR)",
+    en = "Interaction \u03b3 (log-RR scale)",
+    es = "Interacci\u00f3n \u03b3 (escala log del RR)"
   ),
 
   # exceedance -------------------------------------------------------------------
@@ -126,9 +134,9 @@ utils::globalVariables(c(
     es = "Probabilidad de Excedencia P(RR > {thr})"
   ),
   exc_fill = list(
-    pt = "P(RR > {thr})",
-    en = "P(RR > {thr})",
-    es = "P(RR > {thr})"
+    pt = "Probabilidade P(RR > {thr})",
+    en = "Probability P(RR > {thr})",
+    es = "Probabilidad P(RR > {thr})"
   ),
   exc_sub = list(
     pt = "Probabilidade posterior de risco relativo acima do limiar",
@@ -143,10 +151,16 @@ utils::globalVariables(c(
     es = "Efectos Fijos: Media Posterior (IC 95%)"
   ),
   coef_x = list(
-    pt = "M\u00e9dia Posterior (IC 95%)",
-    en = "Posterior Mean (95% CI)",
-    es = "Media Posterior (IC 95%)"
+    pt = "Coeficiente: m\u00e9dia posterior (IC 95%)",
+    en = "Coefficient: posterior mean (95% CI)",
+    es = "Coeficiente: media posterior (IC 95%)"
   ),
+  coef_x_log = list(
+    pt = "Coeficiente (log RR por unidade): m\u00e9dia posterior (IC 95%)",
+    en = "Coefficient (log RR per unit): posterior mean (95% CI)",
+    es = "Coeficiente (log RR por unidad): media posterior (IC 95%)"
+  ),
+  intercept = list(pt = "Intercepto", en = "Intercept", es = "Intercepto"),
   coef_y = list(
     pt = "Covari\u00e1vel",
     en = "Covariate",
@@ -272,7 +286,7 @@ utils::globalVariables(c(
 # -- Internal i18n helper ------------------------------------------------------
 #' @keywords internal
 #' @noRd
-.stl <- function(key, lang, ...) {
+.stp_lbl <- function(key, lang, ...) {
   entry <- .st_plot_labels[[key]]
   if (is.null(entry)) return(key)
   msg <- entry[[lang]] %||% entry[["pt"]]
@@ -301,7 +315,8 @@ utils::globalVariables(c(
         hjust = 1, size = base_size - 2, color = "#777777"
       ),
       strip.text = ggplot2::element_text(size = base_size - 1, face = "bold")
-    )
+    ) +
+    .plot_legend_theme(base_size)
 }
 
 # -- Shared non-map theme (line/heatmap/forest plots) --------------------------
@@ -330,7 +345,58 @@ utils::globalVariables(c(
       legend.position = "bottom",
       legend.key.size = ggplot2::unit(0.4, "cm"),
       strip.text      = ggplot2::element_text(face = "bold", size = base_size - 1)
-    )
+    ) +
+    .plot_legend_theme(base_size)
+}
+
+# -- Calendar helpers for the time_idx axis ------------------------------------
+# time_idx is 1..T; x$time_keys / x$time_unit (when present) give the calendar
+# key (year, YYYYMM, YYYYWW) of each index. Returns a list with:
+#   date  : function(idx) -> Date vector or NULL (no calendar information)
+#   label : function(idx) -> character labels for facets / titles
+#   unit  : "year" | "month" | "week" | "numeric"
+#' @keywords internal
+#' @noRd
+.st_time_info <- function(x) {
+  keys <- x[["time_keys"]]
+  unit <- x[["time_unit"]] %||% "numeric"
+  has_cal <- !is.null(keys) && unit %in% c("year", "month", "week")
+  to_date <- function(idx) {
+    k <- keys[as.integer(idx)]
+    if (unit == "year") {
+      as.Date(sprintf("%d-01-01", k))
+    } else if (unit == "month") {
+      as.Date(sprintf("%d-%02d-01", k %/% 100L, k %% 100L))
+    } else {
+      as.Date(sprintf("%d-01-01", k %/% 100L)) + 7 * (k %% 100L)
+    }
+  }
+  lab <- function(idx) {
+    if (!has_cal) {
+      if (!is.null(keys)) return(as.character(keys[as.integer(idx)]))
+      return(as.character(idx))
+    }
+    k <- keys[as.integer(idx)]
+    if (unit == "year") as.character(k)
+    else if (unit == "month") sprintf("%d-%02d", k %/% 100L, k %% 100L)
+    else sprintf("%d-W%02d", k %/% 100L, k %% 100L)
+  }
+  list(
+    date  = if (has_cal) to_date else NULL,
+    label = lab,
+    unit  = if (has_cal) unit else "numeric"
+  )
+}
+
+#' @keywords internal
+#' @noRd
+.st_time_xlab <- function(unit, lang) {
+  switch(unit,
+    year  = .stp_lbl("x_year", lang),
+    month = .stp_lbl("x_month", lang),
+    week  = .stp_lbl("x_week", lang),
+    .stp_lbl("x_time", lang)
+  )
 }
 
 # -- Internal plot builders ----------------------------------------------------
@@ -340,7 +406,7 @@ utils::globalVariables(c(
 .st_plot_rr_map <- function(x, municipalities, time_point, time_range,
                              facet_time, palette, title, base_size, lang) {
   if (is.null(x$rr)) {
-    cli::cli_abort(.stl("err_no_rr", lang))
+    cli::cli_abort(.stp_lbl("err_no_rr", lang))
   }
 
   rr_df <- x$rr
@@ -371,11 +437,20 @@ utils::globalVariables(c(
   rr_sf <- dplyr::left_join(municipalities, rr_df, by = "code_muni")
   rr_sf$sig_elevated <- !is.na(rr_sf$rr_lower95) & rr_sf$rr_lower95 > 1
 
+  tinfo <- .st_time_info(x)
   default_title <- if (!is.null(time_point) && !facet_time) {
-    .stl("rr_map_title_t", lang, t = time_point)
+    .stp_lbl("rr_map_title_t", lang, t = tinfo$label(time_point))
   } else {
-    .stl("rr_map_title", lang)
+    .stp_lbl("rr_map_title", lang)
   }
+
+  sc <- .plot_rr_fill_scale(rr_sf$rr_mean, .stp_lbl("rr_fill", lang), lang,
+                            palette = palette)
+  cap <- paste(
+    vapply(c(.stp_lbl("rr_sig_note", lang),
+             paste(c(.stp_lbl("rr_scale_note", lang), sc$note), collapse = " ")),
+           function(z) paste(strwrap(z, width = 70), collapse = "\n"), ""),
+    collapse = "\n")
 
   p <- ggplot2::ggplot(rr_sf) +
     ggplot2::geom_sf(
@@ -387,19 +462,13 @@ utils::globalVariables(c(
       data      = rr_sf[!is.na(rr_sf$sig_elevated) & rr_sf$sig_elevated, ],
       fill      = NA,
       color     = "black",
-      linewidth  = 0.55
+      linewidth  = 0.55,
+      inherit.aes = FALSE
     ) +
-    ggplot2::scale_fill_gradient2(
-      low      = RColorBrewer::brewer.pal(11, palette)[1],
-      mid      = "white",
-      high     = RColorBrewer::brewer.pal(11, palette)[11],
-      midpoint = 1.0,
-      na.value = "grey90",
-      name     = .stl("rr_fill", lang)
-    ) +
+    sc$scale +
     ggplot2::labs(
       title   = title %||% default_title,
-      caption = .stl("rr_sig_note", lang)
+      caption = cap
     ) +
     .st_map_theme(base_size)
 
@@ -408,7 +477,7 @@ utils::globalVariables(c(
       ggplot2::facet_wrap(
         ~time_idx,
         labeller = ggplot2::labeller(
-          time_idx = function(v) paste(.stl("facet_time_label", lang), v)
+          time_idx = function(v) tinfo$label(as.integer(v))
         )
       )
   }
@@ -420,7 +489,7 @@ utils::globalVariables(c(
 #' @noRd
 .st_plot_temporal <- function(x, time_range, title, base_size, lang) {
   if (is.null(x$rr)) {
-    cli::cli_abort(.stl("err_no_rr", lang))
+    cli::cli_abort(.stp_lbl("err_no_rr", lang))
   }
 
   rr_df <- x$rr
@@ -443,6 +512,10 @@ utils::globalVariables(c(
     na.rm = TRUE
   )
 
+  tinfo <- .st_time_info(x)
+  use_date <- !is.null(tinfo$date)
+  if (use_date) trend_df$time_idx <- tinfo$date(trend_df$time_idx)
+
   p <- ggplot2::ggplot(
     trend_df,
     ggplot2::aes(x = time_idx, y = rr_mean)
@@ -461,13 +534,18 @@ utils::globalVariables(c(
     ggplot2::geom_line(color = "#2166ac", linewidth = 0.8) +
     ggplot2::geom_point(color = "#2166ac", size = 1.8) +
     ggplot2::labs(
-      title    = title %||% .stl("temporal_title", lang),
-      subtitle = .stl("temporal_sub", lang),
-      x        = .stl("x_time", lang),
-      y        = .stl("y_rr", lang),
-      caption  = .stl("model_caption", lang)
+      title    = title %||% .stp_lbl("temporal_title", lang),
+      subtitle = .stp_lbl("temporal_sub", lang),
+      x        = .st_time_xlab(tinfo$unit, lang),
+      y        = .stp_lbl("y_rr", lang),
+      caption  = .stp_lbl("model_caption", lang)
     ) +
     .st_base_theme(base_size)
+
+  if (use_date) {
+    p <- p + ggplot2::theme(plot.margin = ggplot2::margin(6, 18, 6, 6)) +
+      .plot_date_scale(trend_df$time_idx, lang)
+  }
 
   p
 }
@@ -475,11 +553,12 @@ utils::globalVariables(c(
 #' @keywords internal
 #' @noRd
 .st_plot_interaction <- function(x, time_range, title, base_size, lang) {
-  if (is.null(x$interaction)) {
-    cli::cli_abort(.stl("err_no_interaction", lang))
+  ia_src <- x[["interaction_re"]] %||% x[["interaction"]]
+  if (is.null(ia_src)) {
+    cli::cli_abort(.stp_lbl("err_no_interaction", lang))
   }
 
-  ia_df <- x$interaction
+  ia_df <- ia_src
   ia_df$code_muni <- as.character(ia_df$code_muni)
 
   if (!is.null(time_range) && "time_idx" %in% names(ia_df)) {
@@ -497,6 +576,12 @@ utils::globalVariables(c(
   muni_order <- muni_order[order(muni_order$gamma_mean), "code_muni"]
   ia_df$code_muni <- factor(ia_df$code_muni, levels = muni_order)
 
+  tinfo <- .st_time_info(x)
+  use_date <- !is.null(tinfo$date)
+  if (use_date) ia_df$time_idx <- tinfo$date(ia_df$time_idx)
+  n_units <- length(muni_order)
+  gmax <- max(abs(ia_df$gamma_mean), na.rm = TRUE)
+
   p <- ggplot2::ggplot(
     ia_df,
     ggplot2::aes(x = time_idx, y = code_muni, fill = gamma_mean)
@@ -507,24 +592,35 @@ utils::globalVariables(c(
       mid      = "white",
       high     = "#a50026",
       midpoint = 0,
+      limits   = c(-gmax, gmax),
       na.value = "grey90",
-      name     = .stl("gamma_fill", lang)
+      name     = .stp_lbl("gamma_fill", lang),
+      guide    = .plot_colorbar()
     ) +
     ggplot2::labs(
-      title    = title %||% .stl("interaction_title", lang),
-      subtitle = .stl("interaction_sub", lang),
-      x        = .stl("x_time_idx", lang),
-      y        = .stl("y_muni", lang),
-      caption  = .stl("model_caption", lang)
+      title    = title %||% .stp_lbl("interaction_title", lang),
+      subtitle = .stp_lbl("interaction_sub", lang),
+      x        = if (use_date) .st_time_xlab(tinfo$unit, lang) else .stp_lbl("x_time_idx", lang),
+      y        = .stp_lbl("y_muni", lang),
+      caption  = .stp_lbl("model_caption", lang)
     ) +
     .st_base_theme(base_size) +
     ggplot2::theme(
-      axis.text.y      = ggplot2::element_text(size = max(base_size - 4, 5)),
+      axis.text.y      = if (n_units > 40L) {
+        ggplot2::element_blank()
+      } else {
+        ggplot2::element_text(size = max(base_size - 4, 5))
+      },
       axis.ticks.y     = ggplot2::element_blank(),
       axis.line        = ggplot2::element_blank(),
-      panel.grid       = ggplot2::element_blank(),
-      legend.key.width = ggplot2::unit(1.2, "cm")
-    )
+      panel.grid       = ggplot2::element_blank()
+    ) +
+    .plot_legend_theme(base_size)
+
+  if (use_date) {
+    p <- p + ggplot2::theme(plot.margin = ggplot2::margin(6, 18, 6, 6)) +
+      .plot_date_scale(ia_df$time_idx, lang)
+  }
 
   p
 }
@@ -534,29 +630,42 @@ utils::globalVariables(c(
 .st_plot_exceedance <- function(x, municipalities, threshold, title,
                                 base_size, lang) {
   if (is.null(x$exceedance)) {
-    cli::cli_abort(.stl("err_no_exceedance", lang))
+    cli::cli_abort(.stp_lbl("err_no_exceedance", lang))
   }
 
   exc_list <- x$exceedance
+  prob_col <- "exceedance_prob"
 
-  # exceedance may be a list keyed by threshold or a single data.frame
+  # exceedance may be a list keyed by threshold, or the wide data.frame built
+  # by sus_mod_spacetime_exceedance() with one p_gt_<thr> column per threshold
   if (is.data.frame(exc_list)) {
-    exc_df <- exc_list
+    exc_df  <- exc_list
+    wide    <- paste0("p_gt_", gsub("\\.", "_", as.character(threshold)))
+    if (wide %in% names(exc_df)) {
+      prob_col <- wide
+    } else if (!prob_col %in% names(exc_df)) {
+      avail <- paste(grep("^p_gt_", names(exc_df), value = TRUE), collapse = ", ")
+      cli::cli_abort(.stp_lbl("err_threshold_not_found", lang,
+                          thr = as.character(threshold), avail = avail))
+    }
   } else {
     thr_key <- as.character(threshold)
     avail   <- paste(names(exc_list), collapse = ", ")
     if (!thr_key %in% names(exc_list)) {
-      cli::cli_abort(.stl("err_threshold_not_found", lang,
+      cli::cli_abort(.stp_lbl("err_threshold_not_found", lang,
                           thr = thr_key, avail = avail))
     }
     exc_df <- exc_list[[thr_key]]
   }
+  if (inherits(exc_df, "sf")) exc_df <- sf::st_drop_geometry(exc_df)
+  exc_df <- as.data.frame(exc_df)
+  exc_df$exceedance_prob <- exc_df[[prob_col]]
 
   exc_df$code_muni    <- as.character(exc_df$code_muni)
   municipalities$code_muni <- as.character(municipalities$code_muni)
 
   # Aggregate over time if needed
-  if ("time_idx" %in% names(exc_df)) {
+  if (any(c("time_idx", "time_period") %in% names(exc_df))) {
     exc_df <- stats::aggregate(
       exceedance_prob ~ code_muni,
       data  = exc_df,
@@ -577,12 +686,14 @@ utils::globalVariables(c(
       colors   = c("white", "#fee08b", "#d73027", "#a50026"),
       limits   = c(0, 1),
       na.value = "grey90",
-      name     = .stl("exc_fill", lang, thr = threshold)
+      name     = .stp_lbl("exc_fill", lang, thr = threshold),
+      breaks   = seq(0, 1, 0.25),
+      guide    = .plot_colorbar()
     ) +
     ggplot2::labs(
-      title    = title %||% .stl("exc_title", lang, thr = threshold),
-      subtitle = .stl("exc_sub", lang),
-      caption  = .stl("model_caption", lang)
+      title    = title %||% .stp_lbl("exc_title", lang, thr = threshold),
+      subtitle = .stp_lbl("exc_sub", lang),
+      caption  = .stp_lbl("model_caption", lang)
     ) +
     .st_map_theme(base_size)
 
@@ -594,14 +705,21 @@ utils::globalVariables(c(
 .st_plot_coef <- function(x, title, base_size, lang) {
   fixed_df <- x$fixed
   if (is.null(fixed_df) || nrow(fixed_df) == 0L) {
-    cli::cli_abort(.stl("err_no_fixed", lang))
+    cli::cli_abort(.stp_lbl("err_no_fixed", lang))
   }
+
+  fixed_df$term_lbl <- ifelse(
+    fixed_df$term %in% c("(Intercept)", "Intercept"),
+    .stp_lbl("intercept", lang),
+    gsub("_", " ", fixed_df$term)
+  )
+  is_log <- (x[["family"]] %||% "") %in% c("poisson", "nbinomial")
 
   p <- ggplot2::ggplot(
     fixed_df,
     ggplot2::aes(
       x    = mean,
-      y    = reorder(term, mean),
+      y    = reorder(term_lbl, mean),
       xmin = lower95,
       xmax = upper95
     )
@@ -617,10 +735,10 @@ utils::globalVariables(c(
       size      = 0.55
     ) +
     ggplot2::labs(
-      title   = title %||% .stl("coef_title", lang),
-      x       = .stl("coef_x", lang),
-      y       = .stl("coef_y", lang),
-      caption = .stl("model_caption", lang)
+      title   = title %||% .stp_lbl("coef_title", lang),
+      x       = .stp_lbl(if (is_log) "coef_x_log" else "coef_x", lang),
+      y       = .stp_lbl("coef_y", lang),
+      caption = .stp_lbl("model_caption", lang)
     ) +
     .st_base_theme(base_size) +
     ggplot2::theme(
@@ -648,7 +766,8 @@ utils::globalVariables(c(
 #' \describe{
 #'   \item{`"rr_map"`}{Choropleth map of the posterior mean relative risk
 #'     (`rr_mean`) merged with the `municipalities` sf polygon layer.
-#'     Uses a diverging colour scale centred at 1.0. Municipalities where
+#'     Uses a diverging log10 colour scale centred at 1.0, squished to the
+#'     1st-99th percentile of RR (noted in the caption). Municipalities where
 #'     the entire 95% credible interval lies above 1 receive a black border.
 #'     Supply `time_point` to show a single period; set `facet_time = TRUE`
 #'     to produce one facet per period; leave both as defaults to display the
@@ -659,7 +778,8 @@ utils::globalVariables(c(
 #'     displayed periods.}
 #'   \item{`"interaction"`}{Tile heatmap of the space-time interaction term
 #'     (`gamma_mean`) with municipalities on the y-axis and time periods on
-#'     the x-axis. Requires `x$interaction` in the input object. Supply
+#'     the x-axis (calendar dates when the fit carries `time_keys`). Reads
+#'     `x$interaction_re` (or `x$interaction`) in the input object. Supply
 #'     `time_range` to restrict columns.}
 #'   \item{`"exceedance"`}{Choropleth map of the exceedance probability
 #'     P(RR > `threshold`). Requires a `climasus_spacetime_exceedance`
@@ -795,7 +915,7 @@ sus_mod_plot_spacetime <- function(
   if (!is.character(lang) || length(lang) != 1L ||
       !lang %in% c("pt", "en", "es")) {
     cli::cli_alert_warning(
-      glue::glue(.stl("warn_lang", "pt"), lang = lang)
+      glue::glue(.stp_lbl("warn_lang", "pt"), lang = lang)
     )
     lang <- "pt"
   }
@@ -805,14 +925,14 @@ sus_mod_plot_spacetime <- function(
   # -- validate x ----------------------------------------------------------------
   valid_classes <- c("climasus_spacetime_bayes", "climasus_spacetime_exceedance")
   if (!any(vapply(valid_classes, function(cl) inherits(x, cl), logical(1L)))) {
-    cli::cli_abort(.stl("err_not_spacetime", lang))
+    cli::cli_abort(.stp_lbl("err_not_spacetime", lang))
   }
 
   # -- exceedance type requires exceedance object --------------------------------
   if (type == "exceedance" &&
       !inherits(x, "climasus_spacetime_exceedance") &&
       is.null(x$exceedance)) {
-    cli::cli_abort(.stl("err_exceedance_type", lang))
+    cli::cli_abort(.stp_lbl("err_exceedance_type", lang))
   }
 
   # -- check required packages ---------------------------------------------------
@@ -838,17 +958,17 @@ sus_mod_plot_spacetime <- function(
   # -- validate municipalities for map types ------------------------------------
   if (type %in% c("rr_map", "exceedance")) {
     if (is.null(municipalities)) {
-      cli::cli_abort(.stl("err_type_needs_sf", lang, type = type))
+      cli::cli_abort(.stp_lbl("err_type_needs_sf", lang, type = type))
     }
     if (!inherits(municipalities, "sf") ||
         !"code_muni" %in% names(municipalities)) {
-      cli::cli_abort(.stl("err_not_sf", lang))
+      cli::cli_abort(.stp_lbl("err_not_sf", lang))
     }
   }
 
   # -- warn about ignored time_range for irrelevant types -----------------------
   if (!is.null(time_range) && !type %in% c("temporal", "interaction")) {
-    cli::cli_alert_warning(.stl("warn_time_range", lang, type = type))
+    cli::cli_alert_warning(.stp_lbl("warn_time_range", lang, type = type))
   }
 
   # -- dispatch ------------------------------------------------------------------
@@ -875,7 +995,7 @@ sus_mod_plot_spacetime <- function(
   # -- optional interactive output -----------------------------------------------
   if (interactive) {
     if (!requireNamespace("plotly", quietly = TRUE)) {
-      cli::cli_alert_warning(.stl("warn_plotly", lang))
+      cli::cli_alert_warning(.stp_lbl("warn_plotly", lang))
       return(p)
     }
     return(plotly::ggplotly(p))

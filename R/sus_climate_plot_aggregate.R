@@ -358,6 +358,10 @@ sus_climate_plot_aggregate <- function(
 #' @keywords internal
 #' @noRd
 .cpa_theme <- function() {
+  .cpa_theme_base() + .plot_legend_theme(12)
+}
+
+.cpa_theme_base <- function() {
   ggplot2::theme_classic(base_size = 12) +
     ggplot2::theme(
       panel.grid.minor   = ggplot2::element_blank(),
@@ -465,12 +469,9 @@ sus_climate_plot_aggregate <- function(
       color = .CPA_PAL["secondary"],
       size  = 1.2,
       alpha = 0.7) +
-    ggplot2::scale_x_date(
-      date_breaks = "2 months",
-      date_labels = "%b/%y",
-      expand      = ggplot2::expansion(mult = 0.01)) +
+    .plot_date_scale(dts$date, lbl$lang) +
     ggplot2::scale_y_continuous(
-      name     = lbl$outcome_lbl,
+      name     = paste0(lbl$outcome_lbl, ": ", outcome_col),
       sec.axis = ggplot2::sec_axis(
         transform = ~ scales::rescale(., from = c(y_lo, y_hi),
                                           to   = c(c_lo, c_hi)),
@@ -486,7 +487,11 @@ sus_climate_plot_aggregate <- function(
       x       = lbl$date_lbl,
       caption = caption_str
     ) +
-    .cpa_theme()
+    .cpa_theme() +
+    ggplot2::theme(
+      axis.title.y       = ggplot2::element_text(color = .CPA_PAL[["secondary"]], face = "bold"),
+      axis.title.y.right = ggplot2::element_text(color = .CPA_PAL[["primary"]],   face = "bold")
+    )
 }
 
 
@@ -669,7 +674,7 @@ sus_climate_plot_aggregate <- function(
       subtitle = paste0(lbl$climate_lbl, ": ", col,
                         "  \u2192  ", lbl$outcome_lbl, ": ", outcome_col),
       x        = paste0(col, unit_lbl),
-      y        = outcome_col,
+      y        = paste0(lbl$outcome_lbl, ": ", outcome_col),
       caption  = caption_str
     ) +
     .cpa_theme()
@@ -698,7 +703,7 @@ sus_climate_plot_aggregate <- function(
           ggplot2::labs(
             title   = title_str,
             x       = paste0(cc, unit_cc),
-            y       = outcome_col,
+            y       = paste0(lbl$outcome_lbl, ": ", outcome_col),
             caption = caption_str) +
           .cpa_theme()
       })
@@ -715,7 +720,7 @@ sus_climate_plot_aggregate <- function(
       ggplot2::labs(
         title   = title_str,
         x       = lbl$climate_lbl,
-        y       = outcome_col,
+        y       = paste0(lbl$outcome_lbl, ": ", outcome_col),
         caption = caption_str) +
       ggplot2::facet_wrap(ggplot2::vars(.data$col_name), scales = "free_x") +
       .cpa_theme()
@@ -766,10 +771,14 @@ sus_climate_plot_aggregate <- function(
     ggplot2::geom_hline(yintercept = 0, color = .CPA_PAL["neutral"],
                         linewidth = 0.4) +
     ggplot2::scale_fill_manual(
-      values = c("FALSE" = .CPA_PAL["light"], "TRUE" = .CPA_PAL["primary"]),
+      values = c("FALSE" = unname(.CPA_PAL["light"]),
+                 "TRUE"  = unname(.CPA_PAL["primary"])),
+      labels = c("FALSE" = lbl$no, "TRUE" = lbl$yes),
+      breaks = c("TRUE", "FALSE"),
+      name   = lbl$sig_lbl,
       guide  = ggplot2::guide_legend(title = lbl$sig_lbl)) +
     ggplot2::scale_x_continuous(
-      breaks = seq(-max_lag, max_lag, by = 7)) +
+      breaks = scales::breaks_width(7)) +
     ggplot2::labs(
       title    = title_str,
       subtitle = paste0(col, "  \u2192  ", outcome_col,
@@ -811,7 +820,9 @@ sus_climate_plot_aggregate <- function(
           c(.CPA_PAL["primary"], .CPA_PAL["tertiary"],
             .CPA_PAL["secondary"]))(length(climate_cols)),
         climate_cols),
-      guide = ggplot2::guide_legend(title = lbl$variable_lbl)) +
+      guide = ggplot2::guide_legend(
+        title = lbl$variable_lbl,
+        override.aes = list(colour = NA))) +
     ggplot2::scale_color_manual(
       values = stats::setNames(
         grDevices::colorRampPalette(
@@ -821,7 +832,9 @@ sus_climate_plot_aggregate <- function(
       guide = "none") +
     ggplot2::labs(
       title   = title_str,
-      x       = lbl$climate_lbl,
+      x       = if (length(climate_cols) == 1L)
+                  paste0(climate_cols, .cpa_unit_label(climate_cols))
+                else lbl$value_lbl,
       y       = lbl$density_lbl,
       caption = caption_str
     ) +
@@ -862,8 +875,12 @@ sus_climate_plot_aggregate <- function(
   p <- ggplot2::ggplot(cor_df, ggplot2::aes(x = .data$var1, y = .data$var2,
                                               fill = .data$corr)) +
     ggplot2::geom_tile(color = "white", linewidth = 0.5) +
-    ggplot2::geom_text(ggplot2::aes(label = round(.data$corr, 2)),
-                       size = 3, color = "white", fontface = "bold") +
+    ggplot2::geom_text(
+      ggplot2::aes(label = sprintf("%.2f", .data$corr),
+                   color = abs(.data$corr) > 0.6),
+      size = 3.5, fontface = "bold", show.legend = FALSE) +
+    ggplot2::scale_color_manual(
+      values = c("TRUE" = "white", "FALSE" = "#2C2C2A"), guide = "none") +
     ggplot2::scale_fill_gradient2(
       low      = .CPA_PAL["secondary"],
       mid      = "white",
@@ -871,13 +888,7 @@ sus_climate_plot_aggregate <- function(
       midpoint = 0,
       limits   = c(-1, 1),
       name     = lbl$spearman_lbl,
-      guide    = ggplot2::guide_colorbar(
-        barwidth       = ggplot2::unit(9, "lines"),
-        barheight      = ggplot2::unit(0.6, "lines"),
-        title.position = "top",
-        title.hjust    = 0.5,
-        ticks          = FALSE
-      )) +
+      guide    = .plot_colorbar(width = 16, height = 1)) +
     ggplot2::labs(
       title    = title_str,
       subtitle = lbl$corr_subtitle,
@@ -885,11 +896,11 @@ sus_climate_plot_aggregate <- function(
       y        = NULL,
       caption  = caption_str
     ) +
+    .cpa_theme() +
     ggplot2::theme(
-      axis.text.x = ggplot2::element_text(angle = 35, hjust = 1, size = 8),
-      axis.text.y = ggplot2::element_text(size = 8)
-    ) +
-    .cpa_theme()
+      axis.text.x = ggplot2::element_text(angle = 35, hjust = 1, size = 9),
+      axis.text.y = ggplot2::element_text(size = 9)
+    )
   p
 }
 
@@ -940,12 +951,12 @@ sus_climate_plot_aggregate <- function(
                           color        = .CPA_PAL["secondary"],
                           outlier.size = 1, outlier.alpha = 0.5) +
     ggplot2::labs(x       = lbl$month_lbl,
-                  y       = outcome_col,
+                  y       = paste0(lbl$outcome_lbl, ": ", outcome_col),
                   caption = caption_str) +
     .cpa_theme()
 
   if (requireNamespace("patchwork", quietly = TRUE)) {
-    p_clim / p_out
+    patchwork::wrap_plots(p_clim, p_out, ncol = 1)
   } else {
     p_clim
   }
@@ -966,7 +977,10 @@ sus_climate_plot_aggregate <- function(
     date_lbl     = "Data",
     lag_lbl      = "Defasagem (dias)",
     corr_lbl     = "Correla\u00e7\u00e3o",
-    sig_lbl      = "Significativo",
+    sig_lbl      = "Significativo (|r| > 2/\u221an)",
+    yes          = "Sim",
+    no           = "N\u00e3o",
+    value_lbl    = "Valor",
     density_lbl  = "Densidade",
     variable_lbl = "Vari\u00e1vel",
     month_lbl    = "M\u00eas",
@@ -989,7 +1003,10 @@ sus_climate_plot_aggregate <- function(
     date_lbl     = "Date",
     lag_lbl      = "Lag (days)",
     corr_lbl     = "Correlation",
-    sig_lbl      = "Significant",
+    sig_lbl      = "Significant (|r| > 2/\u221an)",
+    yes          = "Yes",
+    no           = "No",
+    value_lbl    = "Value",
     density_lbl  = "Density",
     variable_lbl = "Variable",
     month_lbl    = "Month",
@@ -1012,7 +1029,10 @@ sus_climate_plot_aggregate <- function(
     date_lbl     = "Fecha",
     lag_lbl      = "Rezago (d\u00edas)",
     corr_lbl     = "Correlaci\u00f3n",
-    sig_lbl      = "Significativo",
+    sig_lbl      = "Significativo (|r| > 2/\u221an)",
+    yes          = "S\u00ed",
+    no           = "No",
+    value_lbl    = "Valor",
     density_lbl  = "Densidad",
     variable_lbl = "Variable",
     month_lbl    = "Mes",

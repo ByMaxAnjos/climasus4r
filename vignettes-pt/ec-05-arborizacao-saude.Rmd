@@ -549,7 +549,7 @@ mostra_fig("ec05_dispersao_dossel_taxa")
 mostra_fig("ec05_mapa_rr_bayes")
 ```
 
-**Figura 7.** Risco relativo suavizado (BYM2) por setor, de `sus_mod_spatial_bayes()` + `sus_mod_plot_spatial_bayes()`. Os setores com contorno preto têm o limite inferior do IC95% acima de 1. Os maiores riscos (até cerca de 20 vezes o esperado) vêm de poucos setores com 20 a 28 internações onde se esperavam 1 a 2. Setores assim, com muitas internações em poucos endereços, costumam refletir um único serviço ou instituição que registra o próprio CEP (por exemplo, instituições de longa permanência), abaixo do limiar de 50 internações do controle de qualidade. A escala de cores é dominada por esses poucos setores; a maioria tem risco suavizado abaixo de 1 (mediana de 0,68).
+**Figura 7.** Risco relativo suavizado (BYM2) por setor, de `sus_mod_spatial_bayes()` + `sus_mod_plot_spatial_bayes()`. Os setores com contorno preto têm o limite inferior do IC95% acima de 1. Os maiores riscos (até cerca de 20 vezes o esperado) vêm de poucos setores com 20 a 28 internações onde se esperavam 1 a 2. Setores assim, com muitas internações em poucos endereços, costumam refletir um único serviço ou instituição que registra o próprio CEP (por exemplo, instituições de longa permanência), abaixo do limiar de 50 internações do controle de qualidade. A escala de cores é logarítmica, centrada em RR = 1 e limitada aos percentis 1 a 99 (RR de 0,2 a 5); valores fora desse intervalo aparecem nos extremos. A maioria dos setores tem risco suavizado abaixo de 1 (mediana de 0,68).
 
 ```{r fig-coef, echo=FALSE, eval=TRUE}
 mostra_fig("ec05_coeficientes")

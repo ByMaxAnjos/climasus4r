@@ -181,6 +181,11 @@ sus_climate_plot_heatwaves <- function(
 }
 
 .hw_theme <- function() {
+  .hw_theme_base() + .plot_legend_theme(12) +
+    ggplot2::theme(legend.box = "vertical")
+}
+
+.hw_theme_base <- function() {
   ggplot2::theme_classic(base_size = 12) +
     ggplot2::theme(
       plot.title = ggplot2::element_text(face = "bold", size = 13, hjust = 0, margin = ggplot2::margin(b = 6)),
@@ -209,14 +214,15 @@ sus_climate_plot_heatwaves <- function(
   # Prepare labels
   labels <- switch(lang,
     en = list(title = "Heatwave Events Timeline", subtitle = "Duration and intensity of events across stations", x = "Date", y = "Station", dur = "Duration (days)", int = "Intensity", unknown = "Unknown", low = "Low Intensity (LIHW)", severe = "Severe (SHW)", extreme = "Extreme (EHW)", caption = "climasus4r \u2022 sus_climate_plot_heatwaves()"),
-    pt = list(title = "Linha do Tempo de Ondas de Calor", subtitle = "Duracao e intensidade dos eventos por estacao", x = "Data", y = "Estacao", dur = "Duracao (dias)", int = "Intensidade", unknown = "Desconhecida", low = "Baixa Intensidade (LIHW)", severe = "Severa (SHW)", extreme = "Extrema (EHW)", caption = "climasus4r \u2022 sus_climate_plot_heatwaves()"),
-    es = list(title = "Linea de Tiempo de Olas de Calor", subtitle = "Duracion e intensidad de los eventos por estacion", x = "Fecha", y = "Estacion", dur = "Duracion (dias)", int = "Intensidad", unknown = "Desconocida", low = "Baja Intensidad (LIHW)", severe = "Severa (SHW)", extreme = "Extrema (EHW)", caption = "climasus4r \u2022 sus_climate_plot_heatwaves()")
+    pt = list(title = "Linha do Tempo de Ondas de Calor", subtitle = "Dura\u00e7\u00e3o e intensidade dos eventos por esta\u00e7\u00e3o", x = "Data", y = "Esta\u00e7\u00e3o", dur = "Dura\u00e7\u00e3o (dias)", int = "Intensidade", unknown = "Desconhecida", low = "Baixa Intensidade (LIHW)", severe = "Severa (SHW)", extreme = "Extrema (EHW)", caption = "climasus4r \u2022 sus_climate_plot_heatwaves()"),
+    es = list(title = "L\u00ednea de Tiempo de Olas de Calor", subtitle = "Duraci\u00f3n e intensidad de los eventos por estaci\u00f3n", x = "Fecha", y = "Estaci\u00f3n", dur = "Duraci\u00f3n (dias)", int = "Intensidad", unknown = "Desconocida", low = "Baja Intensidad (LIHW)", severe = "Severa (SHW)", extreme = "Extrema (EHW)", caption = "climasus4r \u2022 sus_climate_plot_heatwaves()")
   )
 
   # Ensure intensity_class exists
   if (!"intensity_class" %in% names(events)) {
     events$intensity_class <- "Unknown"
   }
+  events$intensity_class[is.na(events$intensity_class)] <- "Unknown"
 
   # Translate intensity classes if needed
   if (lang %in% c("pt", "es")) {
@@ -226,8 +232,8 @@ sus_climate_plot_heatwaves <- function(
   # Create tooltip text
   tooltip_template <- switch(lang,
     en = "<b>%s</b><br>Method: %s<br>Start: %s<br>End: %s<br>Duration: %d days<br>Peak Temp: %.1fdegC<br>Intensity: %s",
-    pt = "<b>%s</b><br>Metodo: %s<br>Inicio: %s<br>Fim: %s<br>Duracao: %d dias<br>Temp. Max: %.1fdegC<br>Intensidade: %s",
-    es = "<b>%s</b><br>Metodo: %s<br>Inicio: %s<br>Fin: %s<br>Duracion: %d dias<br>Temp. Max: %.1fdegC<br>Intensidad: %s"
+    pt = "<b>%s</b><br>M\u00e9todo: %s<br>In\u00edcio: %s<br>Fim: %s<br>Dura\u00e7\u00e3o: %d dias<br>Temp. Max: %.1fdegC<br>Intensidade: %s",
+    es = "<b>%s</b><br>M\u00e9todo: %s<br>Inicio: %s<br>Fin: %s<br>Duraci\u00f3n: %d dias<br>Temp. Max: %.1fdegC<br>Intensidad: %s"
   )
   
   events$tooltip <- sprintf(
@@ -237,6 +243,7 @@ sus_climate_plot_heatwaves <- function(
   )
   
   p <- ggplot2::ggplot(events) +
+    suppressWarnings(  # 'text' aes is consumed by plotly tooltips
     ggplot2::geom_segment(
       ggplot2::aes(
         x = start_date, xend = end_date, 
@@ -246,16 +253,24 @@ sus_climate_plot_heatwaves <- function(
         text = tooltip
       ),
       alpha = 0.8
+    )
     ) +
     ggplot2::scale_color_manual(
       values = setNames(
-        c(colors$low, colors$severe, colors$extreme, colors$severe),
+        c(colors$low, colors$severe, colors$extreme, "#8C8C8C"),
         c(labels$low, labels$severe, labels$extreme, labels$unknown)
       ),
-      name = labels$int
+      breaks = intersect(
+        c(labels$low, labels$severe, labels$extreme, labels$unknown),
+        unique(events$intensity_class)),
+      name = labels$int,
+      guide = ggplot2::guide_legend(override.aes = list(linewidth = 3, size = 3))
     ) +
-    ggplot2::scale_linewidth_continuous(range = c(2, 8), name = labels$dur) +
-    ggplot2::scale_x_date(date_labels = "%b %Y", date_breaks = "3 months") +
+    ggplot2::scale_linewidth_continuous(
+      range = c(2, 8), name = labels$dur,
+      breaks = function(l) { b <- pretty(l, 3); b[b == round(b) & b >= l[1] & b <= l[2]] }
+    ) +
+    .plot_date_scale(c(events$start_date, events$end_date), lang) +
     ggplot2::labs(title = labels$title, subtitle = labels$subtitle, x = labels$x, y = labels$y, caption = labels$caption) +
     .hw_theme()
 
@@ -266,9 +281,9 @@ sus_climate_plot_heatwaves <- function(
   
   # Prepare labels
   labels <- switch(lang,
-    en = list(title = "Heatwave Calendar", subtitle = "Daily occurrence of heatwaves", x = "Month", y = "Day", fill = "Heatwave Occurrence", yes = "Yes", no = "No", date = "Date", tmax = "Tmax", caption = "climasus4r \u2022 sus_climate_plot_heatwaves()"),
-    pt = list(title = "Calendario de Ondas de Calor", subtitle = "Ocorrencia diaria de ondas de calor", x = "Mes", y = "Dia", fill = "Ocorrencia de Onda de Calor", yes = "Sim", no = "Nao", date = "Data", tmax = "Tmax", caption = "climasus4r \u2022 sus_climate_plot_heatwaves()"),
-    es = list(title = "Calendario de Olas de Calor", subtitle = "Ocurrencia diaria de olas de calor", x = "Mes", y = "Dia", fill = "Ocurrencia de Ola de Calor", yes = "Si", no = "No", date = "Fecha", tmax = "Tmax", caption = "climasus4r \u2022 sus_climate_plot_heatwaves()")
+    en = list(title = "Heatwave Calendar", subtitle = "Daily occurrence of heatwaves", x = "Month", y = "Day of month", fill = "Heatwave Occurrence", yes = "Yes", no = "No", date = "Date", tmax = "Tmax", caption = "climasus4r \u2022 sus_climate_plot_heatwaves()"),
+    pt = list(title = "Calend\u00e1rio de Ondas de Calor", subtitle = "Ocorr\u00eancia di\u00e1ria de ondas de calor", x = "M\u00eas", y = "Dia do m\u00eas", fill = "Ocorr\u00eancia de Onda de Calor", yes = "Sim", no = "N\u00e3o", date = "Data", tmax = "Tmax", caption = "climasus4r \u2022 sus_climate_plot_heatwaves()"),
+    es = list(title = "Calendario de Olas de Calor", subtitle = "Ocurrencia diaria de olas de calor", x = "Mes", y = "D\u00eda del mes", fill = "Ocurrencia de Ola de Calor", yes = "S\u00ed", no = "No", date = "Fecha", tmax = "Tmax", caption = "climasus4r \u2022 sus_climate_plot_heatwaves()")
   )
   
   # If method is NULL, use hw_any, otherwise use specific method
@@ -282,7 +297,8 @@ sus_climate_plot_heatwaves <- function(
   cal_data <- daily |>
     dplyr::mutate(
       year = lubridate::year(date_day),
-      month = lubridate::month(date_day, label = TRUE, abbr = TRUE),
+      month = factor(.plot_month_abbr[[lang]][lubridate::month(date_day)],
+                     levels = .plot_month_abbr[[lang]]),
       day = lubridate::day(date_day),
       is_hw = !!rlang::sym(hw_col)
     )
@@ -308,7 +324,7 @@ sus_climate_plot_heatwaves <- function(
     .hw_theme() +
     ggplot2::theme(
       panel.grid.major = ggplot2::element_blank(),
-      axis.text.y = ggplot2::element_text(size = 7)
+      axis.text.y = ggplot2::element_text(size = 8)
     )
     
   if (length(unique(cal_data$year)) > 1) {
@@ -323,13 +339,14 @@ sus_climate_plot_heatwaves <- function(
   # Prepare labels
   labels <- switch(lang,
     en = list(title = "Heatwave Intensity vs Duration", subtitle = "Relationship between event length and peak temperature", x = "Duration (days)", y = "Peak Temperature (\u00b0C)", color = "Intensity", unknown = "Unknown", low = "Low Intensity (LIHW)", severe = "Severe (SHW)", extreme = "Extreme (EHW)", caption = "climasus4r \u2022 sus_climate_plot_heatwaves()"),
-    pt = list(title = "Intensidade vs Duracao da Onda de Calor", subtitle = "Relacao entre a duracao do evento e a temperatura maxima", x = "Duracao (dias)", y = "Temperatura Maxima (\u00b0C)", color = "Intensidade", unknown = "Desconhecida", low = "Baixa Intensidade (LIHW)", severe = "Severa (SHW)", extreme = "Extrema (EHW)", caption = "climasus4r \u2022 sus_climate_plot_heatwaves()"),
-    es = list(title = "Intensidad vs Duracion de la Ola de Calor", subtitle = "Relacion entre la duracion del evento y la temperatura maxima", x = "Duracion (dias)", y = "Temperatura Maxima (\u00b0C)", color = "Intensidad", unknown = "Desconocida", low = "Baja Intensidad (LIHW)", severe = "Severa (SHW)", extreme = "Extrema (EHW)", caption = "climasus4r \u2022 sus_climate_plot_heatwaves()")
+    pt = list(title = "Intensidade vs Dura\u00e7\u00e3o da Onda de Calor", subtitle = "Rela\u00e7\u00e3o entre a dura\u00e7\u00e3o do evento e a temperatura m\u00e1xima", x = "Dura\u00e7\u00e3o (dias)", y = "Temperatura M\u00e1xima (\u00b0C)", color = "Intensidade", unknown = "Desconhecida", low = "Baixa Intensidade (LIHW)", severe = "Severa (SHW)", extreme = "Extrema (EHW)", caption = "climasus4r \u2022 sus_climate_plot_heatwaves()"),
+    es = list(title = "Intensidad vs Duraci\u00f3n de la Ola de Calor", subtitle = "Relaci\u00f3n entre la duraci\u00f3n del evento y la temperatura m\u00e1xima", x = "Duraci\u00f3n (dias)", y = "Temperatura M\u00e1xima (\u00b0C)", color = "Intensidad", unknown = "Desconocida", low = "Baja Intensidad (LIHW)", severe = "Severa (SHW)", extreme = "Extrema (EHW)", caption = "climasus4r \u2022 sus_climate_plot_heatwaves()")
   )
   
   if (!"intensity_class" %in% names(events)) {
     events$intensity_class <- "Unknown"
   }
+  events$intensity_class[is.na(events$intensity_class)] <- "Unknown"
 
   # Translate intensity classes if needed
   if (lang %in% c("pt", "es")) {
@@ -338,8 +355,8 @@ sus_climate_plot_heatwaves <- function(
 
   tooltip_template <- switch(lang,
     en = "<b>%s</b><br>Date: %s<br>Duration: %d days<br>Peak Temp: %.1fdegC<br>Intensity: %s",
-    pt = "<b>%s</b><br>Data: %s<br>Duracao: %d dias<br>Temp. Max: %.1fdegC<br>Intensidade: %s",
-    es = "<b>%s</b><br>Fecha: %s<br>Duracion: %d dias<br>Temp. Max: %.1fdegC<br>Intensidad: %s"
+    pt = "<b>%s</b><br>Data: %s<br>Dura\u00e7\u00e3o: %d dias<br>Temp. Max: %.1fdegC<br>Intensidade: %s",
+    es = "<b>%s</b><br>Fecha: %s<br>Duraci\u00f3n: %d dias<br>Temp. Max: %.1fdegC<br>Intensidad: %s"
   )
   
   events$tooltip <- sprintf(
@@ -348,13 +365,17 @@ sus_climate_plot_heatwaves <- function(
   )
   
   p <- ggplot2::ggplot(events, ggplot2::aes(x = duration_days, y = temp_peak, color = intensity_class, size = duration_days, text = tooltip)) +
-    ggplot2::geom_point(alpha = 0.7) +
+    suppressWarnings(ggplot2::geom_point(alpha = 0.7)) +
     ggplot2::scale_color_manual(
       values = setNames(
-        c(colors$low, colors$severe, colors$extreme, colors$severe),
+        c(colors$low, colors$severe, colors$extreme, "#8C8C8C"),
         c(labels$low, labels$severe, labels$extreme, labels$unknown)
       ),
-      name = labels$color
+      breaks = intersect(
+        c(labels$low, labels$severe, labels$extreme, labels$unknown),
+        unique(events$intensity_class)),
+      name = labels$color,
+      guide = ggplot2::guide_legend(override.aes = list(linewidth = 3, size = 3))
     ) +
     ggplot2::labs(title = labels$title, subtitle = labels$subtitle, x = labels$x, y = labels$y, caption = labels$caption) +
     .hw_theme() +
@@ -368,8 +389,8 @@ sus_climate_plot_heatwaves <- function(
   # Prepare labels
   labels <- switch(lang,
     en = list(title = "Annual Heatwave Trend", subtitle = "Number of heatwave events per year by method", x = "Year", y = "Number of Events", fill = "Detection Method", year = "Year", events = "Events", caption = "climasus4r \u2022 sus_climate_plot_heatwaves()"),
-    pt = list(title = "Tendencia Anual de Ondas de Calor", subtitle = "Numero de eventos de onda de calor por ano e metodo", x = "Ano", y = "Numero de Eventos", fill = "Metodo de Deteccao", year = "Ano", events = "Eventos", caption = "climasus4r \u2022 sus_climate_plot_heatwaves()"),
-    es = list(title = "Tendencia Anual de Olas de Calor", subtitle = "Numero de eventos de ola de calor por ano y metodo", x = "Ano", y = "Numero de Eventos", fill = "Metodo de Deteccion", year = "Ano", events = "Eventos", caption = "climasus4r \u2022 sus_climate_plot_heatwaves()")
+    pt = list(title = "Tend\u00eancia Anual de Ondas de Calor", subtitle = "N\u00famero de eventos de onda de calor por ano e metodo", x = "Ano", y = "N\u00famero de Eventos", fill = "M\u00e9todo de Detec\u00e7\u00e3o", year = "Ano", events = "Eventos", caption = "climasus4r \u2022 sus_climate_plot_heatwaves()"),
+    es = list(title = "Tendencia Anual de Olas de Calor", subtitle = "N\u00famero de eventos de ola de calor por ano y metodo", x = "A\u00f1o", y = "N\u00famero de Eventos", fill = "M\u00e9todo de Detecci\u00f3n", year = "A\u00f1o", events = "Eventos", caption = "climasus4r \u2022 sus_climate_plot_heatwaves()")
   )
   
   # Aggregate by year and method
@@ -386,16 +407,26 @@ sus_climate_plot_heatwaves <- function(
   
   p <- ggplot2::ggplot(trend_data, ggplot2::aes(x = year, y = total_events, fill = method, text = tooltip)) +
     ggplot2::geom_col(position = "dodge", alpha = 0.9) +
+    ggplot2::scale_x_continuous(
+      breaks = function(l) { b <- pretty(l); b[b == round(b)] }) +
+    ggplot2::scale_y_continuous(
+      breaks = function(l) { b <- pretty(l); b[b == round(b)] },
+      expand = ggplot2::expansion(mult = c(0, 0.05))) +
     ggplot2::scale_fill_manual(
-      values = c(
+      values = .plot_complete_pal(c(
         "EHF" = colors$extreme,
         "INMET" = colors$severe,
         "WHO" = colors$low,
-        "WMO" = "#4DBBD5FF",
+        "WMO" = "#91D1C2FF",
         "UTCI" = "#00A087FF",
-        "WBGT" = "#3C5488FF",
+        "WBGT" = "#7E6148FF",
         "HI" = "#F39B7FFF"
-      ),
+      ), trend_data$method),
+      breaks = local({
+        known <- c("EHF", "INMET", "WHO", "WMO", "UTCI", "WBGT", "HI")
+        present <- unique(as.character(trend_data$method))
+        c(intersect(known, present), setdiff(present, known))
+      }),
       name = labels$fill
     ) +
     ggplot2::labs(title = labels$title, subtitle = labels$subtitle, x = labels$x, y = labels$y, caption = labels$caption) +
@@ -407,3 +438,16 @@ sus_climate_plot_heatwaves <- function(
 # Declare NSE variables for R CMD check
 utils::globalVariables(c("day", "end_date", "intensity_class", "is_hw", "month",
                          "n_events", "setNames", "tooltip", "total_events", "year"))
+
+
+#' Complete a named method palette with fallback colours for unknown methods
+#' @keywords internal
+#' @noRd
+.plot_complete_pal <- function(pal, methods) {
+  miss <- setdiff(unique(as.character(methods)), names(pal))
+  if (length(miss) > 0) {
+    extra <- stats::setNames(grDevices::hcl.colors(length(miss), "Dark 3"), miss)
+    pal <- c(pal, extra)
+  }
+  pal
+}

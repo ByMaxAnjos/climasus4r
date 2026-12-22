@@ -88,7 +88,7 @@ utils::globalVariables(c(
   x_lag = list(
     pt = "Dias de Atraso (lag)",
     en = "Lag (days)",
-    es = "Das de Retraso (lag)"
+    es = "D\u00EDas de Retraso (lag)"
   ),
   rr_specific = list(
     pt = "RR Espec\u00EDfico por Lag",
@@ -126,6 +126,11 @@ utils::globalVariables(c(
     pt = "log(RR)",
     en = "log(RR)",
     es = "log(RR)"
+  ),
+  z_rr = list(
+    pt = "Risco relativo (RR)",
+    en = "Relative risk (RR)",
+    es = "Riesgo relativo (RR)"
   ),
 
   # plot: slice -----------------------------------------------------------------
@@ -506,7 +511,8 @@ sus_mod_plot_dlnm <- function(
         face = "bold", size = base_size, color = "#2C3E50"
       ),
       strip.background  = ggplot2::element_rect(fill = "#F0F4F8", color = NA)
-    )
+    ) +
+    .plot_legend_theme(base_size, "bottom")
 }
 
 #' @keywords internal
@@ -555,7 +561,7 @@ sus_mod_plot_dlnm <- function(
   )
 
   ref_val <- fit$meta$ref_value
-  var_lbl <- .dlnm_var_label(fit$meta$climate_col)
+  var_lbl <- .plot_var_label(fit$meta$climate_col, lang)
 
   # Caption with references
   caption_txt <- switch(lang,
@@ -607,6 +613,8 @@ sus_mod_plot_dlnm <- function(
       xintercept = ref_val, linetype = "dotted", color = "#555555", linewidth = 0.6
     ) +
     ggplot2::scale_x_continuous(expand = c(0.01, 0)) +
+    # same x range as the curve above, so both panels line up
+    ggplot2::coord_cartesian(xlim = range(df_curve$exposure)) +
     ggplot2::labs(
       x = var_lbl, y = .dlnml("y_count", lang),
       subtitle = .dlnml("distribution_sub", lang)
@@ -752,8 +760,8 @@ sus_mod_plot_dlnm <- function(
     plotly::layout(
       title  = list(text = title_txt, font = list(size = 16)),
       scene  = list(
-        xaxis = list(title = .dlnm_var_label(fit$meta$climate_col)),
-        yaxis = list(title = if (lang == "pt") "Lag (dias)" else "Lag (days)"),
+        xaxis = list(title = .plot_var_label(fit$meta$climate_col, lang)),
+        yaxis = list(title = .dlnml("x_lag", lang)),
         zaxis = list(title = "RR")
       ),
       margin = list(t = 60, b = 30, l = 30, r = 30)
@@ -784,31 +792,45 @@ sus_mod_plot_dlnm <- function(
   ) |>
     dplyr::mutate(rr_mat = log(rr_mat))   # log(RR) for diverging scale
 
-  p <- ggplot2::ggplot(
-    df_cont,
-    ggplot2::aes(x = lag_val, y = exp_val, fill = rr_mat)
-  ) +
-    ggplot2::geom_tile() +
+  # RR breaks on the log scale (the fill is log(RR)): label with RR, not log(RR)
+  rng_log   <- range(df_cont$rr_mat, na.rm = TRUE)
+  rr_cand   <- c(0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 2, 3, 5, 10)
+  rr_breaks <- log(rr_cand[log(rr_cand) >= rng_log[1L] & log(rr_cand) <= rng_log[2L]])
+  if (length(rr_breaks) < 3L) rr_breaks <- pretty(rng_log, n = 5L)
+  lim_abs   <- max(abs(rng_log), 1e-6)
+
+  p <- ggplot2::ggplot(df_cont, ggplot2::aes(x = lag_val, y = exp_val)) +
+    ggplot2::geom_raster(ggplot2::aes(fill = rr_mat), interpolate = FALSE) +
     ggplot2::scale_fill_gradient2(
       low      = pal$cold,
       mid      = pal$mid,
       high     = pal$hot,
       midpoint = 0,
-      name     = .dlnml("z_rr_log", lang),
-      guide    = ggplot2::guide_colorbar(
-        barwidth       = ggplot2::unit(9, "lines"),
-        barheight      = ggplot2::unit(0.6, "lines"),
-        title.position = "top",
-        title.hjust    = 0.5,
-        ticks          = FALSE
-      )
+      limits   = c(-lim_abs, lim_abs),
+      breaks   = rr_breaks,
+      labels   = function(x) sprintf("%.2f", exp(x)),
+      name     = .dlnml("z_rr", lang),
+      guide    = .plot_colorbar()
+    ) +
+    # inherit.aes = FALSE: a global `fill` aesthetic is dropped by stat_contour
+    # (the "aesthetics were dropped during statistical transformation" warning)
+    ggplot2::geom_contour(
+      data         = df_cont,
+      mapping      = ggplot2::aes(x = lag_val, y = exp_val, z = rr_mat),
+      breaks       = rr_breaks[abs(rr_breaks) > 1e-8],
+      color        = "white",
+      linewidth    = 0.35,
+      alpha        = 0.7,
+      inherit.aes  = FALSE
     ) +
     ggplot2::geom_contour(
-      ggplot2::aes(z = rr_mat),
-      breaks  = c(-0.2, -0.1, 0, 0.1, 0.2),
-      color   = "white",
-      linewidth = 0.3,
-      alpha   = 0.6
+      data         = df_cont,
+      mapping      = ggplot2::aes(x = lag_val, y = exp_val, z = rr_mat),
+      breaks       = 0,
+      color        = "#333333",
+      linewidth    = 0.6,
+      linetype     = "dashed",
+      inherit.aes  = FALSE
     ) +
     ggplot2::scale_x_continuous(
       breaks = lag_seq[seq(1L, n_lag, by = max(1L, n_lag %/% 8L))],
@@ -819,7 +841,7 @@ sus_mod_plot_dlnm <- function(
       title    = .dlnml("contour_title", lang),
       subtitle = .dlnml("surface_sub", lang),
       x        = .dlnml("x_lag", lang),
-      y        = .dlnm_var_label(fit$meta$climate_col),
+      y        = .plot_var_label(fit$meta$climate_col, lang),
       caption  = "Gasparrini (2011); Gasparrini et al. (2014)"
     ) +
     .dlnm_theme(base_size)
@@ -859,6 +881,10 @@ sus_mod_plot_dlnm <- function(
     )
   }) |> list_rbind()
 
+  # numeric order of the legend (Lag 0, 3, 7, 14, 21), not text order (0, 14, 21, 3, 7)
+  lag_levels <- paste("Lag", sort(selected_lags))
+  df_slice$lag_label <- factor(df_slice$lag_label, levels = lag_levels)
+
   n_lags  <- length(selected_lags)
   pal_vec <- if (n_lags <= length(pal$all)) pal$all[seq_len(n_lags)]
              else grDevices::colorRampPalette(pal$all)(n_lags)
@@ -880,18 +906,24 @@ sus_mod_plot_dlnm <- function(
       linetype = "dotted", color = "#555555", linewidth = 0.5
     ) +
     ggplot2::scale_color_manual(
-      values = stats::setNames(pal_vec, paste("Lag", selected_lags)),
+      values = stats::setNames(pal_vec, lag_levels),
+      breaks = lag_levels,
       name   = .dlnml("lag_group", lang)
     ) +
     ggplot2::scale_fill_manual(
-      values = stats::setNames(pal_vec, paste("Lag", selected_lags)),
+      values = stats::setNames(pal_vec, lag_levels),
+      breaks = lag_levels,
       name   = .dlnml("lag_group", lang)
+    ) +
+    ggplot2::guides(
+      color = ggplot2::guide_legend(nrow = 1L, override.aes = list(linewidth = 1.6, alpha = 1)),
+      fill  = "none"
     ) +
     ggplot2::scale_x_continuous(expand = c(0.01, 0)) +
     ggplot2::labs(
       title    = .dlnml("slice_title", lang),
       subtitle = .dlnml("slice_sub", lang),
-      x        = .dlnm_var_label(fit$meta$climate_col),
+      x        = .plot_var_label(fit$meta$climate_col, lang),
       y        = .dlnml("y_rr", lang),
       caption  = "Armstrong (2006); Gasparrini et al. (2014)"
     ) +
@@ -963,7 +995,7 @@ sus_mod_plot_dlnm <- function(
     ggplot2::labs(
       title    = .dlnml("dist_title", lang),
       subtitle = .dlnml("dist_sub", lang),
-      x        = .dlnm_var_label(fit$meta$climate_col),
+      x        = .plot_var_label(fit$meta$climate_col, lang),
       y        = .dlnml("y_count", lang),
       caption  = "Bhaskaran et al. (2013)"
     ) +
@@ -1040,11 +1072,7 @@ sus_mod_plot_dlnm <- function(
         breaks = sec_breaks
       )
     ) +
-    ggplot2::scale_x_date(
-      date_labels = "%b\n%Y",
-      date_breaks = "3 months",
-      expand      = c(0.01, 0)
-    ) +
+    .plot_date_scale(df_ts$date, lang) +
     ggplot2::labs(
       title    = .dlnml("series_title", lang),
       subtitle = .dlnml("series_sub", lang),

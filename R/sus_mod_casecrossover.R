@@ -310,6 +310,7 @@ sus_mod_casecrossover <- function(
   if (!"date" %in% names(df))
     cli::cli_abort(.sccl("err_no_date", lang))
 
+  outcome_col <- .resolve_outcome_col(df, outcome_col)
   if (!outcome_col %in% names(df)) {
     avail <- paste(names(df), collapse = ", ")
     cli::cli_abort(.sccl("err_no_outcome", lang,

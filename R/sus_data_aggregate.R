@@ -630,9 +630,12 @@ sus_data_aggregate <- function(df,
   # Complete dates if requested
   if (complete_dates) {
     fill_value <- if (is.character(fun) && fun == "count") 0 else NA
-    df_agg <- complete_time_series(df_agg, time_unit, group_by, fill_value, lang, verbose)
-    #New insert
-    ddf_aggf <- df_agg[!is.na(df_agg[[geo_col]]) & df_agg[[geo_col]] != "0", ]
+    complete_by <- intersect(group_vars, names(df_agg))
+    if (length(complete_by) == 0L) complete_by <- NULL
+    df_agg <- complete_time_series(df_agg, time_unit, complete_by, fill_value, lang, verbose)
+    if (!is.na(geo_col) && geo_col %in% names(df_agg)) {
+      df_agg <- df_agg[!is.na(df_agg[[geo_col]]) & df_agg[[geo_col]] != "0", ]
+    }
   }
   
   # Sort by date and grouping variables
@@ -1107,7 +1110,12 @@ sus_data_aggregate <- function(df,
   # --------------------------------------------------------------------------
   if (complete_dates) {
     fill_value <- if (is.character(fun) && fun == "count") 0L else NA
-    df_agg <- complete_time_series(df_agg, time_unit, group_by, fill_value, lang, verbose)
+    # The geographic column is added to the grouping automatically; it must be
+    # part of the grid too. Otherwise the filled rows have a missing geo code
+    # and are dropped right below, so complete_dates = TRUE had no effect.
+    complete_by <- intersect(group_vars, names(df_agg))
+    if (length(complete_by) == 0L) complete_by <- NULL
+    df_agg <- complete_time_series(df_agg, time_unit, complete_by, fill_value, lang, verbose)
 
     # Re-filter invalid geo after fill (fill may have introduced NAs)
     if (!is.null(geo_col) && geo_col %in% names(df_agg)) {

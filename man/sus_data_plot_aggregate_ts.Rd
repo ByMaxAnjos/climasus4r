@@ -79,10 +79,12 @@ string for the selected language.}
 Currently only \code{"publication"} (default) is implemented.}
 
 \item{date_labels}{Character. \code{strftime} format string for x-axis date
-labels. Default \code{"\%b/\%y"}.}
+labels of the epidemic curve. When neither \code{date_labels} nor \code{year_breaks}
+is supplied (default), breaks and localized month labels adapt
+automatically to the time span (days, weeks, months or years).}
 
-\item{year_breaks}{Character. \code{date_breaks} string for the x-axis. Default
-\code{"3 months"}.}
+\item{year_breaks}{Character. \code{date_breaks} string for the x-axis (e.g.
+\code{"3 months"}). Overrides the adaptive default.}
 
 \item{base_size}{Numeric. Base font size for the ggplot2 theme. Default \code{11}.}
 

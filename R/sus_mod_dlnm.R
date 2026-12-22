@@ -455,6 +455,8 @@ sus_mod_dlnm <- function(
   # ── Step 1: Validate inputs ────────────────────────────────────────────────
   if (verbose) cli::cli_progress_step(.mdll("step_validate", lang))
 
+  outcome_col <- .resolve_outcome_col(df, outcome_col, verbose)
+
   if (!outcome_col %in% names(df)) {
     avail_cols <- paste(head(names(df), 10L), collapse = ", ")
     cli::cli_abort(.mdll("err_outcome", lang))

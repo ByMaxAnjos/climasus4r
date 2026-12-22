@@ -10,7 +10,7 @@
 
 utils::globalVariables(c(
   "entity", "quadrant", "score", "quadrant_label",
-  "x", "y", "r", "group", "xmin", "xmax", "ymin", "ymax"
+  "x", "y", "r", "group", "xmin", "xmax", "ymin", "ymax", "hjust", "label"
 ))
 
 # \u2500\u2500 Local i18n \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
@@ -321,6 +321,12 @@ sus_mod_plot_swot <- function(
     stats::setNames(pal, all_entities)
   }
 
+  # Left/right labels are anchored outward so long names ("Oportunidades") fit
+  axis_labels$hjust <- ifelse(abs(axis_labels$x) < 1e-6, 0.5,
+                              ifelse(axis_labels$x > 0, 0, 1))
+  axis_labels$x <- axis_labels$x + ifelse(axis_labels$hjust == 0, 0.04,
+                                           ifelse(axis_labels$hjust == 1, -0.04, 0))
+
   ggplot2::ggplot() +
     # Grid rings
     ggplot2::geom_path(data = grid_df,
@@ -346,9 +352,9 @@ sus_mod_plot_swot <- function(
                         size = 2.5) +
     # Axis labels
     ggplot2::geom_text(data = axis_labels,
-                       ggplot2::aes(x = x, y = y, label = label),
+                       ggplot2::aes(x = x, y = y, label = label, hjust = hjust),
                        size = base_size * 0.30, fontface = "bold",
-                       hjust = 0.5, vjust = 0.5) +
+                       vjust = 0.5) +
     # Ring tick labels (only for first entity to avoid clutter)
     ggplot2::annotate("text",
                       x = c(0.33, 0.66, 1.0) * cos(0) + 0.02,
@@ -357,7 +363,7 @@ sus_mod_plot_swot <- function(
                       size = base_size * 0.22, color = "gray50", hjust = 0) +
     ggplot2::scale_fill_manual(values = fill_colors, name = .swpl("y_entity", lang)) +
     ggplot2::scale_color_manual(values = fill_colors, name = .swpl("y_entity", lang)) +
-    ggplot2::coord_fixed(xlim = c(-1.35, 1.35), ylim = c(-1.35, 1.35)) +
+    ggplot2::coord_fixed(xlim = c(-2, 2), ylim = c(-1.35, 1.35), clip = "off") +
     ggplot2::theme_void(base_size = base_size) +
     ggplot2::theme(
       plot.title      = ggplot2::element_text(face = "bold", size = base_size * 1.1, hjust = 0),
@@ -365,6 +371,7 @@ sus_mod_plot_swot <- function(
       legend.position = if (n_ents > 1L) "bottom" else "none",
       legend.key.size = ggplot2::unit(0.4, "cm")
     ) +
+    .plot_legend_theme(base_size, position = if (n_ents > 1L) "bottom" else "none") +
     ggplot2::labs(
       title   = .swpl("radar_title", lang),
       caption = "climasus4r \u2022 sus_mod_swot()"
@@ -517,14 +524,17 @@ sus_mod_plot_swot <- function(
 
   fill_vec <- stats::setNames(.swot_colors, unname(quad_labels))
 
+  # Levels reversed so that, in a horizontal dodged chart, bars read top-down
+  # S, W, O, T (same order as the legend, which uses explicit `breaks`)
   long$quadrant_label <- factor(long$quadrant_label,
-                                 levels = unname(quad_labels))
+                                 levels = rev(unname(quad_labels)))
 
   ggplot2::ggplot(long,
                   ggplot2::aes(x = score, y = entity, fill = quadrant_label)) +
     ggplot2::geom_col(position = ggplot2::position_dodge(width = 0.75),
                       width = 0.65, alpha = 0.88, na.rm = TRUE) +
-    ggplot2::scale_fill_manual(values = fill_vec, name = .swpl("legend_quadrant", lang)) +
+    ggplot2::scale_fill_manual(values = fill_vec, breaks = unname(quad_labels),
+                                name = .swpl("legend_quadrant", lang)) +
     ggplot2::scale_x_continuous(limits = c(0, 100),
                                  expand = ggplot2::expansion(mult = c(0, 0.04))) +
     ggplot2::labs(
@@ -545,5 +555,6 @@ sus_mod_plot_swot <- function(
       panel.grid.major.x  = ggplot2::element_line(color = "#EBEBEB", linewidth = 0.3),
       legend.position     = "bottom",
       legend.key.size     = ggplot2::unit(0.4, "cm")
-    )
+    ) +
+    .plot_legend_theme(base_size)
 }

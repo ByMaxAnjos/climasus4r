@@ -73,6 +73,17 @@ utils::globalVariables(c(
     es = "Mapeo Bayesiano Espacial de Enfermedades"
   ),
 
+  rr_clip_note = list(
+    pt = "Escala de cor limitada aos percentis 1-99 (RR de {lo} a {hi}); valores fora s\u00e3o exibidos nos extremos.",
+    en = "Colour scale limited to the 1st-99th percentiles (RR {lo} to {hi}); values beyond are shown at the extremes.",
+    es = "Escala de color limitada a los percentiles 1-99 (RR de {lo} a {hi}); los valores fuera se muestran en los extremos."
+  ),
+  rr_scale_note = list(
+    pt = "Escala logar\u00edtmica centrada em RR = 1.",
+    en = "Logarithmic scale centred at RR = 1.",
+    es = "Escala logar\u00edtmica centrada en RR = 1."
+  ),
+
   sig_note = list(
     pt = "Contorno preto: IC95% inferior > 1 (risco significativamente elevado)",
     en = "Black outline: lower 95% CI > 1 (significantly elevated risk)",
@@ -122,6 +133,52 @@ utils::globalVariables(c(
   msg
 }
 
+# Diverging fill scale for relative risks: centred on RR = 1, log10 scale,
+# limits symmetric on the log scale and squished to the 1st-99th percentile so
+# a few extreme RRs do not wash out the map. Returns list(scale, note).
+#' @keywords internal
+#' @noRd
+.plot_rr_fill_scale <- function(values, name, lang = "pt", palette = NULL,
+                                low = "#2166ac", high = "#b2182b") {
+  v <- values[is.finite(values) & values > 0]
+  if (length(v) == 0L) {
+    return(list(
+      scale = ggplot2::scale_fill_gradient2(
+        low = low, mid = "white", high = high, midpoint = 1,
+        na.value = "grey90", name = name
+      ),
+      note = NULL
+    ))
+  }
+  if (!is.null(palette)) {
+    cols <- RColorBrewer::brewer.pal(11, palette)
+    low <- cols[11]; high <- cols[1]
+  }
+  q   <- stats::quantile(v, c(0.01, 0.99), names = FALSE)
+  m   <- max(abs(log10(q)), log10(1.25))
+  lim <- 10^c(-m, m)
+  pick <- function(cand) cand[cand >= lim[1] * 0.999 & cand <= lim[2] * 1.001]
+  brk <- pick(c(0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50))
+  if (length(brk) < 5L) {
+    brk <- pick(c(0.1, 0.2, 0.33, 0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 2, 3, 5, 10))
+    if (length(brk) > 7L) brk <- brk[seq(1L, length(brk), length.out = 7L) |> round()]
+  }
+  fmt <- function(z) format(signif(z, 2), trim = TRUE, drop0trailing = TRUE)
+  clipped <- any(v < lim[1] | v > lim[2])
+  note <- if (clipped) {
+    .pbl("rr_clip_note", lang, lo = fmt(lim[1]), hi = fmt(lim[2]))
+  } else {
+    NULL
+  }
+  sc <- ggplot2::scale_fill_gradient2(
+    low = low, mid = "white", high = high, midpoint = 1,
+    transform = "log10", limits = lim, breaks = brk, labels = fmt,
+    oob = scales::squish, na.value = "grey90", name = name,
+    guide = .plot_colorbar()
+  )
+  list(scale = sc, note = note)
+}
+
 #' @keywords internal
 #' @noRd
 .bayes_map_theme <- function(base_size = 12) {
@@ -160,6 +217,13 @@ utils::globalVariables(c(
 
   rr_sf$sig_elevated <- rr_sf$rr_lower95 > 1
 
+  sc <- .plot_rr_fill_scale(rr_sf$rr_mean, .pbl("rr_fill", lang), lang)
+  cap <- paste(
+    vapply(c(.pbl("sig_note", lang), paste(c(.pbl("rr_scale_note", lang), sc$note),
+                                          collapse = " ")),
+           function(z) paste(strwrap(z, width = 60), collapse = "\n"), ""),
+    collapse = "\n")
+
   p <- ggplot2::ggplot(rr_sf) +
     ggplot2::geom_sf(
       ggplot2::aes(fill = rr_mean),
@@ -170,21 +234,16 @@ utils::globalVariables(c(
       data = rr_sf[!is.na(rr_sf$sig_elevated) & rr_sf$sig_elevated, ],
       fill = NA,
       color = "black",
-      linewidth = 0.6
+      linewidth = 0.6,
+      inherit.aes = FALSE
     ) +
-    ggplot2::scale_fill_gradient2(
-      low      = "navy",
-      mid      = "white",
-      high     = "red3",
-      midpoint = 1.0,
-      na.value = "grey90",
-      name     = .pbl("rr_fill", lang)
-    ) +
+    sc$scale +
     ggplot2::labs(
       title   = title %||% .pbl("rr_title", lang),
-      caption = .pbl("sig_note", lang)
+      caption = cap
     ) +
-    .bayes_map_theme(base_size)
+    .bayes_map_theme(base_size) +
+    .plot_legend_theme(base_size)
 
   p
 }
@@ -210,12 +269,14 @@ utils::globalVariables(c(
     ggplot2::scale_fill_viridis_c(
       option   = "plasma",
       na.value = "grey90",
-      name     = .pbl("unc_fill", lang)
+      name     = .pbl("unc_fill", lang),
+      guide    = .plot_colorbar()
     ) +
     ggplot2::labs(
       title = title %||% .pbl("unc_title", lang)
     ) +
-    .bayes_map_theme(base_size)
+    .bayes_map_theme(base_size) +
+    .plot_legend_theme(base_size)
 
   p
 }

@@ -996,11 +996,11 @@ download_inmet <- function(
       on.exit(future::plan(old_plan), add = TRUE)
       future::plan(future::multisession, workers = workers)
 
-      year_data <- furrr::future_map_dfr(
+      year_data <- .mute_built_under(furrr::future_map_dfr(
         files_to_parse,
         .parse_inmet_csv,
         .progress = verbose
-      )
+      ))
 
     } else {
       year_data <- purrr::map_dfr(files_to_parse, .parse_inmet_csv)
@@ -1058,7 +1058,9 @@ download_inmet <- function(
     on.exit(future::plan(old_plan), add = TRUE)
     future::plan(future::multisession, workers = workers)
 
-    results <- furrr::future_map(year_range, process_year, .progress = verbose)
+    results <- .mute_built_under(
+      furrr::future_map(year_range, process_year, .progress = verbose)
+    )
 
   } else {
     results <- purrr::map(year_range, process_year)

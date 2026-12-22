@@ -216,6 +216,7 @@ sus_data_ts_quality <- function(
   }
   if (!date_col %in% names(df))
     cli::cli_abort(.tsql("err_no_date", lang, date_col = date_col))
+  outcome_col <- .resolve_outcome_col(df, outcome_col)
   if (!outcome_col %in% names(df)) {
     avail <- paste(names(df), collapse = ", ")
     cli::cli_abort(.tsql("err_no_outcome", lang, outcome_col = outcome_col, avail = avail))

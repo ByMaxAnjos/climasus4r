@@ -411,9 +411,15 @@ sus_data_plot_demographics <- function(
       category = as.character(category),
       pct      = round(100 * n / sum(n, na.rm = TRUE), 1)
     ) |>
-    dplyr::arrange(n) |>
-    dplyr::mutate(category = factor(category, levels = category)) |>
     as.data.frame()
+  # Age groups follow age order (youngest on top after coord_flip); other
+  # variables are sorted by frequency (largest on top).
+  bar_levels <- if (var %in% c("age_group", "ibge_age_group")) {
+    rev(.ts_ord_levels(bar_data$category))
+  } else {
+    bar_data$category[order(bar_data$n)]
+  }
+  bar_data$category <- factor(bar_data$category, levels = bar_levels)
 
   p <- ggplot2::ggplot(bar_data, ggplot2::aes(x = category, y = n, fill = category)) +
     ggplot2::geom_col(width = 0.72, show.legend = FALSE) +
@@ -426,13 +432,14 @@ sus_data_plot_demographics <- function(
     ) +
     ggplot2::coord_flip() +
     ggplot2::scale_fill_manual(values = rep(pal, length.out = nrow(bar_data))) +
+    ggplot2::scale_x_discrete(labels = scales::label_wrap(22)) +
     ggplot2::scale_y_continuous(
       labels = scales::label_comma(),
-      expand = ggplot2::expansion(mult = c(0, 0.18))
+      expand = ggplot2::expansion(mult = c(0, 0.26))
     ) +
     ggplot2::labs(
       title   = .vl(paste0("bar_title_", var), lang),
-      x       = NULL,
+      x       = .vl(var, lang),
       y       = .vl("count", lang),
       caption = caption
     ) +
@@ -489,10 +496,9 @@ sus_data_plot_demographics <- function(
     as.data.frame()
 
   # Robust numeric ordering of age-group strings (e.g. "5-9" < "10-14" < "50-54")
-  unique_ages  <- unique(as.character(pyr_raw$age_group))
-  lead_digits  <- suppressWarnings(as.numeric(stringr::str_extract(unique_ages, "^\\d+")))
-  ordered_ages <- unique_ages[order(lead_digits)]
-  pyr_raw$age_group <- factor(pyr_raw$age_group, levels = ordered_ages)
+  ordered_ages <- .ts_ord_levels(as.character(pyr_raw$age_group))
+  pyr_raw$age_group <- factor(as.character(pyr_raw$age_group), levels = ordered_ages)
+  pyr_raw$sex_label <- factor(pyr_raw$sex_label, levels = c(lab_male, lab_female))
 
   total_male   <- sum(pyr_raw$n[pyr_raw$sex_label == lab_male],   na.rm = TRUE)
   total_female <- sum(pyr_raw$n[pyr_raw$sex_label == lab_female], na.rm = TRUE)
@@ -520,12 +526,7 @@ sus_data_plot_demographics <- function(
     ggplot2::aes(
       x    = age_group,
       y    = n_plot,
-      fill = sex_label,
-      text = paste0(
-        age_group, " | ", sex_label,
-        "\n n = ", scales::comma(abs(n_plot)),
-        " (", pct, "%)"
-      )
+      fill = sex_label
     )
   ) +
     ggplot2::geom_col(width = 0.82) +
@@ -536,22 +537,24 @@ sus_data_plot_demographics <- function(
       labels = \(x) scales::comma(abs(x)),
       expand = ggplot2::expansion(mult = 0.04)
     ) +
-    ggplot2::scale_fill_manual(values = col_map, name = .vl("sex", lang)) +
+    ggplot2::scale_fill_manual(values = col_map, name = .vl("sex", lang),
+                               breaks = c(lab_male, lab_female)) +
     ggplot2::labs(
       title    = .vl("pyramid_title", lang),
       subtitle = sub_txt,
-      x        = .vl("age_group",    lang),
+      x        = paste0(.vl("age_group", lang), " (", .vl("years", lang), ")"),
       y        = .vl("count",        lang),
       caption  = caption
     ) +
     .lancet_theme(base_size) +
-    ggplot2::theme(
-      legend.position = "top",
-      legend.key.size = ggplot2::unit(0.5, "lines")
-    )
+    .plot_legend_theme(base_size, "top")
 
   if (interactive) {
     rlang::check_installed("plotly", reason = "for interactive pyramid")
+    p <- p + ggplot2::aes(text = paste0(
+      age_group, " | ", sex_label,
+      "\n n = ", scales::comma(abs(n_plot)), " (", pct, "%)"
+    ))
     return(plotly::ggplotly(p, tooltip = "text"))
   }
   p
@@ -629,13 +632,8 @@ sus_data_plot_demographics <- function(
   heat <- as.data.frame(heat)
 
   # 6. Meaningful row ordering (age groups numeric, others alphabetic) ------
-  uniq_rows <- unique(heat$row_val)
-  lead_nums <- suppressWarnings(as.numeric(stringr::str_extract(uniq_rows, "^\\d+")))
-  row_levels <- if (all(is.na(lead_nums))) sort(uniq_rows)
-                else                        uniq_rows[order(lead_nums)]
-  heat$row_val <- factor(heat$row_val, levels = row_levels)
-  heat$col_val <- factor(heat$col_val,
-                         levels = sort(unique(as.character(heat$col_val))))
+  heat$row_val <- factor(heat$row_val, levels = .ts_ord_levels(heat$row_val))
+  heat$col_val <- factor(heat$col_val, levels = .ts_ord_levels(heat$col_val))
 
   # 7. Labels ---------------------------------------------------------------
   fill_label <- switch(fill_metric,
@@ -664,13 +662,7 @@ sus_data_plot_demographics <- function(
     ggplot2::aes(
       x    = col_val,
       y    = row_val,
-      fill = fill_val,
-      text = paste0(
-        col_label, ": ", col_val, "\n",
-        row_label, ": ", row_val, "\n",
-        fill_label, ": ", cell_fmt(fill_val), "\n",
-        .vl("legend_count", lang), ": ", scales::comma(n, accuracy = 1)
-      )
+      fill = fill_val
     )
   ) +
     ggplot2::geom_tile(colour = "white", linewidth = 0.3) +
@@ -688,7 +680,8 @@ sus_data_plot_demographics <- function(
     ggplot2::scale_fill_gradientn(
       colours  = hm_seq_pal,
       name     = fill_label,
-      na.value = "#F2F2F2"
+      na.value = "#F2F2F2",
+      guide    = .plot_colorbar(width = 14, height = 1)
     ) +
     ggplot2::scale_x_discrete(position = "bottom") +
     ggplot2::scale_y_discrete(limits = rev) +
@@ -708,17 +701,22 @@ sus_data_plot_demographics <- function(
       axis.ticks        = ggplot2::element_blank(),
       axis.line         = ggplot2::element_blank(),
       panel.grid        = ggplot2::element_blank(),
-      legend.position   = "right",
-      legend.key.height = ggplot2::unit(2, "lines"),
       plot.title        = ggplot2::element_text(face = "bold",
                                                 size = base_size + 1),
       plot.subtitle     = ggplot2::element_text(colour = "grey50",
                                                 size   = base_size - 1),
       plot.background   = ggplot2::element_rect(fill = "white", colour = NA)
-    )
+    ) +
+    .plot_legend_theme(base_size, "bottom")
 
   if (interactive) {
     rlang::check_installed("plotly", reason = "for interactive heatmaps")
+    p <- p + ggplot2::aes(text = paste0(
+      col_label, ": ", col_val, "\n",
+      row_label, ": ", row_val, "\n",
+      fill_label, ": ", cell_fmt(fill_val), "\n",
+      .vl("legend_count", lang), ": ", scales::comma(n, accuracy = 1)
+    ))
     return(plotly::ggplotly(p, tooltip = "text"))
   }
 
@@ -776,6 +774,7 @@ sus_data_plot_demographics <- function(
   }
 
   agg$time_x <- utils::type.convert(agg$time_x, as.is = TRUE)
+  agg$group  <- factor(as.character(agg$group), levels = .ts_ord_levels(agg$group))
 
   if (show_ci) {
     agg$ci_lo <- stats::qpois(0.025, agg$n)
@@ -790,10 +789,10 @@ sus_data_plot_demographics <- function(
     semester = .vl("semester", lang)
   )
 
-  n_groups  <- length(unique(agg$group))
+  n_groups  <- nlevels(agg$group)
   fill_vals <- stats::setNames(
     rep(pal, length.out = n_groups),
-    unique(agg$group)
+    levels(agg$group)
   )
 
   p <- ggplot2::ggplot(
@@ -802,9 +801,7 @@ sus_data_plot_demographics <- function(
       x      = time_x,
       y      = n,
       colour = group,
-      group  = group,
-      text   = paste0(x_label, ": ", time_x,
-                      "\n", .vl("count", lang), ": ", scales::comma(n))
+      group  = group
     )
   ) +
     ggplot2::geom_line(linewidth = 0.8) +
@@ -820,15 +817,34 @@ sus_data_plot_demographics <- function(
   }
 
   legend_title <- if (!is.null(fill_col)) {
-    tools::toTitleCase(gsub("_", " ", fill_var))
+    if (!is.null(.vd_labels[[fill_var]])) .vl(fill_var, lang) else
+      tools::toTitleCase(gsub("[._]", " ", fill_var))
   } else {
     .vl("count", lang)
   }
 
+  # x scale: month names for months, integer breaks otherwise
+  x_scale <- if (time_unit == "month" && all(agg$time_x %in% 1:12)) {
+    mlab <- .plot_month_abbr[[lang]]
+    ggplot2::scale_x_continuous(breaks = 1:12, labels = mlab,
+                                expand = ggplot2::expansion(mult = 0.03))
+  } else {
+    ggplot2::scale_x_continuous(
+      breaks = scales::breaks_pretty(n = 10),
+      labels = function(x) format(x, big.mark = "", trim = TRUE),
+      expand = ggplot2::expansion(mult = 0.03)
+    )
+  }
+
   p <- p +
-    ggplot2::scale_colour_manual(values = fill_vals, name = legend_title) +
+    ggplot2::scale_colour_manual(
+      values = fill_vals, name = legend_title,
+      guide  = if (is.null(fill_col)) "none" else ggplot2::guide_legend()
+    ) +
+    x_scale +
     ggplot2::scale_y_continuous(
       labels = scales::label_comma(),
+      limits = c(0, NA),
       expand = ggplot2::expansion(mult = c(0, 0.08))
     ) +
     ggplot2::labs(
@@ -838,10 +854,12 @@ sus_data_plot_demographics <- function(
       caption = caption
     ) +
     .lancet_theme(base_size) +
-    ggplot2::theme(legend.position = "top")
+    .plot_legend_theme(base_size, "top")
 
   if (interactive) {
     rlang::check_installed("plotly", reason = "for interactive temporal plots")
+    p <- p + ggplot2::aes(text = paste0(x_label, ": ", time_x,
+                      "\n", .vl("count", lang), ": ", scales::comma(n)))
     return(plotly::ggplotly(p, tooltip = "text"))
   }
   p
@@ -887,13 +905,14 @@ sus_data_plot_demographics <- function(
     ) +
     ggplot2::coord_flip() +
     ggplot2::scale_fill_manual(values = clim_pal) +
+    ggplot2::scale_x_discrete(labels = scales::label_wrap(22)) +
     ggplot2::scale_y_continuous(
       labels = scales::label_comma(),
       expand = ggplot2::expansion(mult = c(0, 0.2))
     ) +
     ggplot2::labs(
       title = .vl("climate_bar_title", lang),
-      x     = NULL,
+      x     = .vl("climate_risk", lang),
       y     = .vl("count", lang)
     ) +
     .lancet_theme(base_size)
@@ -919,11 +938,12 @@ sus_data_plot_demographics <- function(
         ggplot2::aes(label = scales::comma(n)),
         size = base_size * 0.23, colour = "grey20"
       ) +
-      ggplot2::scale_x_discrete(labels = month_labs) +
+      ggplot2::scale_x_discrete(labels = function(x) month_labs[as.integer(x)]) +
       ggplot2::scale_fill_gradientn(
         colours = c("#f7f7f7", pal[2]),
         name    = .vl("count", lang),
-        labels  = scales::label_comma()
+        labels  = scales::label_comma(),
+        guide   = .plot_colorbar(width = 14, height = 1)
       ) +
       ggplot2::labs(
         title = .vl("climate_heat_title", lang),
@@ -932,9 +952,9 @@ sus_data_plot_demographics <- function(
       ) +
       .lancet_theme(base_size) +
       ggplot2::theme(
-        axis.text.x     = ggplot2::element_text(size = base_size - 1),
-        legend.position = "right"
-      )
+        axis.text.x     = ggplot2::element_text(size = base_size - 1)
+      ) +
+      .plot_legend_theme(base_size, "bottom")
 
     rlang::check_installed("patchwork", reason = "for combined climate panels")
     out <- (p_bar / p_heat) + patchwork::plot_annotation(caption = caption)
@@ -1000,13 +1020,7 @@ sus_data_plot_demographics <- function(
     ggplot2::aes(
       x    = race,
       y    = diff,
-      fill = dir,
-      text = paste0(
-        race,
-        "\nObserved: ",  round(obs_pct, 1), "%",
-        "\nReference: ", round(ref_pct, 1), "%",
-        "\nDiff: ",      diff, " pp"
-      )
+      fill = dir
     )
   ) +
     ggplot2::geom_col(width = 0.68) +
@@ -1017,7 +1031,8 @@ sus_data_plot_demographics <- function(
         stats::setNames(col_over,  .vl("overrep",  lang)),
         stats::setNames(col_under, .vl("underrep", lang))
       ),
-      name = .vl("equity_legend", lang)
+      name   = .vl("equity_legend", lang),
+      breaks = c(.vl("overrep", lang), .vl("underrep", lang))
     ) +
     ggplot2::scale_y_continuous(
       labels = \(x) paste0(ifelse(x > 0, "+", ""), x, " pp"),
@@ -1031,10 +1046,16 @@ sus_data_plot_demographics <- function(
       caption  = caption
     ) +
     .lancet_theme(base_size) +
-    ggplot2::theme(legend.position = "top")
+    .plot_legend_theme(base_size, "top")
 
   if (interactive) {
     rlang::check_installed("plotly", reason = "for interactive equity plots")
+    p <- p + ggplot2::aes(text = paste0(
+      race,
+      "\nObserved: ",  round(obs_pct, 1), "%",
+      "\nReference: ", round(ref_pct, 1), "%",
+      "\nDiff: ",      diff, " pp"
+    ))
     return(plotly::ggplotly(p, tooltip = "text"))
   }
   p
@@ -1056,14 +1077,21 @@ sus_data_plot_demographics <- function(
     })
   }
 
-  p_pyr   <- .try_panel(.vd_pyramid(df, lang, FALSE, palette, caption, base_size))
+  p_pyr   <- .try_panel(.vd_pyramid(df, lang, FALSE, palette, NULL, base_size))
   p_time  <- .try_panel(.vd_temporal(df, "month", NULL, show_ci, lang, FALSE,
-                                     palette, caption, base_size))
-  p_sex   <- .try_panel(.vd_bar(df, "sex",       lang, FALSE, palette, caption, base_size))
-  p_race  <- .try_panel(.vd_bar(df, "race",      lang, FALSE, palette, caption, base_size))
-  p_age   <- .try_panel(.vd_bar(df, "age_group", lang, FALSE, palette, caption, base_size))
+                                     palette, NULL, base_size))
+  p_sex   <- .try_panel(.vd_bar(df, "sex",       lang, FALSE, palette, NULL, base_size))
+  p_race  <- .try_panel(.vd_bar(df, "race",      lang, FALSE, palette, NULL, base_size))
+  p_age   <- .try_panel(.vd_bar(df, "age_group", lang, FALSE, palette, NULL, base_size))
   p_heat  <- .try_panel(.vd_heatmap(df, NULL, NULL, "pct_row", lang, FALSE,
-                                    palette, caption, base_size))
+                                    palette, NULL, base_size))
+  # compact version for the small dashboard cell: wrapped title, short colour bar
+  if (inherits(p_heat, "ggplot")) {
+    p_heat <- p_heat +
+      ggplot2::labs(title = stringr::str_wrap(p_heat$labels$title, 24),
+                    subtitle = stringr::str_wrap(p_heat$labels$subtitle, 36)) +
+      ggplot2::guides(fill = .plot_colorbar(width = 7, height = 1))
+  }
 
   # Filter to valid ggplot panels
   left_plots  <- Filter(\(x) inherits(x, "ggplot"), list(p_pyr,  p_time))
@@ -1291,7 +1319,7 @@ sus_data_plot_demographics <- function(
                              pt = "Resumo Demogr\u00E1fico",
                              es = "Resumen Demogr\u00E1fico"),
   category            = list(en = "Category",  pt = "Categoria",   es = "Categor\u00EDa"),
-  count               = list(en = "Count",     pt = "Contagem",    es = "Conteo"),
+  count               = list(en = "Count (n)", pt = "Contagem (n)", es = "Conteo (n)"),
   percent             = list(en = "Percent",   pt = "Percentual",  es = "Porcentaje"),
   male                = list(en = "Male",      pt = "Masculino",   es = "Masculino"),
   female              = list(en = "Female",    pt = "Feminino",    es = "Femenino"),
@@ -1325,10 +1353,11 @@ sus_data_plot_demographics <- function(
   map_title           = list(en = "Geographic Distribution of Reported Events",
                              pt = "Distribui\u00E7\u00E3o Geogr\u00E1fica dos Eventos Notificados",
                              es = "Distribuci\u00F3n Geogr\u00E1fica de los Eventos Notificados"),
-  legend_count        = list(en = "Records",     pt = "Registros",    es = "Registros"),
+  legend_count        = list(en = "Records (n)", pt = "Registros (n)", es = "Registros (n)"),
   temporal_title      = list(en = "Temporal distribution of reported records",
                              pt = "Distribui\u00E7\u00E3o temporal dos registros notificados",
                              es = "Distribuci\u00F3n temporal de los registros notificados"),
+  years    = list(en = "years",               pt = "anos",                     es = "a\u00F1os"),
   month    = list(en = "Month",               pt = "M\u00EAs",                 es = "Mes"),
   epi_week = list(en = "Epidemiological Week", pt = "Semana Epidemiol\u00F3gica",
                   es = "Semana Epidemiol\u00F3gica"),

@@ -173,6 +173,11 @@ sus_climate_plot_coldwaves <- function(
 }
 
 .cw_theme <- function() {
+  .cw_theme_base() + .plot_legend_theme(12) +
+    ggplot2::theme(legend.box = "vertical")
+}
+
+.cw_theme_base <- function() {
   ggplot2::theme_classic(base_size = 12) +
     ggplot2::theme(
       panel.grid.minor   = ggplot2::element_blank(),
@@ -212,17 +217,17 @@ sus_climate_plot_coldwaves <- function(
     ),
     pt = list(
       title    = "Linha do Tempo de Ondas de Frio",
-      subtitle = "Duracao e intensidade dos eventos por estacao",
-      x = "Data", y = "Estacao", dur = "Duracao (dias)", int = "Intensidade",
+      subtitle = "Dura\u00e7\u00e3o e intensidade dos eventos por esta\u00e7\u00e3o",
+      x = "Data", y = "Esta\u00e7\u00e3o", dur = "Dura\u00e7\u00e3o (dias)", int = "Intensidade",
       unknown = "Desconhecida",
       low     = "Baixa Intensidade (LICW)",
       severe  = "Severa (SCW)",
       extreme = "Extrema (ECW)"
     ),
     es = list(
-      title    = "Linea de Tiempo de Olas de Frio",
-      subtitle = "Duracion e intensidad de los eventos por estacion",
-      x = "Fecha", y = "Estacion", dur = "Duracion (dias)", int = "Intensidad",
+      title    = "L\u00ednea de Tiempo de Olas de Fr\u00edo",
+      subtitle = "Duraci\u00f3n e intensidad de los eventos por estaci\u00f3n",
+      x = "Fecha", y = "Estaci\u00f3n", dur = "Duraci\u00f3n (dias)", int = "Intensidad",
       unknown = "Desconocida",
       low     = "Baja Intensidad (LICW)",
       severe  = "Severa (SCW)",
@@ -231,12 +236,13 @@ sus_climate_plot_coldwaves <- function(
   )
 
   if (!"intensity_class" %in% names(events)) events$intensity_class <- "Unknown"
+  events$intensity_class[is.na(events$intensity_class)] <- "Unknown"
   if (lang %in% c("pt", "es")) events <- .translate_cw_intensity_class(events, labels)
 
   tooltip_template <- switch(lang,
     en = "<b>%s</b><br>Method: %s<br>Start: %s<br>End: %s<br>Duration: %d days<br>Coldest Temp: %.1f\u00b0C<br>Intensity: %s",
-    pt = "<b>%s</b><br>Metodo: %s<br>Inicio: %s<br>Fim: %s<br>Duracao: %d dias<br>Temp. Min: %.1f\u00b0C<br>Intensidade: %s",
-    es = "<b>%s</b><br>Metodo: %s<br>Inicio: %s<br>Fin: %s<br>Duracion: %d dias<br>Temp. Min: %.1f\u00b0C<br>Intensidad: %s"
+    pt = "<b>%s</b><br>M\u00e9todo: %s<br>In\u00edcio: %s<br>Fim: %s<br>Dura\u00e7\u00e3o: %d dias<br>Temp. Min: %.1f\u00b0C<br>Intensidade: %s",
+    es = "<b>%s</b><br>M\u00e9todo: %s<br>Inicio: %s<br>Fin: %s<br>Duraci\u00f3n: %d dias<br>Temp. Min: %.1f\u00b0C<br>Intensidad: %s"
   )
   events$tooltip <- sprintf(
     tooltip_template,
@@ -247,6 +253,7 @@ sus_climate_plot_coldwaves <- function(
   )
 
   p <- ggplot2::ggplot(events) +
+    suppressWarnings(  # 'text' aes is consumed by plotly tooltips
     ggplot2::geom_segment(
       ggplot2::aes(
         x = start_date, xend = end_date,
@@ -256,16 +263,24 @@ sus_climate_plot_coldwaves <- function(
         text = tooltip
       ),
       alpha = 0.8
+    )
     ) +
     ggplot2::scale_color_manual(
       values = setNames(
-        c(colors$low, colors$severe, colors$extreme, colors$severe),
+        c(colors$low, colors$severe, colors$extreme, "#8C8C8C"),
         c(labels$low, labels$severe, labels$extreme, labels$unknown)
       ),
-      name = labels$int
+      breaks = intersect(
+        c(labels$low, labels$severe, labels$extreme, labels$unknown),
+        unique(events$intensity_class)),
+      name = labels$int,
+      guide = ggplot2::guide_legend(override.aes = list(linewidth = 3, size = 3))
     ) +
-    ggplot2::scale_linewidth_continuous(range = c(2, 8), name = labels$dur) +
-    ggplot2::scale_x_date(date_labels = "%b %Y", date_breaks = "3 months") +
+    ggplot2::scale_linewidth_continuous(
+      range = c(2, 8), name = labels$dur,
+      breaks = function(l) { b <- pretty(l, 3); b[b == round(b) & b >= l[1] & b <= l[2]] }
+    ) +
+    .plot_date_scale(c(events$start_date, events$end_date), lang) +
     ggplot2::labs(title = labels$title, subtitle = labels$subtitle,
                   x = labels$x, y = labels$y, caption = .CW_CAPTION) +
     .cw_theme()
@@ -278,20 +293,20 @@ sus_climate_plot_coldwaves <- function(
     en = list(
       title    = "Coldwave Calendar",
       subtitle = "Daily occurrence of coldwaves",
-      x = "Month", y = "Day", fill = "Coldwave",
+      x = "Month", y = "Day of month", fill = "Coldwave",
       yes = "Yes", no = "No", date = "Date", tmin = "Tmin"
     ),
     pt = list(
-      title    = "Calendario de Ondas de Frio",
-      subtitle = "Ocorrencia diaria de ondas de frio",
-      x = "Mes", y = "Dia", fill = "Onda de Frio",
-      yes = "Sim", no = "Nao", date = "Data", tmin = "Tmin"
+      title    = "Calend\u00e1rio de Ondas de Frio",
+      subtitle = "Ocorr\u00eancia di\u00e1ria de ondas de frio",
+      x = "M\u00eas", y = "Dia do m\u00eas", fill = "Onda de Frio",
+      yes = "Sim", no = "N\u00e3o", date = "Data", tmin = "Tmin"
     ),
     es = list(
-      title    = "Calendario de Olas de Frio",
-      subtitle = "Ocurrencia diaria de olas de frio",
-      x = "Mes", y = "Dia", fill = "Ola de Frio",
-      yes = "Si", no = "No", date = "Fecha", tmin = "Tmin"
+      title    = "Calendario de Olas de Fr\u00edo",
+      subtitle = "Ocurrencia diaria de olas de fr\u00edo",
+      x = "Mes", y = "D\u00eda del mes", fill = "Ola de Fr\u00edo",
+      yes = "S\u00ed", no = "No", date = "Fecha", tmin = "Tmin"
     )
   )
 
@@ -303,7 +318,8 @@ sus_climate_plot_coldwaves <- function(
   cal_data <- daily |>
     dplyr::mutate(
       year  = lubridate::year(date_day),
-      month = lubridate::month(date_day, label = TRUE, abbr = TRUE),
+      month = factor(.plot_month_abbr[[lang]][lubridate::month(date_day)],
+                     levels = .plot_month_abbr[[lang]]),
       day   = lubridate::day(date_day),
       is_cw = !!rlang::sym(cw_col)
     )
@@ -335,7 +351,7 @@ sus_climate_plot_coldwaves <- function(
     .cw_theme() +
     ggplot2::theme(
       panel.grid.major = ggplot2::element_blank(),
-      axis.text.y      = ggplot2::element_text(size = 7)
+      axis.text.y      = ggplot2::element_text(size = 8)
     )
 
   if (length(unique(cal_data$year)) > 1) {
@@ -358,9 +374,9 @@ sus_climate_plot_coldwaves <- function(
       extreme = "Extreme (ECW)"
     ),
     pt = list(
-      title    = "Intensidade vs Duracao da Onda de Frio",
-      subtitle = "Relacao entre a duracao do evento e a temperatura minima",
-      x = "Duracao (dias)", y = "Temperatura Minima (\u00b0C)",
+      title    = "Intensidade vs Dura\u00e7\u00e3o da Onda de Frio",
+      subtitle = "Rela\u00e7\u00e3o entre a dura\u00e7\u00e3o do evento e a temperatura m\u00ednima",
+      x = "Dura\u00e7\u00e3o (dias)", y = "Temperatura M\u00ednima (\u00b0C)",
       color = "Intensidade",
       unknown = "Desconhecida",
       low     = "Baixa Intensidade (LICW)",
@@ -368,9 +384,9 @@ sus_climate_plot_coldwaves <- function(
       extreme = "Extrema (ECW)"
     ),
     es = list(
-      title    = "Intensidad vs Duracion de la Ola de Frio",
-      subtitle = "Relacion entre la duracion del evento y la temperatura minima",
-      x = "Duracion (dias)", y = "Temperatura Minima (\u00b0C)",
+      title    = "Intensidad vs Duraci\u00f3n de la Ola de Fr\u00edo",
+      subtitle = "Relaci\u00f3n entre la duraci\u00f3n del evento y la temperatura m\u00ednima",
+      x = "Duraci\u00f3n (dias)", y = "Temperatura M\u00ednima (\u00b0C)",
       color = "Intensidad",
       unknown = "Desconocida",
       low     = "Baja Intensidad (LICW)",
@@ -380,12 +396,13 @@ sus_climate_plot_coldwaves <- function(
   )
 
   if (!"intensity_class" %in% names(events)) events$intensity_class <- "Unknown"
+  events$intensity_class[is.na(events$intensity_class)] <- "Unknown"
   if (lang %in% c("pt", "es")) events <- .translate_cw_intensity_class(events, labels)
 
   tooltip_template <- switch(lang,
     en = "<b>%s</b><br>Date: %s<br>Duration: %d days<br>Coldest Temp: %.1f\u00b0C<br>Intensity: %s",
-    pt = "<b>%s</b><br>Data: %s<br>Duracao: %d dias<br>Temp. Min: %.1f\u00b0C<br>Intensidade: %s",
-    es = "<b>%s</b><br>Fecha: %s<br>Duracion: %d dias<br>Temp. Min: %.1f\u00b0C<br>Intensidad: %s"
+    pt = "<b>%s</b><br>Data: %s<br>Dura\u00e7\u00e3o: %d dias<br>Temp. Min: %.1f\u00b0C<br>Intensidade: %s",
+    es = "<b>%s</b><br>Fecha: %s<br>Duraci\u00f3n: %d dias<br>Temp. Min: %.1f\u00b0C<br>Intensidad: %s"
   )
   events$tooltip <- sprintf(
     tooltip_template,
@@ -402,13 +419,17 @@ sus_climate_plot_coldwaves <- function(
         text = tooltip
       )
     ) +
-    ggplot2::geom_point(alpha = 0.7) +
+    suppressWarnings(ggplot2::geom_point(alpha = 0.7)) +
     ggplot2::scale_color_manual(
       values = setNames(
-        c(colors$low, colors$severe, colors$extreme, colors$severe),
+        c(colors$low, colors$severe, colors$extreme, "#8C8C8C"),
         c(labels$low, labels$severe, labels$extreme, labels$unknown)
       ),
-      name = labels$color
+      breaks = intersect(
+        c(labels$low, labels$severe, labels$extreme, labels$unknown),
+        unique(events$intensity_class)),
+      name = labels$color,
+      guide = ggplot2::guide_legend(override.aes = list(linewidth = 3, size = 3))
     ) +
     # Lower temp_peak = more extreme cold; reverse so visually higher = colder
     ggplot2::scale_y_reverse() +
@@ -429,16 +450,16 @@ sus_climate_plot_coldwaves <- function(
       year = "Year", events = "Events"
     ),
     pt = list(
-      title    = "Tendencia Anual de Ondas de Frio",
-      subtitle = "Numero de eventos de onda de frio por ano e metodo",
-      x = "Ano", y = "Numero de Eventos", fill = "Metodo",
+      title    = "Tend\u00eancia Anual de Ondas de Frio",
+      subtitle = "N\u00famero de eventos de onda de frio por ano e metodo",
+      x = "Ano", y = "N\u00famero de Eventos", fill = "M\u00e9todo",
       year = "Ano", events = "Eventos"
     ),
     es = list(
-      title    = "Tendencia Anual de Olas de Frio",
-      subtitle = "Numero de eventos de ola de frio por ano y metodo",
-      x = "Ano", y = "Numero de Eventos", fill = "Metodo",
-      year = "Ano", events = "Eventos"
+      title    = "Tendencia Anual de Olas de Fr\u00edo",
+      subtitle = "N\u00famero de eventos de ola de fr\u00edo por ano y metodo",
+      x = "A\u00f1o", y = "N\u00famero de Eventos", fill = "M\u00e9todo",
+      year = "A\u00f1o", events = "Eventos"
     )
   )
 
@@ -460,16 +481,26 @@ sus_climate_plot_coldwaves <- function(
       ggplot2::aes(x = year, y = total_events, fill = method, text = tooltip)
     ) +
     ggplot2::geom_col(position = "dodge", alpha = 0.9) +
+    ggplot2::scale_x_continuous(
+      breaks = function(l) { b <- pretty(l); b[b == round(b)] }) +
+    ggplot2::scale_y_continuous(
+      breaks = function(l) { b <- pretty(l); b[b == round(b)] },
+      expand = ggplot2::expansion(mult = c(0, 0.05))) +
     ggplot2::scale_fill_manual(
-      values = c(
+      values = .plot_complete_pal(c(
         "EHF"   = colors$extreme,
         "INMET" = colors$severe,
         "WHO"   = colors$low,
         "WMO"   = "#00A087FF",
-        "UTCI"  = "#4DBBD5FF",
-        "WBGT"  = "#8B1A4AFF",
+        "UTCI"  = "#91D1C2FF",
+        "WBGT"  = "#7E6148FF",
         "HI"    = "#F39B7FFF"
-      ),
+      ), trend_data$method),
+      breaks = local({
+        known <- c("EHF", "INMET", "WHO", "WMO", "UTCI", "WBGT", "HI")
+        present <- unique(as.character(trend_data$method))
+        c(intersect(known, present), setdiff(present, known))
+      }),
       name = labels$fill
     ) +
     ggplot2::labs(title = labels$title, subtitle = labels$subtitle,

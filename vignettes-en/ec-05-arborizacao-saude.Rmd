@@ -1,0 +1,621 @@
+---
+title: "Case Study 5: Urban Canopy Height (Meta/WRI), PM2.5 and Respiratory Admissions in Juiz de Fora"
+subtitle: "Full pipeline SIH-RD + sus_grid_meta_tree() + sus_grid_pollution_ghap() | Census tracts | Juiz de Fora (MG, Brazil) | 2019"
+author:
+  - name: "Dr. Max Anjos"
+date: "`r format(Sys.Date(), '%d %B, %Y')`"
+output:
+  html_document:
+    toc: true
+    toc_depth: 4
+    toc_float:
+      collapsed: true
+      smooth_scroll: true
+    number_sections: true
+    theme: flatly
+    highlight: tango
+    code_folding: show
+    code_download: true
+    self_contained: true
+    df_print: paged
+---
+
+```{css, echo=FALSE}
+/* ── Variáveis de Cores Modernas ────────────────── */
+:root {
+  --primary-color: #1D9E75;
+  --dark-green: #0f3d2e;
+  --bg-light: #f8faf9;
+  --text-main: #1a1a1a;
+  --code-bg: #fdfdfd;
+  --warning-orange: #ff9800;
+  --info-blue: #2196f3;
+  --pipeline-purple: #9b59b6;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  font-family: 'Source Serif 4', Georgia, serif;
+  font-size: 18px;
+  color: var(--text-main);
+  background-color: #fff;
+  line-height: 1.6;
+}
+
+/* ── Títulos com Inter-spacing ─────────────────── */
+h1, h2, h3, h4 {
+  font-family: 'Inter', sans-serif;
+  font-weight: 700;
+  color: var(--dark-green);
+}
+
+h1.title {
+  font-size: 2.8em;
+  border-bottom: 4px solid var(--primary-color);
+  padding-bottom: 10px;
+  margin-bottom: 1.5rem;
+}
+
+h2 {
+  margin-top: 2rem;
+  border-left: 4px solid var(--primary-color);
+  padding-left: 1rem;
+}
+
+/* ── Code Blocks Estilizados ────────────────────── */
+pre.r, pre.sourceCode {
+  background-color: var(--code-bg);
+  border: 1px solid #e1e1e1;
+  border-left: 5px solid var(--primary-color) !important;
+  border-radius: 8px;
+  box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+  padding: 1rem;
+}
+
+/* ── Custom Callouts (Estilo Quarto) ────────────── */
+.callout {
+  padding: 1.2em 1.5em;
+  margin: 1.5em 0;
+  border-radius: 8px;
+  border-left: 6px solid;
+  background-color: var(--bg-light);
+}
+
+.callout-note {
+  background-color: #f0f7ff;
+  border-color: #007bff;
+}
+
+.callout-tip {
+  background-color: #e8f5e9;
+  border-color: #1D9E75;
+}
+
+.callout-warning {
+  background-color: #fff3e0;
+  border-color: #ff9800;
+}
+
+.callout-info {
+  background-color: #e3f2fd;
+  border-color: #2196f3;
+}
+
+.callout-important {
+  background-color: #fef2e8;
+  border-color: #ff6b6b;
+}
+
+/* ── Pipeline cards ───────────────────────────────── */
+.pipeline-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 1.5rem;
+  margin: 2rem 0;
+}
+
+.pipeline-card {
+  background: white;
+  border-radius: 12px;
+  padding: 1.5rem;
+  border: 1px solid #e1e1e1;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+  cursor: pointer;
+}
+
+.pipeline-card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 8px 24px rgba(0,0,0,0.1);
+}
+
+.pipeline-icon {
+  font-size: 2rem;
+  margin-bottom: 1rem;
+}
+
+.pipeline-card h3 {
+  margin-top: 0;
+  color: var(--primary-color);
+  font-size: 1.1rem;
+}
+
+.pipeline-card p {
+  font-size: 0.85rem;
+  color: var(--text-main);
+  margin-bottom: 0;
+}
+
+.pipeline-badge {
+  display: inline-block;
+  background-color: var(--primary-color);
+  color: white;
+  font-size: 0.7rem;
+  padding: 2px 8px;
+  border-radius: 12px;
+  margin-top: 0.5rem;
+}
+
+/* ── Table styling ───────────────────────────────── */
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 1.5rem 0;
+}
+
+th, td {
+  padding: 12px;
+  text-align: left;
+  border-bottom: 1px solid #e1e1e1;
+}
+
+th {
+  background-color: var(--bg-light);
+  font-weight: 600;
+  color: var(--dark-green);
+}
+
+tr:hover {
+  background-color: var(--bg-light);
+}
+
+/* ── Workflow container ─────────────────────────── */
+.workflow-container {
+  background: linear-gradient(135deg, #f8faf7 0%, #ffffff 100%);
+  border-radius: 12px;
+  padding: 1.5rem;
+  margin: 1.5rem 0;
+  border: 1px solid rgba(16, 185, 129, 0.2);
+  overflow-x: auto;
+}
+
+.workflow-steps {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem;
+  font-family: 'Inter', monospace;
+  font-size: 0.8rem;
+}
+
+.workflow-step {
+  background: var(--primary-color);
+  color: white;
+  padding: 0.5rem 1rem;
+  border-radius: 20px;
+  white-space: nowrap;
+}
+
+.workflow-arrow {
+  color: var(--primary-color);
+  font-weight: bold;
+  font-size: 1.2rem;
+}
+
+/* ── Comparison container ───────────────────────── */
+.comparison-container {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.5rem;
+  margin: 1.5rem 0;
+}
+
+.comparison-box {
+  background: var(--bg-light);
+  border-radius: 8px;
+  padding: 1rem;
+}
+
+.comparison-box pre {
+  margin: 0;
+  font-size: 0.8rem;
+}
+
+/* ── Botão GitHub aprimorado ───────────────────── */
+.github-feedback-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background-color: #24292e;
+  color: white;
+  padding: 10px 20px;
+  border-radius: 6px;
+  text-decoration: none;
+  font-family: sans-serif;
+  transition: background-color 0.2s;
+  margin-top: 1rem;
+}
+
+.github-feedback-btn:hover {
+  background-color: #2c3e50;
+  color: white;
+  text-decoration: none;
+}
+
+/* ── Responsive ─────────────────────────────────── */
+@media (max-width: 768px) {
+  body {
+    font-size: 16px;
+  }
+
+  h1.title {
+    font-size: 2rem;
+  }
+
+  .workflow-steps {
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .workflow-arrow {
+    transform: rotate(90deg);
+  }
+
+  .pipeline-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .comparison-container {
+    grid-template-columns: 1fr;
+  }
+
+  th, td {
+    padding: 8px;
+    font-size: 0.85rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pipeline-card,
+  .github-feedback-btn {
+    transition: none;
+  }
+}
+```
+
+
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo    = TRUE,
+  eval    = FALSE,
+  warning = FALSE,
+  message = FALSE,
+  comment = "#>",
+  fig.align = "center",
+  out.width = "90%",
+  fig.retina = 2
+)
+# Figures and tables of this case study are produced once by
+# scripts/estudo_caso_05_arborizacao_saude.R (pre-rendering): this .Rmd only
+# loads them, so it runs no download and no model.
+LANG <- "en"
+mostra_fig <- function(nome) {
+  arquivo <- file.path("figuras", paste0(nome, "_", LANG, ".png"))
+  if (file.exists(arquivo)) knitr::include_graphics(arquivo)
+  else cat("*(figure pending: run scripts/estudo_caso_05_arborizacao_saude.R)*")
+}
+carrega <- function(nome) {
+  f <- file.path("dados", paste0(nome, ".rds"))
+  if (file.exists(f)) readRDS(f) else NULL
+}
+DEC <- c(pt = ",", en = ".", es = ",")[[LANG]]
+fmt <- function(x, d = 2) formatC(x, format = "f", digits = d, decimal.mark = DEC,
+                                  big.mark = if (DEC == ",") "." else ",")
+res <- carrega("ec05_resumo")
+fix <- carrega("ec05_efeitos_fixos")
+```
+
+# Objective
+
+This case study shows, end to end, how to relate **tree canopy height** (the 1 m Meta/WRI map) and **PM2.5** (GHAP) to **respiratory hospital admissions** (SIH-RD) in a mid-sized Brazilian city, **Juiz de Fora (MG)**, comparing **census tracts** with one another. By the end you will have: (i) environmental exposure by tract with `sus_grid_meta_tree()` and `sus_grid_pollution_ghap()`; (ii) maps made with `sus_grid_plot()`; (iii) a health-environment table by tract; and (iv) a Bayesian spatial model with `sus_mod_spatial_bayes()`.
+
+# Scientific Background
+
+## Why trees and respiratory health?
+
+Trees act on health through distinct pathways (Wolf et al., 2020): they **reduce harm** (shade and air cooling, pollutant removal), **restore capacities** (effects on stress and mental health) and **build capacities** (social contact and physical activity). For respiratory outcomes two pathways are central:
+
+1. **Air pollution.** Canopy deposits and filters particulate matter and gases (Nowak et al., 2014), but the net effect depends on urban form and ventilation, and can be small or even adverse in narrow street canyons.
+2. **Heat.** Canopy lowers local temperature. In Europe, raising tree cover to 30% would prevent thousands of premature heat-related deaths across 93 cities (Iungman et al., 2023). The evidence is mostly from **modelling**, and reviews of heat-related morbidity and mortality show high heterogeneity (Wolf et al., 2020).
+
+## What is the canopy height map (CHMv2)?
+
+The 1 m *Canopy Height Map* was estimated by deep learning from 0.5 m satellite imagery trained on airborne LiDAR (Tolan et al., 2024). Each pixel gives vegetation height in metres. The imagery dates from 2009–2020 (mostly 2018–2020) and independent comparisons report a mean absolute error of about 2.8 m, so the product describes **canopy structure** well, not the exact height of each tree.
+
+`sus_grid_meta_tree()` reads only the *tiles* that touch the area of interest, over HTTP (Cloud-Optimized GeoTIFF), resamples to the resolution `res` and summarises by polygon.
+
+## Caution: ecological design
+
+Comparing tracts within one city removes part of the confounding present between cities (climate, health services, registration system), but **it is still an ecological study**: greener tracts differ in income, age and access to services. The results below measure **association**, not causal effect.
+
+# Data
+
+| Source | climasus4r function | Variables | Scope |
+|--------|--------------------|-----------|-------|
+| DATASUS SIH-RD | `sus_data_import()` | Admissions with ICD-10 J00–J99, patient postal code (CEP) | Juiz de Fora (MG), 2019 |
+| Meta/WRI CHMv2 | `sus_grid_meta_tree()` | Mean canopy height (m) and % of area with canopy ≥ 5 m | Census tracts |
+| GHAP V2 | `sus_grid_pollution_ghap()` | Annual PM2.5 (µg/m³) | Census tracts |
+| Census 2022 | `sus_census_join()` | Population by tract | Census tracts |
+
+```{=html}
+<div class="callout callout-warning">
+  <strong>PM2.5 resolution:</strong> GHAP is 1 km. Tracts smaller than one pixel get very similar values, so PM2.5 variation <em>within</em> the city is small. This is why canopy height, which varies at metre scale, is the exposure with more contrast between tracts.
+</div>
+```
+
+# Full Pipeline
+
+The complete pipeline is in `scripts/estudo_caso_05_arborizacao_saude.R`; the code below is the same flow, in blocks.
+
+```{r pipeline-ec05, eval=FALSE}
+library(climasus4r)
+library(dplyr)
+
+# --- 1. Health: respiratory admissions of Juiz de Fora residents, 2019 ----------
+resp_jf <- sus_data_import(uf = "MG", year = 2019, month = 1:12,
+                           system = "SIH-RD", backend = "tibble", lang = "en") |>
+  sus_data_clean_encoding(backend = "tibble", lang = "en") |>
+  sus_data_standardize(lang = "en", backend = "tibble") |>
+  sus_data_filter_cid(disease_group = "respiratory", match_type = "starts_with",
+                      backend = "tibble", lang = "en") |>
+  sus_data_filter_demographics(municipality_code = "3136702",   # 7 digits
+                               backend = "tibble", lang = "en")
+
+# --- 2. Patient postal code -> points -> census tracts ----------------------------
+pontos  <- sus_spatial_join(resp_jf, level = "cep", lang = "en")
+pontos  <- sf::st_as_sf(as.data.frame(pontos), sf_column_name = "geometry")
+setores <- geobr::read_census_tract(code_tract = 3136702, year = 2022,
+                                    simplified = FALSE)
+# postal-code quality control (see "Postal code quality"): drops generic codes
+# (ending in 000) and codes with more than 50 admissions in the year
+pontos_ok <- sf::st_join(pontos[usaveis, ], setores["code_tract"])
+contagem  <- count(sf::st_drop_geometry(pontos_ok), code_tract, name = "n_internacoes")
+
+# --- 3. Population by tract (Census 2022) -----------------------------------------
+setores <- sus_census_join(setores, dataset = "tracts", tracts_dataset = "Pessoas",
+                           year = 2022, join_level = "tract",
+                           census_vars = c("demografia_V01006",   # total
+                                           "demografia_V01040", "demografia_V01041"),
+                           lang = "en")
+
+# --- 4. Environmental exposure by tract (climasus4r functions) --------------------
+arvore <- sus_grid_meta_tree(setores, res = 10, agg_fun = "mean",
+                             canopy_threshold = 5, lang = "en")
+pm25   <- sus_grid_pollution_ghap("pm25", resolution = "annual", years = 2019,
+                                  municipalities = setores, lang = "en")
+dossel <- sus_grid_meta_tree(raster_area = setores, res = 10, lang = "en")  # raster
+
+# --- 5. Maps ------------------------------------------------------------------------
+sus_grid_plot(arvore, municipalities = setores, value = "canopy_height_mean")
+sus_grid_plot(pm25,   municipalities = setores)
+sus_grid_plot(dossel, municipalities = setores)
+
+# --- 6. Spatial model ----------------------------------------------------------------
+# the sus_mod_spatial_*() functions use `code_muni` as the unit key:
+# here it holds the TRACT code
+W     <- sus_mod_spatial_weights(setores_mod, style = "W", queen = TRUE, snap = 1e-3)
+moran <- sus_mod_spatial_moran(modelo_df, outcome = "canopy_height_mean", W = W)
+fit   <- sus_mod_spatial_bayes(modelo_df, outcome = "n_internacoes", W = W,
+                               covariates = c("dossel_z", "pm25_z"),
+                               offset = "esperado", family = "poisson",
+                               model = "bym2")
+sus_mod_plot_spatial_bayes(fit, municipalities = setores_plot, type = "rr")
+```
+
+# Step by Step
+
+## Health: `sus_data_import()` to `sus_data_filter_demographics()`
+
+SIH-RD is monthly and holds one row per admission, with the patient's municipality and postal code of residence. After standardisation, `sus_data_filter_cid(disease_group = "respiratory")` keeps ICD-10 chapter J and `sus_data_filter_demographics(municipality_code = ...)` keeps Juiz de Fora residents.
+
+```{=html}
+<div class="callout callout-warning">
+  <strong>Municipality code:</strong> <code>municipality_code</code> accepts the 6- or 7-digit IBGE code. In earlier package versions this argument was ignored when <code>city = NULL</code> (and the filter returned the whole dataset); the fix is in the repository. Always check the row count after filtering: here, of 129,491 respiratory admissions in Minas Gerais, 2,866 remain.
+</div>
+```
+
+## Geocoding: `sus_spatial_join(level = "cep")`
+
+Each unique postal code is geocoded (`geocodebr` package) and the result comes back as points. We assign each point to the tract that contains it with `sf::st_join()` and count admissions per tract.
+
+### Postal code quality
+
+The SIH postal code is not always the patient's address. Two patterns appear in Juiz de Fora and distort the count by tract:
+
+- **Generic locality codes** (ending in `000`): they point to the centre of the district, not to a street.
+- **Abnormally concentrated codes**: a single downtown code accounted for 186 admissions in the year (6.5% of the total), which is typical of the health service's own address being entered. Without removing this pattern, one tract exceeded 480 admissions per 1,000 inhabitants.
+
+The script removes both and reports how many records were dropped.
+
+```{r tab-qualidade, echo=FALSE, eval=TRUE}
+if (!is.null(res)) {
+  q <- res$qualidade_cep
+  knitr::kable(data.frame(
+    Step = c("Respiratory admissions (residents)", "Not geocoded",
+             "Generic code (ends in 000)", "Concentrated code (> 50 in the year)",
+             "Used in the analysis"),
+    N = fmt(c(q[["total"]], q[["nao_geocodificadas"]], q[["cep_generico"]],
+              q[["cep_concentrado"]],
+              q[["total"]] - q[["nao_geocodificadas"]] - q[["cep_generico"]] - q[["cep_concentrado"]]), 0)
+  ), align = "lr")
+}
+```
+
+## Population: `sus_census_join()`
+
+`sus_census_join(dataset = "tracts", tracts_dataset = "Pessoas", year = 2022, join_level = "tract")` brings the population by tract (`demografia_V01006`) and the age groups of 60 and over. The rate used is admissions per 1,000 inhabitants.
+
+## Exposure: `sus_grid_meta_tree()` and `sus_grid_pollution_ghap()`
+
+`sus_grid_meta_tree()` reads the CHMv2 *tiles* covering the city (at 10 m), computes the **mean canopy height** per tract (area-weighted mean) and the **percentage of area with canopy of 5 m or more** (`canopy_threshold = 5`). `sus_grid_pollution_ghap()` brings annual PM2.5 for 2019. Both return a `climasus_df` with `code_tract`, which `sus_grid_plot()` draws directly.
+
+Without `municipalities`, `sus_grid_meta_tree(raster_area = ...)` returns the clipped **raster** (and, with `geotiff_path`, writes a GeoTIFF).
+
+# Model
+
+For tract $i$, with $y_i$ respiratory admissions, population $P_i$ and overall rate $r$, the expected count is $E_i = r \, P_i$. The Poisson model with a BYM2 spatial effect is
+
+$$
+y_i \sim \text{Poisson}(E_i \, \rho_i), \qquad
+\log \rho_i = \beta_0 + \beta_1 \, \text{canopy}_i + \beta_2 \, \text{PM2.5}_i + b_i,
+$$
+
+where $\rho_i$ is the tract's relative risk, $\beta_1$ and $\beta_2$ are the log relative risks per standardised unit of canopy and PM2.5, and $b_i$ combines a spatially structured component (contiguity neighbourhood) and an independent one. The effect of interest is $\text{RR} = \exp(\beta_1)$.
+
+# Results
+
+## How much canopy and where
+
+```{r r-resumo, echo=FALSE, eval=TRUE, results='asis'}
+if (!is.null(res)) {
+  cat(sprintf("**%s census tracts** (**%s** urban tracts with 50 inhabitants or more enter the model), **%s respiratory admissions** of residents used in the analysis. Mean canopy height per tract is **%s m** (canopy of 5 m or more covers **%s%%** of the area on average) and annual PM2.5 ranges from **%s to %s µg/m³**.",
+              fmt(res$n_setores, 0), fmt(res$n_setores_modelo, 0),
+              fmt(res$internacoes_modelo, 0),
+              fmt(res$dossel_media_setores, 1), fmt(res$cobertura_media_pct, 1),
+              fmt(res$pm25_faixa[1], 1), fmt(res$pm25_faixa[2], 1)))
+}
+```
+
+```{r fig-dossel, echo=FALSE, eval=TRUE}
+mostra_fig("ec05_mapa_dossel_setores")
+```
+
+**Figure 1.** Mean canopy height by census tract (`sus_grid_meta_tree()` + `sus_grid_plot()`). Larger rural tracts hold some of the highest values; the urban centre has little canopy.
+
+```{r fig-cobertura, echo=FALSE, eval=TRUE}
+mostra_fig("ec05_mapa_cobertura_setores")
+```
+
+**Figure 2.** Percentage of tract area with canopy of 5 m or more (`canopy_cover_pct`).
+
+```{r fig-raster, echo=FALSE, eval=TRUE}
+mostra_fig("ec05_raster_dossel")
+```
+
+**Figure 3.** Canopy height raster at 10 m in the urban tracts, returned by `sus_grid_meta_tree(raster_area = ...)` and drawn with `sus_grid_plot()`. It is the same information summarised in Figures 1 and 2, before aggregating by tract.
+
+```{r fig-pm25, echo=FALSE, eval=TRUE}
+mostra_fig("ec05_mapa_pm25_setores")
+```
+
+**Figure 4.** Annual PM2.5 (2019) by tract (GHAP, 1 km). Variation within the city is small and follows the 1 km grid, not the tract boundaries.
+
+## Spatial structure of the exposure
+
+```{r fig-lisa, echo=FALSE, eval=TRUE}
+mostra_fig("ec05_moran_lisa")
+```
+
+**Figure 5.** Local clusters (LISA) of canopy height: `sus_mod_spatial_moran()` and `sus_mod_plot_spatial_moran()`. Red: high-canopy tracts surrounded by high-canopy tracts.
+
+```{r r-moran, echo=FALSE, eval=TRUE, results='asis'}
+if (!is.null(res)) {
+  cat(sprintf("The global Moran's I of **canopy height** is **%s** (simulated p = %s): the exposure is strongly clustered. That of the **admission rate** is **%s** (simulated p = %s), that is, close to zero even if statistically distinguishable from zero. With few admissions per tract (median of 1), the observed rate is dominated by count noise.",
+              fmt(res$moran_dossel$I, 2), fmt(res$moran_dossel$p_simulated, 3),
+              fmt(res$moran_taxa$I, 3), fmt(res$moran_taxa$p_simulated, 3)))
+}
+```
+
+## Canopy, PM2.5 and admissions
+
+```{r fig-disp, echo=FALSE, eval=TRUE}
+mostra_fig("ec05_dispersao_dossel_taxa")
+```
+
+**Figure 6.** Respiratory admission rate per 1,000 inhabitants against mean canopy height, by urban tract. The line is a `loess` smoother.
+
+```{r fig-rr, echo=FALSE, eval=TRUE}
+mostra_fig("ec05_mapa_rr_bayes")
+```
+
+**Figure 7.** Smoothed relative risk (BYM2) by tract, from `sus_mod_spatial_bayes()` + `sus_mod_plot_spatial_bayes()`. Tracts outlined in black have a lower 95% CrI bound above 1. The highest risks (up to about 20 times the expected) come from a few tracts with 20 to 28 admissions where 1 to 2 were expected. Tracts like these, with many admissions at few addresses, usually reflect a single service or institution that records its own postal code (for example, long-term care facilities), below the 50-admission threshold of the quality control. The colour scale is logarithmic, centred at RR = 1 and limited to the 1st-99th percentiles (RR 0.2 to 5); values beyond are shown at the extremes. Most tracts have a smoothed risk below 1 (median of 0.68).
+
+```{r fig-coef, echo=FALSE, eval=TRUE}
+mostra_fig("ec05_coeficientes")
+```
+
+**Figure 8.** Model fixed effects (posterior mean and 95% CrI, on the log relative-risk scale, per 1 standard deviation of the covariate).
+
+```{r tab-fixos, echo=FALSE, eval=TRUE}
+if (!is.null(fix)) {
+  t <- fix[fix$term != "(Intercept)", ]
+  tb <- data.frame(
+    Covariate = ifelse(t$term == "dossel_z", "Canopy height (per 1 SD)", "PM2.5 (per 1 SD)"),
+    RR = fmt(exp(t$mean), 3),
+    `95% CrI` = paste(fmt(exp(t$lower95), 3), "to", fmt(exp(t$upper95), 3)),
+    check.names = FALSE)
+  knitr::kable(tb, align = "lcc")
+}
+```
+
+```{r r-leitura, echo=FALSE, eval=TRUE, results='asis'}
+if (!is.null(fix)) {
+  d <- fix[fix$term == "dossel_z", ]
+  cat(sprintf("**Reading.** For each 1 standard-deviation increase in mean canopy height, the relative risk of respiratory admission is **%s** (95%% CrI %s to %s). The interval includes 1: **in this dataset there is no evidence of an association** between urban canopy and respiratory admissions, after accounting for spatial dependence and PM2.5. The same holds for PM2.5.",
+              fmt(exp(d$mean), 2), fmt(exp(d$lower95), 2), fmt(exp(d$upper95), 2)))
+}
+```
+
+```{=html}
+<div class="callout callout-important">
+  <strong>A null result is not proof of no effect.</strong> There are at least four reasons why this study has little power: (i) few admissions per tract (median of 1) and a single year; (ii) the tract-mean canopy mixes tree-lined streets and built-up blocks; (iii) 1 km PM2.5 barely varies within the city; (iv) SIH covers only SUS admissions, with unequal access across space. The value of this study is didactic: the <em>pipeline</em>, which runs from microdata to map with package functions.
+</div>
+```
+
+# Limitations
+
+- **Ecological design:** association between areas, with no individual causal inference.
+- **Postal code:** geocoding by postal code places the patient at the centre of the code; for codes spanning many tracts, assignment to a tract is approximate.
+- **Admissions, not illness:** SIH records only SUS admissions, and access to care varies across space.
+- **Time window:** canopy reflects 2009–2020 imagery, while admissions are from 2019.
+- **Product error:** CHMv2 has a mean absolute error of about 2.8 m and can confuse tall shrubs with trees.
+- **Pollution:** GHAP (1 km) does not capture street-scale traffic pollution.
+
+# Next Steps
+
+- Replace annual PM2.5 with daily series (`sus_grid_pollution_ghap(resolution = "daily")`) and estimate the acute effect with [DLNM](mod-01-dlnm.html).
+- Combine canopy with heat (ERA5 or INMET stations) to separate the pollution and temperature pathways.
+- Extend to other municipalities with `sus_grid_meta_tree()` and compare with multi-city modelling ([mod-04](mod-04-multicidade.html)).
+
+# References
+
+Iungman, T., Cirach, M., Marando, F., et al. (2023). Cooling cities through urban green infrastructure: a health impact assessment of European cities. *The Lancet*, 401(10376), 577–589. https://doi.org/10.1016/S0140-6736(22)02585-5
+
+Nowak, D. J., Hirabayashi, S., Bodine, A., & Greenfield, E. (2014). Tree and forest effects on air quality and human health in the United States. *Environmental Pollution*, 193, 119–129.
+
+Tolan, J., Yang, H.-I., Nosarzewski, B., et al. (2024). Very high resolution canopy height maps from RGB imagery using self-supervised vision transformer and convolutional decoder trained on aerial lidar. *Remote Sensing of Environment*, 300, 113888. https://doi.org/10.1016/j.rse.2023.113888
+
+Wolf, K. L., Lam, S. T., McKeen, J. K., Richardson, G. R. A., van den Bosch, M., & Bardekjian, A. C. (2020). Urban trees and human health: a scoping review. *International Journal of Environmental Research and Public Health*, 17(12), 4371. https://doi.org/10.3390/ijerph17124371
+
+Wei, J., Li, Z., Lyapustin, A., et al. (2023). First close insight into global daily gapless 1 km PM2.5 pollution, variability, and health impact. *Nature Communications*, 14, 8349. https://doi.org/10.1038/s41467-023-43862-3
+
+Brazil, Ministry of Health (2022). *SIH — Hospital Information System of the SUS*. Brasília: DATASUS. https://datasus.saude.gov.br/
+
+---
+
+```{=html}
+<p><a href="ec-04-hospitalizacoes-frio.html">&larr; Case study 4</a> &nbsp;|&nbsp; <a href="tutorial_estudos_casos.html">All case studies</a></p>
+```

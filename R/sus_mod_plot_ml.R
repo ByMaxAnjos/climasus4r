@@ -33,11 +33,18 @@ utils::globalVariables(c(
     es = "Convergencia del Modelo por Ronda"
   ),
 
-  x_gain     = list(pt = "Ganho (Gain)",   en = "Gain",       es = "Ganancia"),
+  x_gain     = list(
+    pt = "Import\u00e2ncia relativa (ganho)",
+    en = "Relative importance (gain)",
+    es = "Importancia relativa (ganancia)"
+  ),
+  y_metric   = list(
+    pt = "Erro do modelo", en = "Model error", es = "Error del modelo"
+  ),
   y_feature  = list(pt = "Vari\u00e1vel",        en = "Feature",    es = "Variable"),
-  x_observed = list(pt = "Observado",       en = "Observed",   es = "Observado"),
-  y_cv_pred  = list(pt = "Predito (CV)",    en = "CV Predicted", es = "Predicho (CV)"),
-  x_round    = list(pt = "Rodada",          en = "Round",      es = "Ronda"),
+  x_observed = list(pt = "Observado (casos)", en = "Observed (cases)", es = "Observado (casos)"),
+  y_cv_pred  = list(pt = "Predito por valida\u00e7\u00e3o cruzada (casos)", en = "Cross-validated prediction (cases)", es = "Predicho por validaci\u00f3n cruzada (casos)"),
+  x_round    = list(pt = "Rodada de boosting (n\u00ba de \u00e1rvores)", en = "Boosting round (number of trees)", es = "Ronda de boosting (n\u00ba de \u00e1rboles)"),
   lbl_train  = list(pt = "treino",          en = "train",      es = "entrenamiento"),
   lbl_test   = list(pt = "valida\u00e7\u00e3o (CV)",  en = "CV test",    es = "validaci\u00f3n (CV)"),
   lbl_best   = list(pt = "melhor rodada",   en = "best round", es = "mejor ronda"),
@@ -384,8 +391,9 @@ sus_mod_plot_ml <- function(
         "{meta$outcome_col} | {meta$objective} | eta = {meta$eta}"
       ),
       x = .mlpl("x_round", lang),
-      y = toupper(metric_nm),
+      y = paste0(.mlpl("y_metric", lang), " (", toupper(metric_nm), ")"),
       caption = .mlpl("caption_source", lang)
     ) +
-    .ml_theme(base_size, legend_position = "bottom")
+    .ml_theme(base_size, legend_position = "bottom") +
+    .plot_legend_theme(base_size)
 }

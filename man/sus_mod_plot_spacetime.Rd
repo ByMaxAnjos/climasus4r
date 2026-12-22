@@ -96,7 +96,8 @@ plots. Static ggplot2 output is returned by default; set
 \describe{
 \item{\code{"rr_map"}}{Choropleth map of the posterior mean relative risk
 (\code{rr_mean}) merged with the \code{municipalities} sf polygon layer.
-Uses a diverging colour scale centred at 1.0. Municipalities where
+Uses a diverging log10 colour scale centred at 1.0, squished to the
+1st-99th percentile of RR (noted in the caption). Municipalities where
 the entire 95\% credible interval lies above 1 receive a black border.
 Supply \code{time_point} to show a single period; set \code{facet_time = TRUE}
 to produce one facet per period; leave both as defaults to display the
@@ -107,7 +108,8 @@ interval ribbon over time. Supply \code{time_range} to restrict the
 displayed periods.}
 \item{\code{"interaction"}}{Tile heatmap of the space-time interaction term
 (\code{gamma_mean}) with municipalities on the y-axis and time periods on
-the x-axis. Requires \code{x$interaction} in the input object. Supply
+the x-axis (calendar dates when the fit carries \code{time_keys}). Reads
+\code{x$interaction_re} (or \code{x$interaction}) in the input object. Supply
 \code{time_range} to restrict columns.}
 \item{\code{"exceedance"}}{Choropleth map of the exceedance probability
 P(RR > \code{threshold}). Requires a \code{climasus_spacetime_exceedance}

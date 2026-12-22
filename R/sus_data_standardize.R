@@ -556,26 +556,22 @@ sus_data_standardize <- function(
     }
   }
 
-  # 1c. Date column parsing — portable base-R approach, all systems, all platforms.
-  #     Collects any Arrow-backed object first so df[[col]] returns a plain R
-  #     vector. .parse_sus_date() uses as.Date() with explicit format strings
-  #     (no ICU / locale dependency) and covers Date passthrough, ISO YYYY-MM-DD,
-  #     YYYYMMDD, and raw DATASUS DDMMYYYY formats.
+  # 1c. Date column parsing: done inside Arrow (strptime), so the query stays
+  #     lazy. Collecting the whole dataset to parse dates in R used to
+  #     materialise every row and column (millions of rows) at this step.
   date_pattern <- switch(lang, "en" = "_date", "pt" = "data_", "es" = "fecha_")
   cols_date <- names(df)[grepl(date_pattern, names(df), ignore.case = TRUE)]
 
   if (length(cols_date) > 0) {
-    is_arrow_obj <- detect_backend_type(df) == "arrow"
-    if (is_arrow_obj) df <- dplyr::collect(df)
-
-    for (col in cols_date) {
-      df[[col]] <- .parse_sus_date(df[[col]], col, verbose)
-    }
-
-    if (is_arrow_obj) df <- arrow::as_arrow_table(df)
+    df <- .std_parse_dates_arrow(df, cols_date, verbose)
   }
 
-  names(df) <- make.unique(names(df), sep = "_")
+  # Duplicate names can only appear on a materialised Table; a lazy query keeps
+  # its names unique (duplicated rename targets are skipped above) and `names<-`
+  # is not defined for it.
+  if (inherits(df, "ArrowTabular") && anyDuplicated(names(df)) > 0L) {
+    names(df) <- make.unique(names(df), sep = "_")
+  }
   # Both as_arrow_table() above and names<- rebuild the Table with a fresh
   # schema (no metadata) — restore the sus_meta captured at entry so
   # upstream history isn't lost.
@@ -599,6 +595,57 @@ sus_data_standardize <- function(
 # ============================================================================
 # HELPER FUNCTIONS
 # ============================================================================
+
+#' Parse SUS date columns lazily in Arrow
+#'
+#' Detects the date format of each character column from a small sample of
+#' non-empty values (ISO `%Y-%m-%d`, `%Y%m%d` or raw DATASUS `%d%m%Y`, same
+#' rule as `.parse_sus_date()`) and converts it with Arrow's `strptime()`, so
+#' no data is pulled into R. Unparseable values become `NA`. Columns that are
+#' not character (already Date/timestamp) are left untouched.
+#' @keywords internal
+#' @noRd
+.std_parse_dates_arrow <- function(df, cols_date, verbose = FALSE) {
+  sch <- arrow::schema(df)
+
+  for (col in cols_date) {
+    type_id <- tryCatch(sch[[col]]$type$ToString(), error = function(e) "")
+    if (!type_id %in% c("string", "large_string")) next
+
+    col_sym <- rlang::sym(col)
+    smp <- tryCatch(
+      dplyr::collect(
+        utils::head(
+          dplyr::filter(
+            dplyr::select(df, dplyr::all_of(col)),
+            !is.na(!!col_sym), !!col_sym != ""
+          ),
+          5000L
+        )
+      )[[1L]],
+      error = function(e) character(0)
+    )
+    if (length(smp) == 0L) next
+
+    fmt_ok <- NULL
+    for (fmt in c("%Y-%m-%d", "%Y%m%d", "%d%m%Y")) {
+      parsed <- suppressWarnings(as.Date(smp, format = fmt))
+      if (mean(is.na(parsed)) <= 0.5) { fmt_ok <- fmt; break }
+    }
+    if (is.null(fmt_ok)) {
+      if (verbose) cli::cli_alert_warning("Could not parse date column: {col}")
+      next
+    }
+
+    df <- dplyr::mutate(
+      df,
+      # tz = "UTC": parsing in the local zone fails for midnight timestamps that
+      # fall in a DST gap (e.g. 1965-12-01 in America/Sao_Paulo)
+      !!col := as.Date(strptime(!!col_sym, format = !!fmt_ok, tz = "UTC"))
+    )
+  }
+  df
+}
 
 #' Parse a SUS date column portably across OS and locale
 #'

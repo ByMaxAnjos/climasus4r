@@ -560,7 +560,7 @@
       stations_list <- df_var %>%
         dplyr::group_split(!!rlang::sym(station_col), .keep = TRUE)
 
-      results_list <- furrr::future_map(
+      results_list <- .mute_built_under(furrr::future_map(
         stations_list,
         function(station_df) {
           tryCatch(
@@ -587,7 +587,7 @@
         },
         .options = furrr::furrr_options(seed = TRUE),
         .progress = verbose
-      )
+      ))
 
       df_var_filled <- dplyr::bind_rows(results_list)
 
@@ -2246,7 +2246,7 @@
         }
       )
     }
-    filled_list <- if (rlang::is_installed("furrr")) {
+    filled_list <- .mute_built_under(if (rlang::is_installed("furrr")) {
       furrr::future_map(
         stations_list,
         .fill_one_station,
@@ -2255,7 +2255,7 @@
       )
     } else {
       purrr::map(stations_list, .fill_one_station)
-    }
+    })
 
     filled_data <- dplyr::bind_rows(filled_list)
 

@@ -49,6 +49,12 @@ utils::globalVariables(c(
     es = "Rezago espacial (Wz)"
   ),
 
+  moran_I = list(
+    pt = "I de Moran global",
+    en = "Global Moran's I",
+    es = "I de Moran global"
+  ),
+
   legend = list(
     pt = "Quadrante LISA",
     en = "LISA Quadrant",
@@ -245,8 +251,8 @@ sus_mod_plot_spatial_moran <- function(
   quad_colors <- c(
     HH = "red3",
     LL = "blue3",
-    HL = "darkorange",
     LH = "steelblue",
+    HL = "darkorange",
     NS = "grey80"
   )
 
@@ -300,7 +306,7 @@ sus_mod_plot_spatial_moran <- function(
   )
 
   # Ensure factor levels are complete (keeps legend consistent)
-  quad_levels <- c("HH", "LL", "HL", "LH", "NS")
+  quad_levels <- c("HH", "LL", "LH", "HL", "NS")
   merged_sf[["quadrant"]] <- factor(
     as.character(merged_sf[["quadrant"]]),
     levels = quad_levels
@@ -332,7 +338,8 @@ sus_mod_plot_spatial_moran <- function(
       labels   = quad_labels_use,
       name     = .pml("legend", lang),
       na.value = "grey90",
-      drop     = FALSE
+      drop     = FALSE,
+      guide    = ggplot2::guide_legend(nrow = 2, byrow = TRUE)
     ) +
     ggplot2::theme_void(base_size = 12) +
     ggplot2::labs(
@@ -340,7 +347,7 @@ sus_mod_plot_spatial_moran <- function(
       subtitle = .pml("subtitle_map", lang),
       caption  = glue::glue(
         .pml("caption_map", lang),
-        outcome = x$outcome_name,
+        outcome = gsub("_", " ", as.character(x$outcome_name)),
         n       = nrow(local_df)
       )
     ) +
@@ -352,7 +359,8 @@ sus_mod_plot_spatial_moran <- function(
       plot.title       = ggplot2::element_text(face = "bold", size = 13, hjust = 0),
       plot.subtitle    = ggplot2::element_text(color = "#4A4A4A", size = 10, hjust = 0),
       plot.caption     = ggplot2::element_text(color = "#777777", size = 8, hjust = 1)
-    )
+    ) +
+    .plot_legend_theme(12)
 
   p_map
 }
@@ -389,7 +397,7 @@ sus_mod_plot_spatial_moran <- function(
   }
 
   # Ensure quadrant is a factor with full levels
-  quad_levels <- c("HH", "LL", "HL", "LH", "NS")
+  quad_levels <- c("HH", "LL", "LH", "HL", "NS")
   local_df[["quadrant"]] <- factor(
     as.character(local_df[["quadrant"]]),
     levels = quad_levels
@@ -398,12 +406,19 @@ sus_mod_plot_spatial_moran <- function(
   # Build subtitle from global stats
   g <- x$global
   subtitle_txt <- paste0(
-    "I = ", round(g$I, 3),
-    "  p = ", round(g$p_simulated, 3)
+    .pml("moran_I", lang), " = ", round(g$I, 3),
+    "  |  p = ", round(g$p_simulated, 3)
   )
 
   present_levels <- levels(droplevels(local_df[["quadrant"]]))
   quad_colors_use <- quad_colors[present_levels]
+  quad_labels_use <- vapply(
+    paste0("quad_", present_levels),
+    function(k) .pml(k, lang),
+    character(1L)
+  )
+  names(quad_labels_use) <- present_levels
+  outcome_lbl <- gsub("_", " ", as.character(x$outcome_name))
 
   p_scatter <- ggplot2::ggplot(
     local_df,
@@ -425,17 +440,22 @@ sus_mod_plot_spatial_moran <- function(
     ) +
     ggplot2::scale_color_manual(
       values = quad_colors_use,
+      labels = quad_labels_use,
       name   = .pml("legend", lang),
-      drop   = FALSE
+      drop   = FALSE,
+      guide  = ggplot2::guide_legend(
+        nrow = 2, byrow = TRUE,
+        override.aes = list(alpha = 1, size = 3.5)
+      )
     ) +
     ggplot2::labs(
       title    = title %||% .pml("title_scatter", lang),
       subtitle = subtitle_txt,
-      x        = .pml("x_scatter", lang),
-      y        = .pml("y_scatter", lang),
+      x        = paste0(.pml("x_scatter", lang), ": ", outcome_lbl),
+      y        = paste0(.pml("y_scatter", lang), ": ", outcome_lbl),
       caption  = glue::glue(
         .pml("caption_scatter", lang),
-        outcome = x$outcome_name,
+        outcome = gsub("_", " ", as.character(x$outcome_name)),
         n       = nrow(local_df)
       )
     ) +
@@ -452,7 +472,8 @@ sus_mod_plot_spatial_moran <- function(
       plot.title        = ggplot2::element_text(face = "bold", size = 13, hjust = 0),
       plot.subtitle     = ggplot2::element_text(color = "#4A4A4A", size = 10, hjust = 0),
       plot.caption      = ggplot2::element_text(color = "#777777", size = 8, hjust = 1)
-    )
+    ) +
+    .plot_legend_theme(12)
 
   p_scatter
 }

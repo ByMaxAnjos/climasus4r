@@ -1042,7 +1042,7 @@ sus_climate_plot_fill <- function(
                                                     margin = ggplot2::margin(b = 6)),
       plot.title.position  = "plot",
       axis.title           = ggplot2::element_text(size = 10),
-      axis.text.x          = ggplot2::element_text(angle = 30, hjust = 1, size = 8),
+      axis.text.x          = ggplot2::element_text(size = 9),
       panel.grid.minor     = ggplot2::element_blank(),
       panel.grid.major.x   = ggplot2::element_blank(),
       panel.grid.major.y   = ggplot2::element_line(colour = pal$grid_line,
@@ -1074,19 +1074,18 @@ sus_climate_plot_fill <- function(
       size = 1.6, shape = 16, na.rm = TRUE
     ) +
 
-    ggplot2::scale_colour_manual(values = colour_map, labels = label_map) +
-    ggplot2::scale_x_datetime(
-      date_labels = "%b %Y",
-      date_breaks = "2 months",
-      expand      = c(0.01, 0)
-    ) +
+    ggplot2::scale_colour_manual(
+      values = colour_map, labels = label_map,
+      breaks = c("observed", "imputed")) +
+    .cpf_datetime_scale(df_plot[[date_col]], lang) +
     ggplot2::labs(
       title  = title_str,
-      x      = .i18n("date_time", lang),
+      x      = .i18n("date", lang),
       y      = paste0(target_var, .cpa_unit_label(target_var)),
       colour = .i18n("legend_series", lang)
     ) +
-    base_theme
+    base_theme +
+    .plot_legend_theme(11)
 
   # ---------------------------------------------------------------------------
   # Faceting: one panel per station when multiple stations are present.
@@ -1100,19 +1099,55 @@ sus_climate_plot_fill <- function(
         ggplot2::vars(.data[[station_col]]),
         ncol   = ncol_facet,
         scales = "fixed",
-        labeller = ggplot2::labeller(
-          .default = ggplot2::label_both
+        labeller = ggplot2::as_labeller(
+          function(x) paste0(.i18n("station_label", lang), ": ", x)
         )
       ) +
       ggplot2::theme(
         # Slightly smaller x-axis text in faceted layout to avoid crowding
-        axis.text.x = ggplot2::element_text(angle = 30, hjust = 1, size = 7),
+        axis.text.x = ggplot2::element_text(size = 8),
         # More breathing room between panels
         panel.spacing = ggplot2::unit(0.8, "lines")
       )
   }
 
   p
+}
+
+
+#' Date-time x scale: adaptive breaks, localized month names, no overlap
+#'
+#' POSIXct counterpart of `.plot_date_scale()` (kept local because hourly data
+#' must not be collapsed to Date). Date input is delegated to the helper.
+#' @keywords internal
+#' @noRd
+.cpf_datetime_scale <- function(x, lang = "en") {
+  if (inherits(x, "Date")) return(.plot_date_scale(x, lang))
+  lang <- if (lang %in% names(.plot_month_abbr)) lang else "en"
+  mon  <- .plot_month_abbr[[lang]]
+  rng  <- range(x, na.rm = TRUE)
+  span <- as.numeric(difftime(rng[2], rng[1], units = "days"))
+  tz   <- attr(x, "tzone"); if (is.null(tz)) tz <- ""
+  mm   <- function(d) mon[as.integer(format(d, "%m", tz = tz))]
+  fmt_hour <- function(d) paste0(format(d, "%d", tz = tz), " ", mm(d), " ",
+                                 format(d, "%H:%M", tz = tz))
+  fmt_day  <- function(d) paste(format(d, "%d", tz = tz), mm(d))
+  fmt_mon  <- function(d) paste(mm(d), format(d, "%Y", tz = tz))
+  fmt_year <- function(d) format(d, "%Y", tz = tz)
+  spec <- if (span <= 2)        list("6 hours", fmt_hour)
+          else if (span <= 14)  list("1 day",   fmt_day)
+          else if (span <= 70)  list("1 week",  fmt_day)
+          else if (span <= 200) list("1 month", fmt_mon)
+          else if (span <= 800) list("3 months", fmt_mon)
+          else if (span <= 365 * 6)  list("1 year", fmt_year)
+          else if (span <= 365 * 25) list("2 years", fmt_year)
+          else list("5 years", fmt_year)
+  ggplot2::scale_x_datetime(
+    breaks = scales::breaks_width(spec[[1]]),
+    labels = spec[[2]],
+    expand = ggplot2::expansion(mult = 0.01),
+    guide  = ggplot2::guide_axis(check.overlap = TRUE)
+  )
 }
 
 
@@ -1409,6 +1444,7 @@ sus_climate_plot_fill <- function(
 ) {
 
   pal    <- .get_scientific_palette(color_palette)
+  unit_sfx <- .cpa_unit_label(target_var)
   theme_eval <- ggplot2::theme_bw(base_size = 10) +
     ggplot2::theme(
       plot.title       = ggplot2::element_text(size = 9, face = "bold"),
@@ -1435,8 +1471,8 @@ sus_climate_plot_fill <- function(
         "%s\nR\u00b2 = %.3f  |  RMSE = %.3f  |  MAE = %.3f  |  n = %d",
         .i18n("obs_vs_pred", lang), r2_pool, rmse_p, mae_p, n_pool
       ),
-      x = .i18n("observed", lang),
-      y = .i18n("predicted", lang)
+      x = paste0(.i18n("observed", lang), unit_sfx),
+      y = paste0(.i18n("predicted", lang), unit_sfx)
     ) +
     theme_eval
 
@@ -1449,7 +1485,7 @@ sus_climate_plot_fill <- function(
                          linewidth = 0.8) +
     ggplot2::labs(
       title = .i18n("res_dist", lang),
-      x     = .i18n("residual_axis", lang),
+      x     = paste0(.i18n("residual_axis", lang), unit_sfx),
       y     = .i18n("count", lang)
     ) +
     theme_eval
@@ -1463,8 +1499,8 @@ sus_climate_plot_fill <- function(
                          linewidth = 0.8) +
     ggplot2::labs(
       title = .i18n("res_vs_obs", lang),
-      x     = .i18n("observed", lang),
-      y     = .i18n("residuals", lang)
+      x     = paste0(.i18n("observed", lang), unit_sfx),
+      y     = paste0(.i18n("residuals", lang), unit_sfx)
     ) +
     theme_eval
 
@@ -1480,12 +1516,11 @@ sus_climate_plot_fill <- function(
                            linewidth = 0.8) +
       ggplot2::labs(
         title = .i18n("res_over_time", lang),
-        x     = .i18n("date_time", lang),
-        y     = .i18n("residuals", lang)
+        x     = .i18n("date", lang),
+        y     = paste0(.i18n("residuals", lang), unit_sfx)
       ) +
-      ggplot2::scale_x_datetime(date_labels = "%b %Y") +
-      theme_eval +
-      ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 30, hjust = 1))
+      .cpf_datetime_scale(df_scat[[date_col]], lang) +
+      theme_eval
 
     combined <- patchwork::wrap_plots(p_scat, p_hist, p_res_vs_obs, p_ts,
                                        ncol = 2, nrow = 2)
@@ -1792,6 +1827,7 @@ sus_climate_plot_fill <- function(
     imputed_pts     = "Imputed values",
     legend_series   = "Data series",
     date_time       = "Date / Time",
+    date            = "Date",
 
     # Evaluation
     obs_vs_pred     = "Observed vs Predicted",
@@ -1834,58 +1870,59 @@ sus_climate_plot_fill <- function(
 
   pt = list(
     # Error messages
-    err_not_climasus      = "{.red {cli::symbol$cross} A entrada nao e um objeto {.cls climasus_df}.}",
-    err_orig_not_climasus = "{.red {cli::symbol$cross} df_original nao e um objeto {.cls climasus_df}.}",
-    err_pipeline_hint     = "Esta funcao requer dados processados pelo pipeline {.pkg climasus4r}.\n  1. {.code sus_climate_inmet(...)}\n  2. {.code sus_climate_fill_inmet(...)}",
-    err_wrong_stage       = "Estagio incorreto. Atual: {current}. Requerido: {required}.",
-    stage_ok              = "Estagio de dados validado.",
+    err_not_climasus      = "{.red {cli::symbol$cross} A entrada n\u00e3o \u00e9 um objeto {.cls climasus_df}.}",
+    err_orig_not_climasus = "{.red {cli::symbol$cross} df_original n\u00e3o \u00e9 um objeto {.cls climasus_df}.}",
+    err_pipeline_hint     = "Esta fun\u00e7\u00e3o requer dados processados pelo pipeline {.pkg climasus4r}.\n  1. {.code sus_climate_inmet(...)}\n  2. {.code sus_climate_fill_inmet(...)}",
+    err_wrong_stage       = "Est\u00e1gio incorreto. Atual: {current}. Requerido: {required}.",
+    stage_ok              = "Est\u00e1gio de dados validado.",
 
     # Time-series
     title_series    = "Preenchimento de Falhas",
-    station_label   = "Estacao",
+    station_label   = "Esta\u00e7\u00e3o",
     gaps_filled     = "falhas preenchidas",
     original        = "Observado (com falhas)",
-    filled_series   = "Serie imputada",
+    filled_series   = "S\u00e9rie imputada",
     imputed_pts     = "Valores imputados",
-    legend_series   = "Serie de dados",
+    legend_series   = "S\u00e9rie de dados",
     date_time       = "Data / Hora",
+    date            = "Data",
 
     # Evaluation
     obs_vs_pred     = "Observado vs Predito",
     observed        = "Valor observado",
     predicted       = "Valor predito",
-    residuals       = "Residuos",
-    res_dist        = "Distribuicao dos residuos",
-    res_over_time   = "Residuos ao longo do tempo",
-    res_vs_obs      = "Residuos vs observado",
-    residual_axis   = "Residuo (observado \u2212 predito)",
+    residuals       = "Res\u00edduos",
+    res_dist        = "Distribui\u00e7\u00e3o dos res\u00edduos",
+    res_over_time   = "Res\u00edduos ao longo do tempo",
+    res_vs_obs      = "Res\u00edduos vs observado",
+    residual_axis   = "Res\u00edduo (observado \u2212 predito)",
     count           = "Contagem",
-    eval_dashboard  = "Painel de avaliacao do modelo",
-    station_obs     = "Observacoes por estacao",
-    one_to_one      = "Linha de referencia 1:1",
-    res_over_t      = "Residuo ao longo do tempo",
+    eval_dashboard  = "Painel de avalia\u00e7\u00e3o do modelo",
+    station_obs     = "Observa\u00e7\u00f5es por esta\u00e7\u00e3o",
+    one_to_one      = "Linha de refer\u00eancia 1:1",
+    res_over_t      = "Res\u00edduo ao longo do tempo",
 
     # Tables
-    imputation_summ = "Resumo de imputacao por estacao",
-    perf_metrics    = "Metricas de desempenho por estacao",
-    total_obs       = "Total de observacoes",
+    imputation_summ = "Resumo de imputa\u00e7\u00e3o por esta\u00e7\u00e3o",
+    perf_metrics    = "M\u00e9tricas de desempenho por esta\u00e7\u00e3o",
+    total_obs       = "Total de observa\u00e7\u00f5es",
     gaps_filled_col = "Falhas preenchidas",
     imputed_pct     = "Imputado (%)",
-    station_col     = "Estacao",
-    n_obs_col       = "N observacoes",
-    gap_pct_col     = "Proporcao de falhas (%)",
+    station_col     = "Esta\u00e7\u00e3o",
+    n_obs_col       = "N observa\u00e7\u00f5es",
+    gap_pct_col     = "Propor\u00e7\u00e3o de falhas (%)",
     mechanism_col   = "Mecanismo da falha",
 
     # Warnings & Info
-    warn_few_pts    = "Estacao '{st}' tem apenas {n} pontos validos (< {min_pts} minimo). Ignorando.",
-    warn_no_flag    = "Coluna de flag '{fc}' nao encontrada; imputados derivados dos NAs originais.",
+    warn_few_pts    = "Esta\u00e7\u00e3o '{st}' tem apenas {n} pontos v\u00e1lidos (< {min_pts} m\u00ednimo). Ignorando.",
+    warn_no_flag    = "Coluna de flag '{fc}' n\u00e3o encontrada; imputados derivados dos NAs originais.",
     info_summary    = "Resumo para '{v}': {nf} falhas preenchidas ({pct}%)",
-    info_eval       = "Avaliacao para '{v}': n = {n} | RMSE = {rmse} | MAE = {mae} | R\u00b2 = {r2}",
+    info_eval       = "Avalia\u00e7\u00e3o para '{v}': n = {n} | RMSE = {rmse} | MAE = {mae} | R\u00b2 = {r2}",
 
     # Verbose
-    verbose_period  = "  Periodo : {from} ate {to}",
+    verbose_period  = "  Per\u00edodo : {from} at\u00e9 {to}",
     verbose_nas     = "  NAs antes / depois : {na_before} / {na_after}",
-    verbose_pts     = "  Pontos por estacao :",
+    verbose_pts     = "  Pontos por esta\u00e7\u00e3o :",
     downsample_warn = "Dataset grande ({n} linhas): linhas amostradas para {s} (marcadores inalterados)."
   ),
 
@@ -1893,56 +1930,57 @@ sus_climate_plot_fill <- function(
     # Error messages
     err_not_climasus      = "{.red {cli::symbol$cross} La entrada no es un objeto {.cls climasus_df}.}",
     err_orig_not_climasus = "{.red {cli::symbol$cross} df_original no es un objeto {.cls climasus_df}.}",
-    err_pipeline_hint     = "Esta funcion requiere datos procesados por el pipeline {.pkg climasus4r}.\n  1. {.code sus_climate_inmet(...)}\n  2. {.code sus_climate_fill_inmet(...)}",
+    err_pipeline_hint     = "Esta funci\u00f3n requiere datos procesados por el pipeline {.pkg climasus4r}.\n  1. {.code sus_climate_inmet(...)}\n  2. {.code sus_climate_fill_inmet(...)}",
     err_wrong_stage       = "Etapa incorrecta. Actual: {current}. Requerida: {required}.",
     stage_ok              = "Etapa de datos validada.",
 
     # Time-series
     title_series    = "Relleno de Brechas",
-    station_label   = "Estacion",
+    station_label   = "Estaci\u00f3n",
     gaps_filled     = "brechas completadas",
     original        = "Observado (con brechas)",
     filled_series   = "Serie imputada",
     imputed_pts     = "Valores imputados",
     legend_series   = "Serie de datos",
     date_time       = "Fecha / Hora",
+    date            = "Fecha",
 
     # Evaluation
     obs_vs_pred     = "Observado vs Predicho",
     observed        = "Valor observado",
     predicted       = "Valor predicho",
     residuals       = "Residuos",
-    res_dist        = "Distribucion de residuos",
+    res_dist        = "Distribuci\u00f3n de residuos",
     res_over_time   = "Residuos en el tiempo",
     res_vs_obs      = "Residuos vs observado",
     residual_axis   = "Residuo (observado \u2212 predicho)",
     count           = "Conteo",
-    eval_dashboard  = "Panel de evaluacion del modelo",
-    station_obs     = "Observaciones por estacion",
-    one_to_one      = "Linea de referencia 1:1",
+    eval_dashboard  = "Panel de evaluaci\u00f3n del modelo",
+    station_obs     = "Observaciones por estaci\u00f3n",
+    one_to_one      = "L\u00ednea de referencia 1:1",
     res_over_t      = "Residuo en el tiempo",
 
     # Tables
-    imputation_summ = "Resumen de imputacion por estacion",
-    perf_metrics    = "Metricas de rendimiento por estacion",
+    imputation_summ = "Resumen de imputaci\u00f3n por estaci\u00f3n",
+    perf_metrics    = "M\u00e9tricas de rendimiento por estaci\u00f3n",
     total_obs       = "Total observaciones",
     gaps_filled_col = "Brechas completadas",
     imputed_pct     = "Imputado (%)",
-    station_col     = "Estacion",
+    station_col     = "Estaci\u00f3n",
     n_obs_col       = "N observaciones",
-    gap_pct_col     = "Proporcion de brechas (%)",
+    gap_pct_col     = "Proporci\u00f3n de brechas (%)",
     mechanism_col   = "Mecanismo de brecha",
 
     # Warnings & Info
-    warn_few_pts    = "Estacion '{st}' tiene solo {n} puntos validos (< {min_pts} minimo). Omitiendo.",
+    warn_few_pts    = "Estaci\u00f3n '{st}' tiene solo {n} puntos v\u00e1lidos (< {min_pts} m\u00ednimo). Omitiendo.",
     warn_no_flag    = "Columna flag '{fc}' no encontrada; imputados derivados de NAs originales.",
     info_summary    = "Resumen para '{v}': {nf} brechas completadas ({pct}%)",
-    info_eval       = "Evaluacion para '{v}': n = {n} | RMSE = {rmse} | MAE = {mae} | R\u00b2 = {r2}",
+    info_eval       = "Evaluaci\u00f3n para '{v}': n = {n} | RMSE = {rmse} | MAE = {mae} | R\u00b2 = {r2}",
 
     # Verbose
     verbose_period  = "  Periodo : {from} hasta {to}",
-    verbose_nas     = "  NAs antes / despues : {na_before} / {na_after}",
-    verbose_pts     = "  Puntos por estacion :",
+    verbose_nas     = "  NAs antes / despu\u00e9s : {na_before} / {na_after}",
+    verbose_pts     = "  Puntos por estaci\u00f3n :",
     downsample_warn = "Dataset grande ({n} filas): lineas muestreadas a {s} filas (marcadores sin cambio)."
   )
 )
