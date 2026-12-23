@@ -1082,7 +1082,9 @@ sus_mod_plot_dlnm <- function(
     .dlnm_theme(base_size) +
     ggplot2::theme(
       axis.title.y.right = ggplot2::element_text(color = pal$second),
-      axis.text.y.right  = ggplot2::element_text(color = pal$second)
+      axis.text.y.right  = ggplot2::element_text(color = pal$second),
+      # room for the rotated secondary-axis title (it was clipped by the zero right margin)
+      plot.margin        = ggplot2::margin(t = 4, r = 12, b = 4, l = 8)
     )
 
   if (interactive) {

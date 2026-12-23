@@ -136,7 +136,13 @@ utils::globalVariables(c(
   entry <- .hw_labels[[key]]
   if (is.null(entry)) return(key)
   txt <- entry[[lang]] %||% entry[["pt"]]
-  if (...length() > 0) glue::glue(txt, .envir = rlang::env(...)) else txt
+  if (...length() == 0) return(txt)
+  # labels carry cli markup ("{.val {x}}"): glue would try to evaluate ".val {x}" as R code
+  if (grepl("{.", txt, fixed = TRUE)) {
+    as.character(cli::format_inline(txt, .envir = rlang::env(...)))
+  } else {
+    glue::glue(txt, .envir = rlang::env(...))
+  }
 }
 
 
