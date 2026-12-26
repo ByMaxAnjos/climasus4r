@@ -19,7 +19,8 @@ sus_data_export(
 }
 \arguments{
 \item{df}{A data frame, \code{climasus_df} or \code{sf} object to export. Lazy
-Arrow/DuckDB tables are not accepted (collect them first).}
+Arrow tables are written to Parquet in chunks, without loading them; the
+other formats load the data first.}
 
 \item{file_path}{Character scalar, output path, e.g. \code{"output/data.rds"}.
 Required. The extension is used to infer \code{format} when \code{format = NULL}.

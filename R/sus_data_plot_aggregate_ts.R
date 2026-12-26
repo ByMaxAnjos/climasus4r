@@ -53,6 +53,16 @@ utils::globalVariables(c(
     en = "No outcome column found. Use {.arg value_col}.",
     es = "No se encontr\u00F3 columna de desenlace. Use {.arg value_col}."
   ),
+  combined_sum = list(
+    pt = "{n_from} linhas somadas por data (e grupo): {n_to} pontos no gr\u00E1fico.",
+    en = "{n_from} rows added up by date (and group): {n_to} points in the plot.",
+    es = "{n_from} filas sumadas por fecha (y grupo): {n_to} puntos en el gr\u00E1fico."
+  ),
+  combined_mean = list(
+    pt = "M\u00E9dia de {n_from} linhas por data (e grupo): {n_to} pontos no gr\u00E1fico.",
+    en = "Mean of {n_from} rows by date (and group): {n_to} points in the plot.",
+    es = "Promedio de {n_from} filas por fecha (y grupo): {n_to} puntos en el gr\u00E1fico."
+  ),
   wrong_stage = list(
     pt = "Dados devem estar no stage 'aggregate' (ou posterior). Stage atual: {stage}.",
     en = "Data must be at stage 'aggregate' (or later). Current stage: {stage}.",
@@ -379,6 +389,30 @@ utils::globalVariables(c(
 }
 
 # =============================================================================
+# -- ONE VALUE PER DATE --------------------------------------------------------
+# =============================================================================
+
+# Aggregated data has one row per date x municipality x group. The plots show a
+# series over time, so rows sharing the date (and the plotted group/panel) are
+# combined first: counts and sums are added up; means, percentiles and rates are
+# averaged. Drawing the raw rows gave a zigzag instead of the curve, and the
+# loess smoother is quadratic in the number of points (2 million rows never end).
+#' @keywords internal
+#' @noRd
+.ts_one_per_date <- function(df, value_col, keys) {
+  keys <- unique(c("date", keys))
+  df   <- dplyr::as_tibble(df)[unique(c(keys, value_col))]
+  averaged <- grepl("^(mean|median|min|max|sd|q[0-9]{2}|taxa|rate|tasa)_", value_col)
+  fun <- if (averaged) function(x) mean(x, na.rm = TRUE) else function(x) sum(x, na.rm = TRUE)
+  out <- df |>
+    dplyr::group_by(dplyr::across(dplyr::all_of(keys))) |>
+    dplyr::summarise(dplyr::across(dplyr::all_of(value_col), fun), .groups = "drop") |>
+    dplyr::arrange(.data$date)
+  if (nrow(out) == nrow(df)) return(list(df = df, combined = NULL))
+  list(df = out, combined = if (averaged) "mean" else "sum")
+}
+
+# =============================================================================
 # -- PLOT ENGINE: EPIDEMIC -----------------------------------------------------
 # =============================================================================
 
@@ -424,7 +458,8 @@ utils::globalVariables(c(
       color = .data[[group_col]],
       fill  = .data[[group_col]]
     )) +
-      ggplot2::geom_area(alpha = 0.18, na.rm = TRUE) +
+      # identity: stacked areas put one group's outline on top of the others' total
+      ggplot2::geom_area(alpha = 0.18, position = "identity", na.rm = TRUE) +
       ggplot2::geom_line(linewidth = 0.7, na.rm = TRUE)
   } else {
     p <- ggplot2::ggplot(df_e, ggplot2::aes(x = .date, y = .y)) +
@@ -1215,6 +1250,13 @@ sus_data_plot_aggregate_ts <- function(
   plot_subtitle <- subtitle %||% auto_subtitle
   plot_caption  <- caption  %||% paste0(.tsm("caption", lang), " | climasus4r")
 
+  one <- .ts_one_per_date(df, value_col, c(group_col, facet_col))
+  df  <- one$df
+  if (verbose && !is.null(one$combined)) {
+    cli::cli_alert_info(.tsm(paste0("combined_", one$combined), lang,
+      n_from = scales::comma(n_obs), n_to = scales::comma(nrow(df))))
+  }
+
   if ("seasonal" %in% plot_type) {
     n_days <- tryCatch(as.numeric(diff(range(as.Date(df$date), na.rm = TRUE))), error = function(e) NA_real_)
     if (!is.na(n_days) && n_days < 730) {
@@ -1311,11 +1353,16 @@ sus_data_plot_aggregate_ts <- function(
 
   # -- 15. Done message ---------------------------------------------------------
   if (verbose) {
-    n    <- nrow(df)
+    n    <- n_obs
     type <- paste(plot_type, collapse = "+")
     cli::cli_alert_success(.tsm("done", lang, n = n, type = type))
   }
 
-  print(out)
-  invisible(out)
+  # draw once, where someone is looking; elsewhere (Rscript, knitr, the Studio) the
+  # caller renders the returned plot, and printing here doubled the work
+  if (base::interactive()) {
+    print(out)
+    return(invisible(out))
+  }
+  out
 }

@@ -278,6 +278,8 @@ sus_mod_its <- function(
       cli::cli_abort("Covariates not found in data: {.val {bad_cov}}.")
   }
 
+  if (anyDuplicated(df[[date_col]])) .tag_warn(.chk("many_rows", "why", lang))
+
   # 5. Parse interruption dates
   if (missing(interruption_dates) || length(interruption_dates) == 0L)
     cli::cli_abort(.itsl("err_no_interruptions", lang))

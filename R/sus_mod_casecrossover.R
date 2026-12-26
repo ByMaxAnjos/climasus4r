@@ -334,6 +334,7 @@ sus_mod_casecrossover <- function(
   }
 
   lag <- as.integer(lag)
+  if ("date" %in% names(df) && anyDuplicated(as.data.frame(df)$date)) .tag_warn(.chk("many_rows", "why", if (lang %in% c("en", "es")) lang else "pt"))
 
   if (method == "clogit")
     cli::cli_alert_warning(.sccl("warn_clogit_binary", lang))

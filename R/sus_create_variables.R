@@ -1195,34 +1195,7 @@ sus_data_create_variables <- function(
         }
         
         if (is_arrow_dataset) {
-          # For Arrow, we must materialise temporarily for DATASUS code decoding
-          # because the branching logic isn't expressible as a pure Arrow expression.
-          
-          if (verbose) {
-            cli::cli_alert_warning("Age code decoding requires materialization...")
-          }
-          
-          # Collect only the age code column for decoding
-          age_codes_df <- df |>
-            dplyr::select(dplyr::all_of(age_code_col)) |>
-            dplyr::collect()
-          
-          # Decode
-          age_years_vec <- decode_datasus_age_vectorized(age_codes_df[[age_code_col]])
-          
-          # Re-attach to the full collected data frame
-          df_collected <- df |> dplyr::collect()
-          df_collected$age_years <- age_years_vec
-          
-          if (lazy) {
-            df <- arrow::as_arrow_table(df_collected)
-            # as_arrow_table() builds a fresh schema with no metadata —
-            # restore the sus_meta captured at entry so upstream history isn't lost.
-            attr(df, "sus_meta") <- incoming_meta
-          } else {
-            df <- df_collected
-          }
-          
+          df <- df |> dplyr::mutate(age_years = !!.age_code_arrow_expr(age_code_col))
           age_col_to_use <- "age_years"
           
           if (verbose) {
@@ -1277,6 +1250,13 @@ sus_data_create_variables <- function(
     ))
   }
   
+  # Arrow pastes the age expression into every place that uses the column: with
+  # the 17 IBGE bands it was evaluated (dates parsed included) dozens of times
+  # per row. A checkpoint makes it a real column, computed once, still lazy.
+  if (is_arrow_dataset && identical(age_col_to_use, "age_years") && !"age_years" %in% col_names) {
+    df <- .arrow_checkpoint(df)
+  }
+
   # ========================================================================
   # CREATE AGE GROUPS (LAZY COMPATIBLE)
   # ========================================================================
@@ -1953,6 +1933,45 @@ try_decode_datasus_age <- function(df, lang, verbose) {
   return(age_years)
 }
 
+
+#' Pipeline metadata of a lazy table, or `NULL` if it did not come from the pipeline
+#'
+#' dplyr verbs applied by the user drop the attribute from the query; it is still
+#' on the source it reads from.
+#' @keywords internal
+#' @noRd
+.lazy_meta <- function(x) {
+  meta <- tryCatch(get_sus_meta_internal(x), error = function(e) NULL)
+  if (is.null(meta$stage)) NULL else meta
+}
+
+#' Start a new projection so columns computed so far are evaluated only once
+#' @keywords internal
+#' @noRd
+.arrow_checkpoint <- function(df) {
+  out <- dplyr::collapse(df)
+  attr(out, "sus_meta") <- .lazy_meta(df)
+  if (inherits(df, "climasus_dataset")) class(out) <- unique(c("climasus_dataset", class(out)))
+  out
+}
+
+#' Lazy (Arrow) version of decode_datasus_age_vectorized()
+#' @keywords internal
+#' @noRd
+.age_code_arrow_expr <- function(col) {
+  x <- rlang::expr(as.character(.data[[!!col]]))
+  unit <- rlang::expr(substr(!!x, 1L, 1L))
+  # only digits reach the numeric cast, which would otherwise abort the query
+  value <- rlang::expr(as.numeric(
+    dplyr::if_else(grepl("^[0-9]{2,9}$", !!x), substr(!!x, 2L, 9L), "0")
+  ))
+  rlang::expr(dplyr::case_when(
+    !!unit %in% c("1", "2") ~ 0,
+    !!unit == "3" ~ floor(!!value / 12),
+    !!unit %in% c("4", "5") ~ !!value,
+    .default = NA_real_
+  ))
+}
 
 #' Lazy (Arrow) expression for value + unit-code ages; NULL if no pair exists
 #' @keywords internal

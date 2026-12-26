@@ -1301,6 +1301,7 @@ save_to_cache <- function(data, cache_path, year_i, uf_i, system_i, month_i = NU
       # Already climasus_df - update metadata
       combined_data <- sus_meta(combined_data, system = system, stage = "import", type = "raw")
       combined_data <- sus_meta(combined_data, add_history = "Imported datasus with climasus4r")
+      combined_data <- sus_meta(combined_data, requested = .requested_months(year, month))
     }
     return(combined_data)
 }
@@ -1798,12 +1799,15 @@ if (!is.null(city) || !is.null(municipality_code)) {
   #  10. Escrita Parquet no processo principal 
 
   parquet_paths <- character(0L)
+  task_ok <- rep(FALSE, length(raw_results))
 
-  for (res in raw_results) {
+  for (i_task in seq_along(raw_results)) {
+    res <- raw_results[[i_task]]
     if (is.null(res)) next
 
     if (res$type == "path") {
       parquet_paths <- c(parquet_paths, res$value)
+      task_ok[i_task] <- isTRUE(file.exists(res$value))
 
     } else if (res$type == "df") {
       written <- .write_chunk_parquet(res$value, res$path)
@@ -1812,6 +1816,7 @@ if (!is.null(city) || !is.null(municipality_code)) {
         if (verbose)
           cli::cli_alert_success("Salvo: {basename(written)}")
         parquet_paths <- c(parquet_paths, written)
+        task_ok[i_task] <- TRUE
       }
     }
   }
@@ -1830,6 +1835,16 @@ if (!is.null(city) || !is.null(municipality_code)) {
     fs::file_info(parquet_paths)$size > 0L
   ]
   names(valid_paths) <- NULL
+
+  # Months really available in every state: a month that was not downloaded has no
+  # data, which is not the same as no cases (see sus_data_aggregate(complete_dates))
+  lost <- unique(unlist(lapply(which(!task_ok), function(i) {
+    .requested_months(params$year[i], if ("month" %in% names(params)) params$month[i])
+  })))
+  available_months <- setdiff(.requested_months(year, month), lost)
+  if (length(lost) && length(available_months)) {
+    .tag_warn(glue::glue(.chk("lost", "why", if (lang %in% c("en", "es")) lang else "pt"), months = .fmt_months(lost)))
+  }
 
   n_ok   <- length(valid_paths)
   n_fail <- total_tasks - n_ok
@@ -2126,6 +2141,8 @@ if (!is.null(all_muni_codes_import) && length(all_muni_codes_import) > 0L) {
     n_files   = n_ok,
     n_failed  = n_fail,
     cache_dir = raw_dir,
+    requested = available_months,
+    municipalities = if (length(all_muni_codes_import)) unique(substr(as.character(all_muni_codes_import), 1L, 6L)),
     user      = list()
   )
 
@@ -2311,16 +2328,7 @@ collect.climasus_dataset <- function(x, ...) {
 
   # Encoding: latin1  UTF-8 antes de serializar para Parquet
   char_cols <- names(df)[vapply(df, is.character, logical(1L))]
-  for (col in char_cols) {
-    vals <- df[[col]]
-    if (length(vals) > 0L) {
-      sample_vals <- stats::na.omit(vals[seq_len(min(200L, length(vals)))])
-      if (length(sample_vals) > 0L &&
-          !all(stringi::stri_enc_isutf8(sample_vals))) {
-        df[[col]] <- stringi::stri_conv(vals, "latin1", "UTF-8")
-      }
-    }
-  }
+  for (col in char_cols) df[[col]] <- .fix_utf8(df[[col]])
 
   dir_path <- dirname(path)
   if (!fs::dir_exists(dir_path)) fs::dir_create(dir_path, recurse = TRUE)

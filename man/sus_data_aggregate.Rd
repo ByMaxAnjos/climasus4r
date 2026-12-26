@@ -14,7 +14,9 @@ sus_data_aggregate(
   date_col = NULL,
   backend = "arrow",
   lang = "pt",
-  verbose = TRUE
+  verbose = TRUE,
+  period = NULL,
+  count_continuations = FALSE
 )
 }
 \arguments{
@@ -37,7 +39,9 @@ Valid values: \code{"count"}, \code{"sum"}, \code{"mean"}, \code{"median"}, \cod
 \code{"sd"}, \code{"q25"}, \code{"q75"}, \code{"q95"}, \code{"q99"}. A named list, e.g.
 \code{list(mean_temp = "mean", max_temp = "max")}, computes several statistics
 of \code{value_col}. Anything other than \code{"count"} requires \code{value_col}.
-Invalid values abort.}
+Invalid values abort. With \code{"count"}, if the data already has a count
+column from a previous aggregation (e.g. \code{n_obitos}, \code{n_internacoes}), its
+values are summed instead of counting rows, with a warning.}
 
 \item{group_by}{Character vector of column names to group by, e.g.
 \code{c("sex", "age_group")}. \code{NULL} (default) = no extra grouping. The
@@ -48,9 +52,13 @@ present. Missing columns abort.}
 \item{value_col}{Character scalar, column to aggregate when \code{fun} is not
 \code{"count"} (e.g. \code{"temperature"}, \code{"pm25"}). Ignored for \code{"count"}.}
 
-\item{complete_dates}{Logical scalar, default \code{FALSE}. If \code{TRUE}, fills
-missing periods (per group) so the series has no gaps; filled values are
-\code{0} for \code{fun = "count"} and \code{NA} otherwise.}
+\item{complete_dates}{Logical scalar, default \code{FALSE}. If \code{TRUE}, adds the
+dates and municipalities without records, with \code{0} for \code{fun = "count"} and
+\code{NA} otherwise. Dates: every day of \code{period} or, by default, of the months
+imported. Municipalities: all those chosen in
+\code{\link[=sus_data_filter_demographics]{sus_data_filter_demographics()}} or \code{\link[=sus_data_import]{sus_data_import()}}, including the ones
+with no case; without such a filter, only those with at least one case.
+Months whose download failed are never filled: no data is not zero cases.}
 
 \item{date_col}{Character scalar, name of the date column. \code{NULL} (default)
 auto-detects it by system (e.g. admission date for SIH, death date for
@@ -65,6 +73,16 @@ result; it falls back to \code{"tibble"} with a warning if it fails.
 of messages and of the smart column names.}
 
 \item{verbose}{Logical scalar, default \code{TRUE}. Print progress messages.}
+
+\item{period}{\code{NULL} (default), \code{c(start, end)} or \code{"all"}. Dates kept. \code{NULL}
+keeps the months requested in \code{\link[=sus_data_import]{sus_data_import()}}: the files also bring a few
+records from other months, whose counts would be incomplete. \code{c(start, end)}
+(e.g. \code{c("2015-01-01", "2018-10-31")}) sets the limits; \code{"all"} keeps every date.}
+
+\item{count_continuations}{Logical scalar, default \code{FALSE}. SIH only, with
+\code{fun = "count"}: whether to also count the monthly bills that continue a long
+stay (AIH types 3 and 5). They are not new admissions. Sums of costs or days
+always include them. See \code{\link[=sus_data_check]{sus_data_check()}}.}
 }
 \value{
 A \code{climasus_df} tibble (\code{sus_meta}: \code{stage = "aggregate"}, system

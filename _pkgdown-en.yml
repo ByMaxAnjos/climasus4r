@@ -79,6 +79,7 @@ reference:
     desc: "Time series aggregation and spatial joins with Brazilian geography and demographic"
     contents:
       - sus_data_aggregate
+      - sus_data_check
       - sus_spatial_join
       - sus_census_join
       - sus_socio_compute_indicators

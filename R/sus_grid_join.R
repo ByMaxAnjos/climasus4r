@@ -43,6 +43,13 @@ utils::globalVariables(c("code_muni", "date", ".data"))
 #'
 #' @param verbose Logical scalar. Print progress messages. Default `TRUE`.
 #'
+#' @param lag_days `NULL` (default) or non-negative integers. Also adds the value
+#'   of each environmental variable on previous days, as `<variable>_lag<N>`
+#'   columns (`lag0` is the same day). A single number is the maximum: `21` gives
+#'   lags 0 to 21, as [sus_mod_dlnm()] needs; a vector gives exactly those lags.
+#'   The values come from `grid_data`, per municipality, so let it start at least
+#'   that many days before `health_data`. Sets `type = "distributed_lag"`.
+#'
 #' @return A `climasus_df` with all columns from `health_data` plus the
 #'   environmental variable columns from `grid_data`. Metadata:
 #'   `stage = "climate"`, `type` inherited from `grid_data` (or `type_out`);
@@ -104,7 +111,8 @@ sus_grid_join <- function(
     by       = c("code_muni", "date"),
     type_out = NULL,
     lang     = "pt",
-    verbose  = TRUE) {
+    verbose  = TRUE,
+    lag_days = NULL) {
 
   # ── 1. Validate lang ─────────────────────────────────────────────────────────
   if (!is.character(lang) || length(lang) != 1 || !lang %in% c("pt", "en", "es")) {
@@ -240,11 +248,36 @@ sus_grid_join <- function(
     grid_tbl,
     by = dplyr::all_of(by_join)
   )
+
+  # Previous days come from the full environmental series, so the first health
+  # dates get their lags too when grid_data starts earlier
+  if (!is.null(lag_days)) {
+    if (!is.numeric(lag_days) || anyNA(lag_days) || any(lag_days < 0) || any(lag_days != round(lag_days))) {
+      cli::cli_abort("{.arg lag_days} must be non-negative integers.")
+    }
+    if (!"date" %in% by) cli::cli_abort("{.arg lag_days} needs {.val date} in {.arg by}.")
+    lags <- if (length(lag_days) == 1L) seq(0, lag_days) else sort(unique(lag_days))
+    lag_vars <- grid_cols[vapply(grid_tbl[grid_cols], is.numeric, logical(1L))]
+    src <- grid_tbl[c(by_join, lag_vars)]
+    if (".cm6" %in% by_join) src <- src[src$.cm6 %in% result$.cm6, ]
+    src$date <- as.Date(src$date)
+    result$date <- as.Date(result$date)
+    for (k in lags) {
+      past <- src
+      past$date <- past$date + k
+      names(past)[match(lag_vars, names(past))] <- paste0(lag_vars, "_lag", k)
+      result <- dplyr::left_join(result, past, by = by_join)
+    }
+    missing_start <- as.Date(min(src$date)) + max(lags) - min(result$date)
+    if (missing_start > 0) {
+      .tag_warn(glue::glue(.chk("short_lag", "why", lang), n = as.integer(missing_start)))
+    }
+  }
   result[[".cm6"]] <- NULL
 
   # ── 11. Update sus_meta ───────────────────────────────────────────────────────
   grid_type <- sus_meta(grid_data, "type")
-  out_type  <- type_out %||% grid_type %||% "grid"
+  out_type  <- type_out %||% (if (!is.null(lag_days)) "distributed_lag") %||% grid_type %||% "grid"
 
   # Preserve health_data's sus_meta and update key fields
   base_meta           <- sus_meta(health_data)

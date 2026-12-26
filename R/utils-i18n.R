@@ -2786,7 +2786,7 @@ get_translation_dict_pt_sih <- function() {
   # ==========================================================================
 
   values <- list(
-    "IDENT" = c("1" = "Principal", "3" = "Longa permanencia", "5" = "Continuacao"),
+    "IDENT" = c("1" = "Principal", "3" = "Continuacao", "5" = "Longa permanencia"),
     "SEXO" = c("1" = "Masculino", "3" = "Feminino", "0" = "Ignorado", "9" = "Ignorado"), 
     "INSTRU" = c(
       "1" = "Analfabeto", "2" = "1 Grau", "3" = "2 Grau", "4" = "3 Grau", "9" = "Ignorado"
@@ -3018,7 +3018,7 @@ get_translation_dict_en_sih <- function() {
   # ==========================================================================
 
   values <- list(
-    "IDENT" = c("1" = "Main", "3" = "Long Stay", "5" = "Continuation"),
+    "IDENT" = c("1" = "Main", "3" = "Continuation", "5" = "Long Stay"),
     "SEXO" = c("1" = "Male", "3" = "Female", "0" = "Unknown", "9" = "Unknown"),
     "INSTRU" = c(
       "1" = "Illiterate", "2" = "Primary School", "3" = "High School", 
@@ -3197,7 +3197,7 @@ get_translation_dict_es_sih <- function() {
   # ==========================================================================
 
   values <- list(
-    "IDENT" = c("1" = "Principal", "3" = "Larga estancia", "5" = "Continuacion"),
+    "IDENT" = c("1" = "Principal", "3" = "Continuacion", "5" = "Larga estancia"),
     "SEXO" = c("1" = "Masculino", "3" = "Femenino", "0" = "Ignorado", "9" = "Ignorado"),
     "INSTRU" = c(
       "1" = "Analfabeto", "2" = "Primaria", "3" = "Secundaria", 

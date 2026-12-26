@@ -892,6 +892,8 @@ sus_data_filter_demographics <- function(df,
     }
   }
 
+  study <- .study_municipalities(all_muni_codes, region, tryCatch(sus_meta(df)$municipalities, error = function(e) NULL), cache_dir, lang)
+
   #  Update climasus_df metadata
   if (!inherits(df, "climasus_df")) {
     meta <- list(
@@ -918,6 +920,7 @@ sus_data_filter_demographics <- function(df,
       type = "filter_demo"
     )
   }
+  if (!is.null(study)) df <- sus_meta(df, municipalities = study)
 
   # Build history entry
   filter_details <- character(0)
@@ -1453,6 +1456,7 @@ sus_data_filter_demographics <- function(df,
     }
   }
 
+  study <- .study_municipalities(all_muni_codes, region, tryCatch(sus_meta(df)$municipalities, error = function(e) NULL), cache_dir, lang)
   #  Preserve / attach climasus metadata
   df <- sus_meta(
     df,
@@ -1460,6 +1464,7 @@ sus_data_filter_demographics <- function(df,
     stage = "filter_demo",
     type = "filter_demo"
   )
+  if (!is.null(study)) df <- sus_meta(df, municipalities = study)
   history_msg <- sprintf(
     "Filtered by demographics [%s]",
     paste(filters_applied, collapse = " | ")

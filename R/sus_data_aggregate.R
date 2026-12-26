@@ -19,7 +19,9 @@
 #'   `"sd"`, `"q25"`, `"q75"`, `"q95"`, `"q99"`. A named list, e.g.
 #'   `list(mean_temp = "mean", max_temp = "max")`, computes several statistics
 #'   of `value_col`. Anything other than `"count"` requires `value_col`.
-#'   Invalid values abort.
+#'   Invalid values abort. With `"count"`, if the data already has a count
+#'   column from a previous aggregation (e.g. `n_obitos`, `n_internacoes`), its
+#'   values are summed instead of counting rows, with a warning.
 #' @param group_by Character vector of column names to group by, e.g.
 #'   `c("sex", "age_group")`. `NULL` (default) = no extra grouping. The
 #'   municipality column of the system (residence/occurrence/establishment
@@ -27,9 +29,13 @@
 #'   present. Missing columns abort.
 #' @param value_col Character scalar, column to aggregate when `fun` is not
 #'   `"count"` (e.g. `"temperature"`, `"pm25"`). Ignored for `"count"`.
-#' @param complete_dates Logical scalar, default `FALSE`. If `TRUE`, fills
-#'   missing periods (per group) so the series has no gaps; filled values are
-#'   `0` for `fun = "count"` and `NA` otherwise.
+#' @param complete_dates Logical scalar, default `FALSE`. If `TRUE`, adds the
+#'   dates and municipalities without records, with `0` for `fun = "count"` and
+#'   `NA` otherwise. Dates: every day of `period` or, by default, of the months
+#'   imported. Municipalities: all those chosen in
+#'   [sus_data_filter_demographics()] or [sus_data_import()], including the ones
+#'   with no case; without such a filter, only those with at least one case.
+#'   Months whose download failed are never filled: no data is not zero cases.
 #' @param date_col Character scalar, name of the date column. `NULL` (default)
 #'   auto-detects it by system (e.g. admission date for SIH, death date for
 #'   SIM, notification date for SINAN); aborts if none is found.
@@ -40,6 +46,14 @@
 #' @param lang Character scalar, `"pt"` (default), `"en"` or `"es"`. Language
 #'   of messages and of the smart column names.
 #' @param verbose Logical scalar, default `TRUE`. Print progress messages.
+#' @param period `NULL` (default), `c(start, end)` or `"all"`. Dates kept. `NULL`
+#'   keeps the months requested in [sus_data_import()]: the files also bring a few
+#'   records from other months, whose counts would be incomplete. `c(start, end)`
+#'   (e.g. `c("2015-01-01", "2018-10-31")`) sets the limits; `"all"` keeps every date.
+#' @param count_continuations Logical scalar, default `FALSE`. SIH only, with
+#'   `fun = "count"`: whether to also count the monthly bills that continue a long
+#'   stay (AIH types 3 and 5). They are not new admissions. Sums of costs or days
+#'   always include them. See [sus_data_check()].
 #'
 #' @return A `climasus_df` tibble (`sus_meta`: `stage = "aggregate"`, system
 #'   preserved, `temporal` = start/end/unit) with:
@@ -138,9 +152,40 @@ sus_data_aggregate <- function(df,
                                date_col = NULL,
                                backend = "arrow",
                                lang = "pt",
-                               verbose = TRUE) {
+                               verbose = TRUE,
+                               period = NULL,
+                               count_continuations = FALSE) {
 
-  
+  msg_lang <- if (lang %in% c("pt", "en", "es")) lang else "pt"
+  counting <- identical(fun, "count")
+  # Data that already carries counts (aggregated before, even if signed again as
+  # "stand") is summed: counting its rows would turn every value into 1
+  counted <- if (counting && is.null(value_col)) .existing_count_col(df)
+  if (!is.null(counted)) {
+    fun <- "sum"
+    value_col <- counted
+    .tag_warn(switch(msg_lang,
+      en = "The data already has counts in '{counted}': they were summed, instead of counting rows.",
+      es = "Los datos ya tienen conteos en '{counted}': se sumaron, en vez de contar filas.",
+      "Os dados j\u00e1 t\u00eam contagens em '{counted}': elas foram somadas, em vez de contar linhas."
+    ) |> glue::glue())
+  }
+
+  df <- .prepare_records(df, fun, date_col, count_continuations, period, msg_lang)
+  done <- function(out) {
+    if (!is.null(counted)) {
+      names(out)[names(out) == paste0("sum_", counted)] <- counted
+      out[[counted]][is.na(out[[counted]])] <- 0L
+    }
+    if (isTRUE(complete_dates)) {
+      out <- .complete_counts(out, time_unit, group_by, if (counting) 0L else NA, period, msg_lang, verbose)
+    }
+    count_col <- setdiff(names(out), c("date", group_by))
+    count_col <- utils::tail(count_col[vapply(out[count_col], is.numeric, logical(1))], 1L)
+    if (counting && length(count_col)) .warn_spikes(out, time_unit, count_col, lang)
+    out
+  }
+
   if (backend == "arrow") {
     result <- tryCatch({
       .data_aggregate_arrow_internal(
@@ -160,11 +205,11 @@ sus_data_aggregate <- function(df,
     })
     
     if (!is.null(result)) {
-      return(result)
+      return(done(result))
     }
   }
   # Fallback: tibble
-    .data_aggregate_tibble_internal(
+  done(.data_aggregate_tibble_internal(
     df = df,
     time_unit = time_unit,
     fun = fun,
@@ -174,12 +219,30 @@ sus_data_aggregate <- function(df,
     date_col = date_col,
     lang = lang,
     verbose = verbose
-  )
+  ))
 }
 
 # ===========================================================================
 # INTERNAL FUNCTIONS
 # ===========================================================================
+
+#' The count column already in the data, or NULL
+#' @keywords internal
+#' @noRd
+.existing_count_col <- function(df) {
+  cols <- intersect(.count_cols, as.character(dplyr::tbl_vars(df)))
+  if (!length(cols)) return(NULL)
+  empty <- dplyr::collect(utils::head(df, 0L))
+  cols <- cols[vapply(cols, function(k) is.numeric(empty[[k]]), logical(1))]
+  if (length(cols) > 1L) {
+    cli::cli_abort(c(
+      "The data has more than one count column: {.val {cols}}.",
+      "i" = "Choose one with {.code fun = \"sum\", value_col = ...}."
+    ))
+  }
+  if (length(cols)) cols else NULL
+}
+
 .data_aggregate_tibble_internal <- function(
     df,
     time_unit,
@@ -628,15 +691,6 @@ sus_data_aggregate <- function(df,
     dplyr::rename(date = "agg_date")
   
   # Complete dates if requested
-  if (complete_dates) {
-    fill_value <- if (is.character(fun) && fun == "count") 0 else NA
-    complete_by <- intersect(group_vars, names(df_agg))
-    if (length(complete_by) == 0L) complete_by <- NULL
-    df_agg <- complete_time_series(df_agg, time_unit, complete_by, fill_value, lang, verbose)
-    if (!is.na(geo_col) && geo_col %in% names(df_agg)) {
-      df_agg <- df_agg[!is.na(df_agg[[geo_col]]) & df_agg[[geo_col]] != "0", ]
-    }
-  }
   
   # Sort by date and grouping variables
   sort_vars <- c("date", group_by)
@@ -647,7 +701,7 @@ sus_data_aggregate <- function(df,
   # Print summary
   if (verbose) {
     n_periods <- length(unique(df_agg$date))
-    n_groups <- if (is.null(group_by)) 1 else length(unique(interaction(df_agg[group_by])))
+    n_groups <- if (is.null(group_by)) 1 else nrow(dplyr::distinct(dplyr::as_tibble(df_agg)[group_by]))
     
     msg <- switch(lang,
       "en" = paste0("Aggregated ", format(n_original, big.mark = ","), " records into ",
@@ -1108,20 +1162,6 @@ sus_data_aggregate <- function(df,
   # --------------------------------------------------------------------------
   # 10. Complete dates (in-memory, always a tibble at this point)
   # --------------------------------------------------------------------------
-  if (complete_dates) {
-    fill_value <- if (is.character(fun) && fun == "count") 0L else NA
-    # The geographic column is added to the grouping automatically; it must be
-    # part of the grid too. Otherwise the filled rows have a missing geo code
-    # and are dropped right below, so complete_dates = TRUE had no effect.
-    complete_by <- intersect(group_vars, names(df_agg))
-    if (length(complete_by) == 0L) complete_by <- NULL
-    df_agg <- complete_time_series(df_agg, time_unit, complete_by, fill_value, lang, verbose)
-
-    # Re-filter invalid geo after fill (fill may have introduced NAs)
-    if (!is.null(geo_col) && geo_col %in% names(df_agg)) {
-      df_agg <- df_agg[!is.na(df_agg[[geo_col]]) & df_agg[[geo_col]] != "0", ]
-    }
-  }
 
   # --------------------------------------------------------------------------
   # 11. Sort
@@ -1137,7 +1177,7 @@ sus_data_aggregate <- function(df,
   if (verbose) {
     n_periods <- length(unique(df_agg$date))
     n_groups  <- if (is.null(group_by)) 1L
-                 else length(unique(interaction(df_agg[group_by])))
+                 else nrow(dplyr::distinct(dplyr::as_tibble(df_agg)[group_by]))
 
     n_original_fmt <- if (is.na(n_original)) "?" else format(n_original, big.mark = ",")
 
@@ -1572,96 +1612,6 @@ get_time_unit_label <- function(time_unit, lang) {
 }
 
 
-#' Complete Time Series with Missing Periods
-#' 
-#' Fills in missing time periods with specified fill values to create a complete time series.
-#' Handles different time units including multi-period aggregations.
-#' 
-#' @param df_agg Aggregated data frame
-#' @param time_unit Time unit used for aggregation
-#' @param group_by Grouping variables
-#' @param fill_value Value to use for missing periods (0 for counts, NA for others)
-#' @param lang Language for messages
-#' @param verbose Whether to print messages
-#' @return Data frame with complete time series
-#' @keywords internal
-#' @noRd
-complete_time_series <- function(df_agg, time_unit, group_by, fill_value = 0, lang, verbose) {
-  
-  if (verbose) {
-    msg <- switch(lang,
-      "en" = "Filling missing time periods...",
-      "pt" = "Preenchendo periodos faltantes...",
-      "es" = "Rellenando periodos faltantes..."
-    )
-    cli::cli_alert_info(msg)
-  }
-  
-  # Determine the appropriate sequence increment based on time_unit
-  min_date <- min(df_agg$date)
-  max_date <- max(df_agg$date)
-  
-  # Generate complete date sequence based on time_unit
-  if (time_unit == "season") {
-    # For seasons, we need to generate all season starts in the range
-    # Get all unique dates that already exist
-    date_seq <- unique(df_agg$date)
-    date_seq <- sort(date_seq)
-    
-  } else {
-    # For other time units, use lubridate to generate sequence
-    # Start from min_date and generate sequence
-    date_seq <- seq(min_date, max_date, by = "day")
-    
-    # Floor all dates to the appropriate time_unit
-    tryCatch({
-      date_seq <- unique(lubridate::floor_date(date_seq, unit = time_unit))
-    }, error = function(e) {
-      # If floor_date fails, just use existing dates
-      date_seq <- unique(df_agg$date)
-    })
-  }
-  
-  if (is.null(group_by)) {
-    # No grouping: simple completion
-    complete_df <- data.frame(date = date_seq)
-    df_agg <- dplyr::left_join(complete_df, df_agg, by = "date")
-  } else {
-    # With grouping: complete for each group
-    all_groups <- df_agg %>%
-      dplyr::select(dplyr::all_of(group_by)) %>%
-      dplyr::distinct()
-    
-    complete_df <- tidyr::expand_grid(
-      date = date_seq,
-      all_groups
-    )
-    
-    df_agg <- dplyr::left_join(complete_df, df_agg, 
-                               by = c("date", group_by))
-  }
-  
-  # Replace NA values with fill_value
-  value_cols <- setdiff(names(df_agg), c("date", group_by))
-  for (col in value_cols) {
-    df_agg[[col]][is.na(df_agg[[col]])] <- fill_value
-  }
-  
-  # Report how many periods were filled
-  if (verbose) {
-    n_filled <- sum(df_agg[[value_cols[1]]] == fill_value)
-    if (n_filled > 0) {
-      msg <- switch(lang,
-        "en" = paste0("Filled ", n_filled, " missing periods"),
-        "pt" = paste0("Preenchidos ", n_filled, " periodos faltantes"),
-        "es" = paste0("Rellenados ", n_filled, " periodos faltantes")
-      )
-      cli::cli_alert_info(msg)
-    }
-  }
-  
-  return(df_agg)
-}
 #' Recover sus_meta from an Arrow or DuckDB object
 #'
 #' Tries three sources in order:
@@ -2112,61 +2062,3 @@ get_time_unit_label <- function(time_unit, lang) {
   time_unit
 }
 
-#' Complete Time Series with Missing Periods
-#' @keywords internal
-#' @noRd
-complete_time_series <- function(df_agg, time_unit, group_by, fill_value = 0,
-                                 lang, verbose) {
-  if (verbose) {
-    msg <- switch(lang,
-      "en" = "Filling missing time periods...",
-      "pt" = "Preenchendo periodos faltantes...",
-      "es" = "Rellenando periodos faltantes..."
-    )
-    cli::cli_alert_info(msg)
-  }
-
-  min_date <- min(df_agg$date)
-  max_date <- max(df_agg$date)
-
-  if (time_unit == "season") {
-    date_seq <- sort(unique(df_agg$date))
-  } else {
-    date_seq <- tryCatch(
-      unique(lubridate::floor_date(seq(min_date, max_date, by = "day"),
-                                   unit = time_unit)),
-      error = function(e) unique(df_agg$date)
-    )
-  }
-
-  if (is.null(group_by)) {
-    complete_df <- data.frame(date = date_seq)
-    df_agg <- dplyr::left_join(complete_df, df_agg, by = "date")
-  } else {
-    all_groups <- df_agg |>
-      dplyr::select(dplyr::all_of(group_by)) |>
-      dplyr::distinct()
-
-    complete_df <- tidyr::expand_grid(date = date_seq, all_groups)
-    df_agg <- dplyr::left_join(complete_df, df_agg, by = c("date", group_by))
-  }
-
-  value_cols <- setdiff(names(df_agg), c("date", group_by))
-  for (col in value_cols) {
-    df_agg[[col]][is.na(df_agg[[col]])] <- fill_value
-  }
-
-  if (verbose) {
-    n_filled <- sum(df_agg[[value_cols[1]]] == fill_value)
-    if (n_filled > 0) {
-      msg <- switch(lang,
-        "en" = paste0("Filled ", n_filled, " missing periods"),
-        "pt" = paste0("Preenchidos ", n_filled, " periodos faltantes"),
-        "es" = paste0("Rellenados ", n_filled, " periodos faltantes")
-      )
-      cli::cli_alert_info(msg)
-    }
-  }
-
-  df_agg
-}

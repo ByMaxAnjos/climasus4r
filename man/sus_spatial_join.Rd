@@ -15,8 +15,10 @@ sus_spatial_join(
 )
 }
 \arguments{
-\item{df}{A \code{climasus_df} (non-\code{climasus_df} input, including a plain
-\code{data.frame}, errors) whose \code{sus_meta} stage is \code{"stand"} or later, with
+\item{df}{A \code{climasus_df}, or a lazy Arrow/DuckDB table from the pipeline: its
+rows are filtered to known municipalities before being loaded, since the
+result has one geometry per row (other inputs, including a plain
+\code{data.frame}, error) whose \code{sus_meta} stage is \code{"stand"} or later, with
 at least one row. It needs a geographic identifier column (see
 \code{join_col}); a \code{date} column is expected when the result is stored in the
 metadata. Created by \code{\link[=sus_data_import]{sus_data_import()}} -> \code{\link[=sus_data_clean_encoding]{sus_data_clean_encoding()}} ->

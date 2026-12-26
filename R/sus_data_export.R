@@ -5,7 +5,8 @@
 #' different use cases, including GeoArrow/GeoParquet for spatial data.
 #'
 #' @param df A data frame, `climasus_df` or `sf` object to export. Lazy
-#'   Arrow/DuckDB tables are not accepted (collect them first).
+#'   Arrow tables are written to Parquet in chunks, without loading them; the
+#'   other formats load the data first.
 #' @param file_path Character scalar, output path, e.g. `"output/data.rds"`.
 #'   Required. The extension is used to infer `format` when `format = NULL`.
 #'   Aborts if the file exists and `overwrite = FALSE`.
@@ -137,8 +138,11 @@ sus_data_export <- function(df,
   # ========================================================================
   # 1. INPUT VALIDATION
   # ========================================================================
-  if (!is.data.frame(df)) {
-    stop("df must be a data frame or sf object")
+  is_lazy <- !is.data.frame(df) && inherits(df, c(
+    "arrow_dplyr_query", "Dataset", "ArrowTabular", "Table", "tbl_lazy", "tbl_sql"
+  ))
+  if (!is.data.frame(df) && !is_lazy) {
+    stop("df must be a data frame, an sf object or a lazy Arrow/DuckDB table")
   }
   
   if (missing(file_path) || is.null(file_path)) {
@@ -159,6 +163,23 @@ sus_data_export <- function(df,
   # ========================================================================
   
   is_spatial <- inherits(df, "sf")
+
+  # sus_spatial_join() returns a table with one polygon per row, not an `sf`. In a
+  # plain table the polygons cannot be stored (and would repeat on every date);
+  # the municipality code is enough to map it again
+  if (!is_spatial && !is_lazy && !identical(tolower(tools::file_ext(file_path)), "rds")) {
+    geom_cols <- names(df)[vapply(df, inherits, logical(1), what = "sfc")]
+    if (length(geom_cols)) {
+      meta_in <- attr(df, "sus_meta")
+      df <- dplyr::as_tibble(df)[setdiff(names(df), geom_cols)]
+      attr(df, "sus_meta") <- NULL
+      if (!is.null(meta_in)) df <- new_climasus_df(df, meta_in)
+      if (verbose) cli::cli_alert_info(switch(lang,
+        en = "Polygons not saved: the file keeps the municipality code (code_muni).",
+        es = "Poligonos no guardados: el archivo mantiene el codigo del municipio (code_muni).",
+        "Poligonos nao salvos: o arquivo mantem o codigo do municipio (code_muni)."))
+    }
+  }
   
   if (is_spatial && verbose) {
     msg <- switch(lang,
@@ -263,6 +284,19 @@ sus_data_export <- function(df,
   }
   
   start_time <- Sys.time()
+
+  # Lazy input: Parquet is written in chunks, never holding the whole table in
+  # memory; the other formats need it loaded first
+  arrow_input <- is_lazy && inherits(df, c("arrow_dplyr_query", "Dataset", "ArrowTabular", "Table"))
+  if (is_lazy && !(arrow_input && format == "parquet")) {
+    meta_in <- .lazy_meta(df)
+    df <- dplyr::as_tibble(dplyr::collect(df))
+    if (!is.null(meta_in)) {
+      attr(df, "sus_meta") <- NULL
+      df <- new_climasus_df(df, utils::modifyList(meta_in, list(backend = "tibble")))
+    }
+    is_lazy <- FALSE
+  }
   
   # Export based on format
   if (format == "rds") {
@@ -278,17 +312,21 @@ sus_data_export <- function(df,
     # ======================================================================
     
     # Convert sf to regular data.frame if needed (geometries as WKT)
-    if (is_spatial) {
-      df_export <- df
-      df_export$geometry <- sf::st_as_text(df$geometry)
-      df_export <- as.data.frame(df_export)
-      class(df_export) <- "data.frame"
+    if (is_lazy) {
+      n_rows <- .write_parquet_lazy(df, file_path, ifelse(compress, "snappy", "uncompressed"))
     } else {
-      df_export <- df
+      if (is_spatial) {
+        df_export <- df
+        df_export$geometry <- sf::st_as_text(df$geometry)
+        df_export <- as.data.frame(df_export)
+        class(df_export) <- "data.frame"
+      } else {
+        df_export <- df
+      }
+
+      arrow::write_parquet(df_export, sink = file_path, 
+                           compression = ifelse(compress, "snappy", "uncompressed"))
     }
-    
-    arrow::write_parquet(df_export, sink = file_path, 
-                         compression = ifelse(compress, "snappy", "uncompressed"))
     
   } else if (format == "geoparquet") {
     # ======================================================================
@@ -349,6 +387,7 @@ sus_data_export <- function(df,
   }
   
   end_time <- Sys.time()
+  if (!is_lazy) n_rows <- nrow(df)
   export_time <- as.numeric(difftime(end_time, start_time, units = "secs"))
   
   # ========================================================================
@@ -386,8 +425,8 @@ sus_data_export <- function(df,
       as.character(utils::packageVersion("climasus4r")),
       error = function(e) "unknown"
     )
-    metadata$n_rows <- nrow(df)
-    metadata$n_cols <- ncol(df)
+    metadata$n_rows <- n_rows
+    metadata$n_cols <- length(names(df))
     metadata$column_names <- names(df)
     metadata$file_format <- format
     metadata$file_size_mb <- file_size_mb
@@ -473,11 +512,11 @@ sus_data_export <- function(df,
   
   if (verbose) {
     success_msg <- switch(lang,
-      "en" = paste0("Successfully exported ", format(nrow(df), big.mark = ","),
+      "en" = paste0("Successfully exported ", format(n_rows, big.mark = ","),
                    " rows to ", file_path),
-      "pt" = paste0("Exportados com sucesso ", format(nrow(df), big.mark = ","),
+      "pt" = paste0("Exportados com sucesso ", format(n_rows, big.mark = ","),
                    " registros para ", file_path),
-      "es" = paste0("Exportados exitosamente ", format(nrow(df), big.mark = ","),
+      "es" = paste0("Exportados exitosamente ", format(n_rows, big.mark = ","),
                    " registros a ", file_path)
     )
     cli::cli_alert_success(success_msg)
@@ -533,4 +572,48 @@ sus_data_export <- function(df,
 # String repeat operator
 `%s%` <- function(x, n) {
   paste(rep(x, n), collapse = "")
+}
+
+#' Write a lazy Arrow table to one Parquet file, in chunks
+#'
+#' The `climasus_df` attributes travel in the schema, as they do when a
+#' `climasus_df` is written, so sus_data_read() gives back the same object.
+#' @return Number of rows written.
+#' @keywords internal
+#' @noRd
+.write_parquet_lazy <- function(df, path, compression = "snappy", chunk = 500000L) {
+  meta <- .lazy_meta(df)
+  bare <- if (inherits(df, "arrow_dplyr_query")) df else dplyr::select(df, dplyr::everything())
+  class(bare) <- setdiff(class(bare), "climasus_dataset")
+  empty <- dplyr::as_tibble(dplyr::collect(utils::head(bare, 0L)))
+  if (!is.null(meta)) empty <- new_climasus_df(empty, utils::modifyList(meta, list(backend = "tibble")))
+
+  reader <- arrow::as_record_batch_reader(bare)
+  schema <- reader$schema$WithMetadata(arrow::as_arrow_table(empty)$schema$metadata)
+  part <- paste0(path, ".part")
+  out  <- arrow::FileOutputStream$create(part)
+  writer <- arrow::ParquetFileWriter$create(
+    schema, out,
+    properties = arrow::ParquetWriterProperties$create(names(schema), compression = compression)
+  )
+  total <- 0
+  held <- list(); n_held <- 0
+  flush <- function() {
+    if (n_held > 0) writer$WriteTable(do.call(arrow::arrow_table, held), chunk_size = chunk)
+    held <<- list(); n_held <<- 0
+  }
+  repeat {
+    batch <- reader$read_next_batch()
+    if (is.null(batch)) break
+    if (batch$num_rows == 0L) next
+    held[[length(held) + 1L]] <- batch
+    n_held <- n_held + batch$num_rows
+    total  <- total + batch$num_rows
+    if (n_held >= chunk) flush()
+  }
+  flush()
+  writer$Close()
+  out$close()
+  if (!file.rename(part, path)) stop("Could not write ", path)
+  total
 }

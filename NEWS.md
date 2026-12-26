@@ -1,5 +1,48 @@
 # climasus4r (development)
 
+* Fix: aggregating data that was already aggregated counted its rows, turning every value
+  into 1. `sus_data_aggregate()` now sums the existing count column (`n_obitos`,
+  `n_internacoes`, ...) and warns.
+
+* Counting rules (**results change for SIH**):
+    * `sus_data_aggregate()` no longer counts the monthly bills that continue a long stay (AIH
+      types 3 and 5) as new admissions. They repeat the original admission date, which inflated
+      counts (31% of ICD-10 chapter F in Minas Gerais, 2015-2018) and created false peaks in old
+      dates. Use `count_continuations = TRUE` for the previous behaviour. Sums are not affected.
+    * `sus_data_aggregate()` keeps only the months requested in `sus_data_import()`; see `period`.
+    * Every record left out is reported with its number, and written to the history. Incomplete
+      final months of SIH, impossible dates and ages, invalid municipalities and days far above
+      their neighbours are reported, never removed.
+    * `sus_data_aggregate(complete_dates = TRUE)` now covers the whole period imported (or `period`)
+      and every municipality chosen in the filter, including those with no case. It used to go only
+      from the first to the last case, in municipalities with at least one, which biased rates of
+      rare diseases. Months whose download failed are reported and never filled with zero.
+    * New `sus_data_check()` lists these checks at any point of the pipeline.
+    * The labels of the AIH type were swapped: 3 is "Continuacao" and 5 is "Longa permanencia".
+
+* `sus_grid_join()` gains `lag_days`: adds the `<variable>_lag<N>` columns that `sus_mod_dlnm()`
+  requires, which until now only existed for station data.
+* `sus_climate_plot_aggregate(plot_type = "ccf")` uses one value per date. With several
+  municipalities, lags used to run across municipalities instead of days.
+* `sus_mod_casecrossover()` and `sus_mod_its()` warn when there are several rows per date.
+* Performance with large data (tested with SIH):
+    * `sus_data_clean_encoding()` no longer loads the whole dataset when one column has invalid
+      accents: only the affected files are repaired, on disk, and the result stays lazy. The check
+      runs once per downloaded file (kept in `<cache_dir>/raw_utf8`; the originals are untouched).
+    * `sus_data_create_variables()` computes the age once per row in lazy mode, and decodes DATASUS
+      age codes (SINAN, SIM) without loading the data.
+    * `sus_data_plot_aggregate_ts()` adds up the rows of each date (and group/panel) before
+      plotting. **The epidemic, seasonal and heatmap plots now show the total per date; they used
+      to show the individual rows (one per municipality/group).** `mean_*`, `q95_*` and rates are
+      averaged. Data that already had one row per date gives the same plot. The plot is
+      no longer printed inside the function in non-interactive sessions.
+    * `sus_spatial_join()` and `sus_data_export()` accept lazy tables, and the municipality join
+      computes the bounding box once per municipality.
+* Fixes: `sus_spatial_join()` levels `"health_region"`, `"biomes"`, `"amazon"`,
+  `"conservation_units"` and `"semiarid"` failed; accents in the DOS code page (CP850) are now
+  recognised; valid UTF-8 values are no longer re-encoded when another value of the column is
+  invalid; grouped areas of the epidemic curve were stacked over each other's lines.
+
 * New `sus_data_filter_classification()`: drops discarded (and optionally inconclusive) SINAN
   notifications by final classification (`CLASSI_FIN`), handling pre- and post-2007 codings and the
   standardised labels in pt/en/es.

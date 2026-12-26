@@ -10,8 +10,10 @@
 #' SINASC); `level = "cep"` needs SIH or CNES, `"health_facilities"` needs CNES
 #' and `"neighborhood"` needs CNES or SIH.
 #'
-#' @param df A `climasus_df` (non-`climasus_df` input, including a plain
-#'   `data.frame`, errors) whose `sus_meta` stage is `"stand"` or later, with
+#' @param df A `climasus_df`, or a lazy Arrow/DuckDB table from the pipeline: its
+#'   rows are filtered to known municipalities before being loaded, since the
+#'   result has one geometry per row (other inputs, including a plain
+#'   `data.frame`, error) whose `sus_meta` stage is `"stand"` or later, with
 #'   at least one row. It needs a geographic identifier column (see
 #'   `join_col`); a `date` column is expected when the result is stored in the
 #'   metadata. Created by [sus_data_import()] -> [sus_data_clean_encoding()] ->
@@ -118,12 +120,16 @@ sus_spatial_join <- function(
   # 1. INPUT VALIDATION
   # ============================================================================
 
-  # Validate data frame
-  if (!is.data.frame(df)) {
-    cli::cli_abort("Input 'df' must be a data.frame.")
+  # Lazy inputs (Arrow, DuckDB) stay lazy until section 4: detection of the join
+  # column only needs the names, and the rows are filtered before being loaded
+  is_lazy <- !is.data.frame(df) && inherits(df, c(
+    "arrow_dplyr_query", "Dataset", "ArrowTabular", "Table", "tbl_lazy", "tbl_sql"
+  ))
+  if (!is.data.frame(df) && !is_lazy) {
+    cli::cli_abort("Input 'df' must be a data.frame or a lazy Arrow/DuckDB table.")
   }
 
-  if (nrow(df) == 0) {
+  if (!is_lazy && nrow(df) == 0) {
     cli::cli_abort("Input 'df' is empty (0 rows).")
   }
 
@@ -150,7 +156,7 @@ sus_spatial_join <- function(
   }
 
   # Check if data is climasus_df
-  if (inherits(df, "climasus_df")) {
+  if (inherits(df, "climasus_df") || (is_lazy && !is.null(.lazy_meta(df)))) {
 
     # Minimum required stage
     required_stage <- "stand"
@@ -354,6 +360,8 @@ sus_spatial_join <- function(
   # 4. CODE NORMALIZATION
   # ============================================================================
 
+  if (is_lazy) df <- .collect_for_join(df, join_col, level, cache_dir, use_cache, lang, verbose)
+
   # Convert join column to character
   df[[join_col]] <- as.character(df[[join_col]])
 
@@ -413,6 +421,9 @@ sus_spatial_join <- function(
 
     # Ensure code column is character
     spatial_df[[code_col_spatial]] <- as.character(spatial_df[[code_col_spatial]])
+    # Drop municipalities without geometry here (5,570 rows), not after the join
+    # (one geometry per data row)
+    spatial_df <- spatial_df[!is.na(sf::st_dimension(sf::st_geometry(spatial_df))), ]
     #Create code_muni with 7 digits for census integration
     spatial_df <- dplyr::mutate(spatial_df, code_muni_7 = code_muni)
     #Convert code_muni to 6 digits
@@ -446,11 +457,7 @@ sus_spatial_join <- function(
     spatial_df <- spatial_df %>% dplyr::arrange(.data[[code_col_spatial]])
 
     # Perform left join
-    result_sf <- dplyr::inner_join(
-      df,
-      spatial_df,
-      by = stats::setNames(code_col_spatial, join_col)
-    )
+    result_sf <- .join_munic_geometry(df, spatial_df, join_col, code_col_spatial)
 
     if (join_col != code_col_spatial) {
       names(result_sf)[names(result_sf) == join_col] <- code_col_spatial
@@ -459,10 +466,6 @@ sus_spatial_join <- function(
     # Convert to sf object
     result_sf <- result_sf %>% sf::st_as_sf()
 
-    # Remove rows with missing geometries (works regardless of whether the
-    # sf geometry column is named "geom" or "geometry")
-    result_sf <- result_sf %>%
-      dplyr::filter(!is.na(sf::st_dimension(sf::st_geometry(result_sf))))
   }
 
   if (level %in% c("cep", "health_facilities", "neighborhood")) {
@@ -564,11 +567,7 @@ sus_spatial_join <- function(
     spatial_df <- spatial_df %>% dplyr::arrange(.data[[code_col_spatial]])
 
     # Perform left join
-    result_sf <- dplyr::inner_join(
-      df,
-      spatial_df,
-      by = stats::setNames(code_col_spatial, join_col)
-    )
+    result_sf <- .join_munic_geometry(df, spatial_df, join_col, code_col_spatial)
 
     if (join_col != code_col_spatial) {
       names(result_sf)[names(result_sf) == join_col] <- code_col_spatial
@@ -605,29 +604,8 @@ sus_spatial_join <- function(
     spatial_var <- sf::st_as_sf(spatial_var)
     spatial_var <- sf::st_make_valid(spatial_var)
     
-    # ATENcaO: Regiao de Saude nao tem 'code_muni' no geobr. Cruzar so por Estado multiplica as linhas.
-    # Solucao: st_join otimizado usando os municipios unicos
-    all_centroids <- get_spatial_munic_centroids_cache(cache_dir, use_cache, lang, verbose)
-    unique_places  <- all_centroids[all_centroids$code_muni %in% result_sf$code_muni, ]
-    duck_result <- .duck_st_join(unique_places, spatial_var,
-                                 keep_cols = setdiff(names(spatial_var), attr(spatial_var, "sf_column")))
-    places_with_level <- if (!is.null(duck_result)) {
-      duck_result |>
-        dplyr::select(code_muni, dplyr::any_of(names(spatial_var))) |>
-        dplyr::distinct(code_muni, .keep_all = TRUE)
-    } else {
-      sf::st_join(unique_places, spatial_var, left = FALSE) |>
-        sf::st_drop_geometry() |>
-        dplyr::select(code_muni, dplyr::any_of(names(spatial_var))) |>
-        dplyr::distinct(code_muni, .keep_all = TRUE)
-    }
-
-    df_temp <- sf::st_drop_geometry(result_sf) %>%
-      dplyr::select(-dplyr::any_of(c("geom", "geometry"))) %>%
-      dplyr::inner_join(places_with_level, by = "code_muni")
-
-    join_keys <- setdiff(intersect(names(spatial_var), names(df_temp)), attr(spatial_var, "sf_column"))
-    result_sf <- dplyr::inner_join(spatial_var, df_temp, by = join_keys, relationship = "many-to-many")
+    # these layers have no municipality code: place each municipality by its centroid
+    result_sf <- .join_layer_by_centroid(result_sf, spatial_var, cache_dir, use_cache, lang, verbose)
   }
 
   if (level == "amazon") {
@@ -638,18 +616,8 @@ sus_spatial_join <- function(
     spatial_var <- sf::st_as_sf(spatial_var)
     spatial_var <- sf::st_make_valid(spatial_var)
 
-    all_centroids <- get_spatial_munic_centroids_cache(cache_dir, use_cache, lang, verbose)
-    unique_places  <- all_centroids[all_centroids$code_muni %in% result_sf$code_muni, ]
-    duck_result <- .duck_st_join(unique_places, spatial_var,
-                                 keep_cols = setdiff(names(spatial_var), attr(spatial_var, "sf_column")))
-    places_with_level <- if (!is.null(duck_result)) {
-      duck_result |> dplyr::select(code_muni, dplyr::any_of(names(spatial_var))) |> dplyr::distinct(code_muni, .keep_all = TRUE)
-    } else {
-      sf::st_join(unique_places, spatial_var, left = FALSE) |> sf::st_drop_geometry() |> dplyr::select(code_muni, dplyr::any_of(names(spatial_var))) |> dplyr::distinct(code_muni, .keep_all = TRUE)
-    }
-    df_temp <- sf::st_drop_geometry(result_sf) %>% dplyr::select(-dplyr::any_of(c("geom", "geometry"))) %>% dplyr::inner_join(places_with_level, by = "code_muni")
-    join_keys <- setdiff(intersect(names(spatial_var), names(df_temp)), attr(spatial_var, "sf_column"))
-    result_sf <- dplyr::inner_join(spatial_var, df_temp, by = join_keys, relationship = "many-to-many")
+    # these layers have no municipality code: place each municipality by its centroid
+    result_sf <- .join_layer_by_centroid(result_sf, spatial_var, cache_dir, use_cache, lang, verbose)
   }
 
   if (level == "semiarid") {
@@ -680,18 +648,8 @@ sus_spatial_join <- function(
     spatial_var <- sf::st_as_sf(spatial_var)
     spatial_var <- sf::st_make_valid(spatial_var)
 
-    all_centroids <- get_spatial_munic_centroids_cache(cache_dir, use_cache, lang, verbose)
-    unique_places  <- all_centroids[all_centroids$code_muni %in% result_sf$code_muni, ]
-    duck_result <- .duck_st_join(unique_places, spatial_var,
-                                 keep_cols = setdiff(names(spatial_var), attr(spatial_var, "sf_column")))
-    places_with_level <- if (!is.null(duck_result)) {
-      duck_result |> dplyr::select(code_muni, dplyr::any_of(names(spatial_var))) |> dplyr::distinct(code_muni, .keep_all = TRUE)
-    } else {
-      sf::st_join(unique_places, spatial_var, left = FALSE) |> sf::st_drop_geometry() |> dplyr::select(code_muni, dplyr::any_of(names(spatial_var))) |> dplyr::distinct(code_muni, .keep_all = TRUE)
-    }
-    df_temp <- sf::st_drop_geometry(result_sf) %>% dplyr::select(-dplyr::any_of(c("geom", "geometry"))) %>% dplyr::inner_join(places_with_level, by = "code_muni")
-    join_keys <- setdiff(intersect(names(spatial_var), names(df_temp)), attr(spatial_var, "sf_column"))
-    result_sf <- dplyr::inner_join(spatial_var, df_temp, by = join_keys, relationship = "many-to-many")
+    # these layers have no municipality code: place each municipality by its centroid
+    result_sf <- .join_layer_by_centroid(result_sf, spatial_var, cache_dir, use_cache, lang, verbose)
   }
 
   if (level == "conservation_units") { 
@@ -702,18 +660,8 @@ sus_spatial_join <- function(
     spatial_var$date <- NULL
     spatial_var <- sf::st_as_sf(spatial_var)
     spatial_var <- sf::st_make_valid(spatial_var)
-    all_centroids <- get_spatial_munic_centroids_cache(cache_dir, use_cache, lang, verbose)
-    unique_places  <- all_centroids[all_centroids$code_muni %in% result_sf$code_muni, ]
-    duck_result <- .duck_st_join(unique_places, spatial_var,
-                                 keep_cols = setdiff(names(spatial_var), attr(spatial_var, "sf_column")))
-    places_with_level <- if (!is.null(duck_result)) {
-      duck_result |> dplyr::select(code_muni, dplyr::any_of(names(spatial_var))) |> dplyr::distinct(code_muni, .keep_all = TRUE)
-    } else {
-      sf::st_join(unique_places, spatial_var, left = FALSE) |> sf::st_drop_geometry() |> dplyr::select(code_muni, dplyr::any_of(names(spatial_var))) |> dplyr::distinct(code_muni, .keep_all = TRUE)
-    }
-    df_temp <- sf::st_drop_geometry(result_sf) %>% dplyr::select(-dplyr::any_of(c("geom", "geometry"))) %>% dplyr::inner_join(places_with_level, by = "code_muni")
-    join_keys <- setdiff(intersect(names(spatial_var), names(df_temp)), attr(spatial_var, "sf_column"))
-    result_sf <- dplyr::inner_join(spatial_var, df_temp, by = join_keys, relationship = "many-to-many")
+    # these layers have no municipality code: place each municipality by its centroid
+    result_sf <- .join_layer_by_centroid(result_sf, spatial_var, cache_dir, use_cache, lang, verbose)
   }
 
   if (level == "disaster_risk_area") { 
@@ -865,7 +813,8 @@ sus_spatial_join <- function(
   # Remove rows with missing geometries
   #result_sf <- result_sf %>% dplyr::filter(!is.na(sf::st_dimension(.data$geom)))
 
-  time_unit <- sus_meta(result_sf, "temporal")$resolution
+  # layers joined on the left return a plain sf, without sus_meta
+  time_unit <- attr(result_sf, "sus_meta")$temporal$resolution
   if(is.null(time_unit)){time_unit <- "day"}
 
   if (!inherits(result_sf, "climasus_df")) {
@@ -919,11 +868,94 @@ sus_spatial_join <- function(
 # ============================================================================
 
 
+#' Inner join of data rows with the municipality layer
+#'
+#' Same result as `dplyr::inner_join(df, spatial_df)`, but the bounding box is
+#' computed over the municipalities found, not over one polygon per data row
+#' (17 of 21 seconds with 2 million rows).
+#' @keywords internal
+#' @noRd
+.join_munic_geometry <- function(df, spatial_df, join_col, code_col) {
+  by <- stats::setNames(code_col, join_col)
+  if (!inherits(spatial_df, "sf") || anyDuplicated(spatial_df[[code_col]])) {
+    return(dplyr::inner_join(df, spatial_df, by = by))
+  }
+  geom_col <- attr(spatial_df, "sf_column")
+  geom <- sf::st_geometry(spatial_df)
+  out <- dplyr::inner_join(df, sf::st_drop_geometry(spatial_df), by = by)
+  if (geom_col %in% names(out)) return(dplyr::inner_join(df, spatial_df, by = by))
+  idx <- match(out[[join_col]], spatial_df[[code_col]])
+  full <- unclass(geom)[idx]
+  attributes(full) <- attributes(geom)[setdiff(names(attributes(geom)), c("names", "bbox"))]
+  attr(full, "bbox") <- sf::st_bbox(geom[unique(idx)])
+  out[[geom_col]] <- full
+  out
+}
+
+#' Add the polygon of a layer (biome, health region, ...) to each data row
+#'
+#' Each municipality gets the layer polygon that contains its centroid.
+#' @keywords internal
+#' @noRd
+.join_layer_by_centroid <- function(result_sf, layer, cache_dir, use_cache, lang, verbose) {
+  layer$.layer_id <- seq_len(nrow(layer))
+  centroids <- get_spatial_munic_centroids_cache(cache_dir, use_cache, lang, verbose)
+  centroids <- centroids[centroids$code_muni %in% result_sf$code_muni, "code_muni"]
+  centroids <- sf::st_transform(centroids, sf::st_crs(layer))
+  places <- suppressMessages(sf::st_join(centroids, layer[".layer_id"], left = FALSE)) |>
+    sf::st_drop_geometry() |>
+    dplyr::distinct(.data$code_muni, .keep_all = TRUE)
+  rows <- dplyr::as_tibble(result_sf) |>
+    dplyr::select(-dplyr::any_of(c("geom", "geometry"))) |>
+    dplyr::inner_join(places, by = "code_muni")
+  attr(rows, "sus_meta") <- NULL
+  out <- .join_munic_geometry(rows, layer, ".layer_id", ".layer_id")
+  out$.layer_id <- NULL
+  sf::st_as_sf(out)
+}
+
+#' Load a lazy table for the spatial join, bringing only rows that can match
+#'
+#' The result has one geometry per row, so it must end up in memory. Rows
+#' without a known municipality would be dropped by the join: they are filtered
+#' by Arrow/DuckDB, before loading.
+#' @keywords internal
+#' @noRd
+.collect_for_join <- function(df, join_col, level, cache_dir, use_cache, lang, verbose) {
+  meta <- .lazy_meta(df)
+  if (level != "cep") {
+    munis <- get_spatial_munic_cache(
+      level = "munic", cache_dir = path.expand(cache_dir), use_cache = use_cache,
+      lang = lang, verbose = FALSE
+    )
+    codes <- unique(substr(as.character(munis$code_muni), 1L, 6L))
+    df <- dplyr::filter(df, as.character(.data[[join_col]]) %in% !!codes)
+  }
+  n <- as.numeric(dplyr::collect(dplyr::summarise(dplyr::ungroup(df), n = dplyr::n()))$n)
+  if (n == 0) cli::cli_abort("Input 'df' is empty (0 rows).")
+  if (verbose && n > 1e6) {
+    n_txt <- format(n, big.mark = ",", scientific = FALSE)
+    cli::cli_alert_warning(switch(lang,
+      en = "{n_txt} rows will be loaded with their geometry. Running sus_data_aggregate() first is much lighter.",
+      es = "Se cargaran {n_txt} filas con su geometria. Ejecutar sus_data_aggregate() antes es mucho mas liviano.",
+      "{n_txt} linhas serao carregadas com a geometria. Rodar sus_data_aggregate() antes e bem mais leve."))
+  }
+  # collect() on a climasus_dataset resets the stage to "import": keep ours
+  out <- dplyr::as_tibble(dplyr::collect(df))
+  attr(out, "sus_meta") <- NULL
+  new_climasus_df(out, utils::modifyList(meta, list(backend = "tibble")))
+}
+
 #' Cache municipality centroids (point sf) for spatial joins.
 #' Computed once from the polygon cache; stored as GeoParquet or GPKG.
 #' @keywords internal
 #' @noRd
 get_spatial_munic_centroids_cache <- function(cache_dir, use_cache, lang, verbose) {
+  # the layer has 7-digit numeric codes; the joined data uses 6-digit text
+  as_code6 <- function(x) {
+    x$code_muni <- substr(as.character(x$code_muni), 1L, 6L)
+    x
+  }
   use_sfarrow <- requireNamespace("sfarrow", quietly = TRUE)
   centroid_file <- file.path(
     cache_dir,
@@ -935,7 +967,7 @@ get_spatial_munic_centroids_cache <- function(cache_dir, use_cache, lang, verbos
       if (use_sfarrow) sfarrow::st_read_parquet(centroid_file)
       else             sf::st_as_sf(sf::st_read(centroid_file, quiet = TRUE))
     }, error = function(e) NULL)
-    if (!is.null(result)) return(result)
+    if (!is.null(result)) return(as_code6(result))
   }
 
   munic_poly <- get_spatial_munic_cache("munic", cache_dir, use_cache, lang, verbose)
@@ -950,46 +982,9 @@ get_spatial_munic_centroids_cache <- function(cache_dir, use_cache, lang, verbos
                                     quiet = TRUE, delete_dsn = TRUE)
     }, error = function(e) NULL)
   }
-  munic_centroids
+  as_code6(munic_centroids)
 }
 
-
-#' Spatial join (point-in-polygon) via DuckDB spatial extension.
-#' Returns NULL invisibly if DuckDB spatial is unavailable or fails.
-#' Falls back to sf::st_join in the caller.
-#' @keywords internal
-#' @noRd
-.duck_st_join <- function(pts_sf, poly_sf, keep_cols) {
-  if (!requireNamespace("duckdb", quietly = TRUE) ||
-      !requireNamespace("DBI",    quietly = TRUE)) return(invisible(NULL))
-  tryCatch({
-    con <- DBI::dbConnect(duckdb::duckdb(), dbdir = ":memory:")
-    on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
-
-    DBI::dbExecute(con, "LOAD spatial;")
-
-    pts_df  <- sf::st_drop_geometry(pts_sf)
-    pts_df$.__geom_wkt <- sf::st_as_text(sf::st_geometry(pts_sf))
-    poly_df <- sf::st_drop_geometry(poly_sf)
-    poly_df$.__geom_wkt <- sf::st_as_text(sf::st_geometry(poly_sf))
-
-    DBI::dbWriteTable(con, "pts",  pts_df,  overwrite = TRUE)
-    DBI::dbWriteTable(con, "poly", poly_df, overwrite = TRUE)
-
-    keep_sql <- paste(paste0("poly.", keep_cols), collapse = ", ")
-    result <- DBI::dbGetQuery(con, sprintf("
-      SELECT pts.*, %s
-      FROM pts
-      LEFT JOIN poly
-        ON ST_Within(
-             ST_GeomFromText(pts.__geom_wkt),
-             ST_GeomFromText(poly.__geom_wkt)
-           )
-    ", keep_sql))
-    result[[".__geom_wkt"]] <- NULL
-    result  # data.frame -- callers drop geometry anyway
-  }, error = function(e) invisible(NULL))
-}
 
 
 #' Get Spatial Municipality Data with Caching

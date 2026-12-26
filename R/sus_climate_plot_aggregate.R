@@ -739,6 +739,16 @@ sus_climate_plot_aggregate <- function(
   x_ts <- df[[col]]
   y_ts <- as.numeric(df[[outcome_col]])
 
+  # One value per date: with several municipalities, "one lag" would be the next
+  # municipality in the table, not the next day
+  if ("date" %in% names(df) && anyDuplicated(df$date)) {
+    day  <- as.Date(df$date)
+    x_ts <- as.numeric(tapply(x_ts, day, mean, na.rm = TRUE))
+    y_ts <- as.numeric(tapply(y_ts, day, sum, na.rm = TRUE))
+  } else if ("date" %in% names(df)) {
+    o <- order(df$date); x_ts <- x_ts[o]; y_ts <- y_ts[o]
+  }
+
   # Remove rows with NA
   ok   <- !is.na(x_ts) & !is.na(y_ts)
   x_ts <- x_ts[ok]; y_ts <- y_ts[ok]

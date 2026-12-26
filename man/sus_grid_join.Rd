@@ -10,7 +10,8 @@ sus_grid_join(
   by = c("code_muni", "date"),
   type_out = NULL,
   lang = "pt",
-  verbose = TRUE
+  verbose = TRUE,
+  lag_days = NULL
 )
 }
 \arguments{
@@ -38,6 +39,13 @@ the result; \code{NULL} inherits the type of \code{grid_data} (or \code{"grid"} 
 \code{"es"}; other values error.}
 
 \item{verbose}{Logical scalar. Print progress messages. Default \code{TRUE}.}
+
+\item{lag_days}{\code{NULL} (default) or non-negative integers. Also adds the value
+of each environmental variable on previous days, as \verb{<variable>_lag<N>}
+columns (\code{lag0} is the same day). A single number is the maximum: \code{21} gives
+lags 0 to 21, as \code{\link[=sus_mod_dlnm]{sus_mod_dlnm()}} needs; a vector gives exactly those lags.
+The values come from \code{grid_data}, per municipality, so let it start at least
+that many days before \code{health_data}. Sets \code{type = "distributed_lag"}.}
 }
 \value{
 A \code{climasus_df} with all columns from \code{health_data} plus the

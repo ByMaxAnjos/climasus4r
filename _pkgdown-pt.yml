@@ -77,6 +77,7 @@ reference:
     desc: "Agregação de séries temporais e junção com malhas geográficas e demograficas"
     contents:
       - sus_data_aggregate
+      - sus_data_check
       - sus_spatial_join
       - sus_census_join
       - sus_socio_compute_indicators

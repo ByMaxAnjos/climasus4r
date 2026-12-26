@@ -79,6 +79,7 @@ reference:
     desc: "Agregación de series temporales y unión con datos geográficos y demograficas"
     contents:
       - sus_data_aggregate
+      - sus_data_check
       - sus_spatial_join
       - sus_census_join
       - sus_socio_compute_indicators
