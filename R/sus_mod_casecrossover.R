@@ -542,8 +542,6 @@ sus_mod_casecrossover <- function(
   }
 }
 
-#' @keywords internal
-#' @noRd
 #' Conditional Poisson with many strata
 #'
 #' Same estimates as a Poisson model with one term per stratum, without
