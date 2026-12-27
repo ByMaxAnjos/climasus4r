@@ -301,6 +301,8 @@ sus_grid_era5 <- function(
                                        "filename", "url", "cache_path")])
 
   n_files <- nrow(file_manifest)
+  sizes <- unlist(lapply(unique(file_manifest$year), .era5_zenodo_sizes))
+  file_manifest$size <- unname(sizes[file_manifest$filename])
   if (verbose) {
     cli::cli_alert_info(glue::glue(msg$download_start, n_files = n_files))
   }
@@ -320,7 +322,8 @@ sus_grid_era5 <- function(
           cache_path = file_manifest$cache_path[i],
           use_cache  = use_cache,
           verbose    = verbose,
-          msg        = msg
+          msg        = msg,
+          expected_size = file_manifest$size[i]
         )
       },
       .options = furrr::furrr_options(seed = TRUE)
@@ -332,7 +335,8 @@ sus_grid_era5 <- function(
         cache_path = file_manifest$cache_path[i],
         use_cache  = use_cache,
         verbose    = verbose,
-        msg        = msg
+        msg        = msg,
+        expected_size = file_manifest$size[i]
       )
     })
   }
@@ -726,14 +730,32 @@ sus_grid_era5 <- function(
   )
 }
 
+# File sizes of one year, from the Zenodo record; NULL if unavailable (offline)
+.era5_zenodo_sizes <- function(year) {
+  if (!requireNamespace("jsonlite", quietly = TRUE)) return(NULL)
+  url <- sprintf("https://zenodo.org/api/records/%d",
+                 .era5_zenodo_ids[as.character(year)])
+  tryCatch({
+    files <- suppressWarnings(jsonlite::fromJSON(url))$files
+    stats::setNames(as.numeric(files$size), files$key)
+  }, error = function(e) NULL)
+}
+
 #' Download one NetCDF file, using cache if available
 #' @keywords internal
 #' @noRd
-.era5_download_file <- function(url, cache_path, use_cache, verbose, msg) {
+.era5_download_file <- function(url, cache_path, use_cache, verbose, msg,
+                                expected_size = NULL) {
   filename <- basename(cache_path)
 
+  complete <- function(path) {
+    file.exists(path) && file.size(path) > 0 &&
+      (length(expected_size) != 1 || is.na(expected_size) ||
+         file.size(path) == expected_size)
+  }
+
   # Cache hit
-  if (use_cache && file.exists(cache_path) && file.size(cache_path) > 0) {
+  if (use_cache && complete(cache_path)) {
     if (verbose) {
       cli::cli_alert_success(glue::glue(msg$cache_hit, filename = filename))
     }
@@ -752,26 +774,29 @@ sus_grid_era5 <- function(
 
   old_opts <- options(timeout = max(3600, getOption("timeout")))  # files are ~85 MB; default 60 s fails
   on.exit(options(old_opts), add = TRUE)
-  # Download
+  # Download to a temporary file: an error, warning or interrupt leaves no
+  # partial file in the cache
+  tmp <- paste0(cache_path, ".part")
+  on.exit(unlink(tmp), add = TRUE)
+  fail <- function(e) {
+    cli::cli_warn(glue::glue(msg$download_error,
+                             filename = filename, err = conditionMessage(e)))
+    NA_character_
+  }
   tryCatch({
     utils::download.file(
       url      = url,
-      destfile = cache_path,
+      destfile = tmp,
       mode     = "wb",
       quiet    = !verbose,
       method   = "auto"
     )
+    if (!complete(tmp) || !file.rename(tmp, cache_path)) stop("incomplete file")
     if (verbose) {
       cli::cli_alert_success(glue::glue(msg$download_done, filename = filename))
     }
     cache_path
-  }, error = function(e) {
-    # Remove partial file on failure
-    if (file.exists(cache_path)) unlink(cache_path)
-    cli::cli_warn(glue::glue(msg$download_error,
-                             filename = filename, err = conditionMessage(e)))
-    NA_character_
-  })
+  }, error = fail, warning = fail)
 }
 
 #' Extract raster layers from one monthly NetCDF and aggregate to municipalities

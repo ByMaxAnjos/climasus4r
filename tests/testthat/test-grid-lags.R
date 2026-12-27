@@ -45,10 +45,9 @@ test_that("cross-correlation follows days, not municipalities", {
                        list(stage = "climate", type = "era5_land", backend = "tibble"))
   p <- suppressMessages(sus_climate_plot_aggregate(d, outcome_col = "n_internacoes", climate_cols = "rainfall_mm", plot_type = "ccf", max_lag = 21, verbose = FALSE))
   expect_equal(abs(p$data$lag_val[which.max(p$data$acf_val)]), 7)
-  cat("sinal da defasagem:", p$data$lag_val[which.max(p$data$acf_val)], "\n")
 })
 
-test_that("single-series models warn about several rows per date", {
+test_that("ITS warns about several rows per date", {
   p <- panel(); d <- sus_grid_join(p$h, p$g, verbose = FALSE)
-  expect_warning(try(suppressMessages(sus_mod_casecrossover(d, "n_internacoes", "rainfall_mm", verbose = FALSE)), silent = TRUE), "linhas por data")
+  expect_warning(try(suppressMessages(sus_mod_its(d, "n_internacoes", interruption_dates = "2015-01-20", verbose = FALSE)), silent = TRUE), "linhas por data")
 })

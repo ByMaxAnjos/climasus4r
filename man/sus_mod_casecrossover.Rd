@@ -20,12 +20,12 @@ sus_mod_casecrossover(
 }
 \arguments{
 \item{data}{A \code{climasus_df}, tibble or \code{data.frame} with one row per day
-for a single location/series (typically the output of
-\code{\link[=sus_climate_aggregate]{sus_climate_aggregate()}} or \code{\link[=sus_data_aggregate]{sus_data_aggregate()}} joined with climate
-data). Must contain a column named exactly \code{date} (Date or coercible),
-the outcome column and the exposure column. Rows are sorted by date and
-lags are taken by row position, so the series must be complete (no
-missing days) and must not stack several cities. Other classes error.}
+(typically the output of \code{\link[=sus_climate_aggregate]{sus_climate_aggregate()}} or \code{\link[=sus_grid_join]{sus_grid_join()}}),
+or one row per day and municipality (\code{code_muni}). With several
+municipalities, lags are taken within each one and each is compared only
+with itself, in the same month. Must contain a column named exactly \code{date},
+the outcome column and the exposure column. Lags are taken by row position,
+so the series must have no missing days. Other classes error.}
 
 \item{outcome_col}{Character scalar. Name of the daily outcome count
 column (e.g. \code{"n_obitos"}, \code{"n_internacoes"}). Default \code{"n_obitos"}.

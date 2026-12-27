@@ -1,5 +1,11 @@
 # climasus4r (development)
 
+* Fix: `sus_grid_era5()` kept partially downloaded files as valid cache, so months could be missing.
+  Downloads now go to a temporary file and cached files are checked against the size on Zenodo;
+  incomplete ones are downloaded again.
+* New `sus_grid_brdwgd()`: daily municipal temperature, rainfall, humidity, wind, radiation and ETo
+  from BR-DWGD 3.2.3 (zonal statistics by R. Saldanha, Zenodo), 1961 to 20 March 2024. Reads only the
+  requested states and years, without downloading rasters.
 * Fix: aggregating data that was already aggregated counted its rows, turning every value
   into 1. `sus_data_aggregate()` now sums the existing count column (`n_obitos`,
   `n_internacoes`, ...) and warns.
@@ -24,7 +30,9 @@
   requires, which until now only existed for station data.
 * `sus_climate_plot_aggregate(plot_type = "ccf")` uses one value per date. With several
   municipalities, lags used to run across municipalities instead of days.
-* `sus_mod_casecrossover()` and `sus_mod_its()` warn when there are several rows per date.
+* `sus_mod_casecrossover()` accepts several municipalities: lags are taken within each one and each is
+  compared with itself in the same month (conditional Poisson). It used to shift rows across
+  municipalities. `sus_mod_its()` warns when there are several rows per date.
 * Performance with large data (tested with SIH):
     * `sus_data_clean_encoding()` no longer loads the whole dataset when one column has invalid
       accents: only the affected files are repaired, on disk, and the result stays lazy. The check

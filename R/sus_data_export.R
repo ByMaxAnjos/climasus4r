@@ -173,6 +173,7 @@ sus_data_export <- function(df,
       meta_in <- attr(df, "sus_meta")
       df <- dplyr::as_tibble(df)[setdiff(names(df), geom_cols)]
       attr(df, "sus_meta") <- NULL
+      if (!is.null(meta_in)) meta_in$spatial <- FALSE
       if (!is.null(meta_in)) df <- new_climasus_df(df, meta_in)
       if (verbose) cli::cli_alert_info(switch(lang,
         en = "Polygons not saved: the file keeps the municipality code (code_muni).",

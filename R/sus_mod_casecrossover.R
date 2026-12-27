@@ -144,12 +144,12 @@ utils::globalVariables(c(
 #'   (e.g., `lag = 0:6` is the "lag 0-6" or "mean temperature over 7 days").
 #'
 #' @param data A `climasus_df`, tibble or `data.frame` with one row per day
-#'   for a single location/series (typically the output of
-#'   [sus_climate_aggregate()] or [sus_data_aggregate()] joined with climate
-#'   data). Must contain a column named exactly `date` (Date or coercible),
-#'   the outcome column and the exposure column. Rows are sorted by date and
-#'   lags are taken by row position, so the series must be complete (no
-#'   missing days) and must not stack several cities. Other classes error.
+#'   (typically the output of [sus_climate_aggregate()] or [sus_grid_join()]),
+#'   or one row per day and municipality (`code_muni`). With several
+#'   municipalities, lags are taken within each one and each is compared only
+#'   with itself, in the same month. Must contain a column named exactly `date`,
+#'   the outcome column and the exposure column. Lags are taken by row position,
+#'   so the series must have no missing days. Other classes error.
 #' @param outcome_col Character scalar. Name of the daily outcome count
 #'   column (e.g. `"n_obitos"`, `"n_internacoes"`). Default `"n_obitos"`.
 #'   Errors if absent or if it has no value > 0.
@@ -334,14 +334,22 @@ sus_mod_casecrossover <- function(
   }
 
   lag <- as.integer(lag)
-  if ("date" %in% names(df) && anyDuplicated(as.data.frame(df)$date)) .tag_warn(.chk("many_rows", "why", if (lang %in% c("en", "es")) lang else "pt"))
+  # Several municipalities: each one is compared with itself in the same month
+  place <- NULL
+  if (anyDuplicated(df$date)) {
+    place <- intersect(c("code_muni", resolve_geo_col(names(df), NULL)), names(df))[1L]
+    if (is.na(place) || anyDuplicated(df[c("date", place)])) {
+      place <- NULL
+      .tag_warn(.chk("many_rows", "why", lang))
+    }
+  }
 
   if (method == "clogit")
     cli::cli_alert_warning(.sccl("warn_clogit_binary", lang))
 
   # 5. Build analysis dataset
   df_analysis <- .scc_build_dataset(
-    df, outcome_col, exposure_col, covariates, stratum, lag
+    df, outcome_col, exposure_col, covariates, stratum, lag, place
   )
 
   n_obs    <- nrow(df_analysis)
@@ -365,14 +373,20 @@ sus_mod_casecrossover <- function(
   # 6. Fit model
   if (verbose) cli::cli_alert_info(.sccl("step_fit", lang, method = method))
 
-  model <- .scc_fit(df_analysis, covariates, method, family)
+  model <- if (!is.null(place) && method == "conditional_poisson") {
+    .scc_fit_conditional(df_analysis, covariates, family)
+  } else {
+    .scc_fit(df_analysis, covariates, method, family)
+  }
 
   # 7. Extract OR table
   z_crit  <- stats::qnorm(1 - alpha / 2)
   or_tbl  <- .scc_extract_or(model, method, lag, z_crit)
 
   # 8. Diagnostics
-  disp_ratio <- if (method == "conditional_poisson") {
+  disp_ratio <- if (inherits(model, "climasus_condpois")) {
+    round(model$dispersion, 3)
+  } else if (method == "conditional_poisson") {
     tryCatch({
       sm <- summary(model)
       if (!is.null(sm$dispersion)) round(sm$dispersion, 3) else NA_real_
@@ -433,9 +447,10 @@ sus_mod_casecrossover <- function(
 #' @keywords internal
 #' @noRd
 .scc_build_dataset <- function(df, outcome_col, exposure_col, covariates,
-                                stratum, lag) {
+                                stratum, lag, place = NULL) {
   # Include the custom stratum column when it is not a keyword
   extra_cols <- c(
+    place,
     covariates %||% character(0),
     if (!stratum %in% c("month", "week")) stratum else character(0)
   )
@@ -456,7 +471,10 @@ sus_mod_casecrossover <- function(
 
   # Lag creation
   x <- df$exposure_raw
-  make_lag_vec <- function(v, k) c(rep(NA_real_, k), head(v, length(v) - k))
+  shift <- function(v, k) c(rep(NA_real_, k), head(v, length(v) - k))
+  make_lag_vec <- if (is.null(place)) shift else {
+    function(v, k) stats::ave(v, df[[place]], FUN = function(z) shift(z, k))
+  }
 
   if (length(lag) == 1L) {
     df$exposure_val <- make_lag_vec(x, lag)
@@ -476,6 +494,7 @@ sus_mod_casecrossover <- function(
   } else {
     as.character(df[[stratum]])
   }
+  if (!is.null(place)) df$stratum_id <- paste(df[[place]], df$stratum_id)
 
   # Drop exposure_raw and NAs; keep only needed columns
   keep <- c("date", "outcome_val", "exposure_val", "stratum_id",
@@ -525,12 +544,55 @@ sus_mod_casecrossover <- function(
 
 #' @keywords internal
 #' @noRd
+#' Conditional Poisson with many strata
+#'
+#' Same estimates as a Poisson model with one term per stratum, without
+#' estimating those terms (142 municipalities x 132 months would be 18,744
+#' coefficients). Strata without cases carry no information and are dropped.
+#' Armstrong et al. (2014), BMC Med Res Methodol 14:122.
+#' @keywords internal
+#' @noRd
+.scc_fit_conditional <- function(d, covariates, family) {
+  total <- rowsum(d$outcome_val, d$stratum_id)[, 1L]
+  d <- d[d$stratum_id %in% names(total)[total > 0], ]
+  s <- match(d$stratum_id, unique(d$stratum_id))
+  y <- d$outcome_val
+  n <- rowsum(y, s)[, 1L]
+  vars <- c("exposure_val", covariates)
+  if (!all(vapply(d[vars], is.numeric, logical(1L)))) cli::cli_abort("With several municipalities, {.arg covariates} must be numeric.")
+  x <- scale(as.matrix(d[vars]), scale = FALSE)
+  beta <- rep(0, ncol(x))
+  for (i in seq_len(50L)) {
+    eta  <- drop(x %*% beta)
+    w    <- exp(eta - stats::ave(eta, s, FUN = max))
+    p    <- w / rowsum(w, s)[s, 1L]
+    mu   <- n[s] * p
+    xbar <- rowsum(p * x, s)
+    info <- crossprod(x, mu * x) - crossprod(xbar, n * xbar)
+    step <- tryCatch(drop(solve(info, crossprod(x, y - mu))), error = function(e) {
+      cli::cli_abort("The exposure does not vary within the strata: nothing to compare.")
+    })
+    beta <- beta + step
+    if (max(abs(step)) < 1e-9) break
+  }
+  if (i == 50L) .tag_warn("sus_mod_casecrossover(): no convergence")
+  df_res <- length(y) - length(n) - length(beta)
+  phi <- if (identical(family, "poisson")) 1 else sum((y - mu)^2 / mu) / df_res
+  se  <- sqrt(diag(solve(info)) * phi)
+  t   <- beta / se
+  pv  <- if (identical(family, "poisson")) 2 * stats::pnorm(-abs(t)) else 2 * stats::pt(-abs(t), df_res)
+  coefs <- cbind(Estimate = beta, `Std. Error` = se, `t value` = t, `Pr(>|t|)` = pv)
+  rownames(coefs) <- vars
+  structure(list(coefficients = coefs, dispersion = phi, df.residual = df_res,
+                 n_strata_with_cases = length(n), n_events = sum(y)), class = "climasus_condpois")
+}
+
 .scc_extract_or <- function(model, method, lag, z_crit) {
   lag_spec <- if (length(lag) == 1L) as.character(lag) else
     paste0(min(lag), "-", max(lag))
 
   if (method == "conditional_poisson") {
-    sm      <- summary(model)$coefficients
+    sm      <- if (inherits(model, "climasus_condpois")) model$coefficients else summary(model)$coefficients
     p_col   <- if ("Pr(>|t|)" %in% colnames(sm)) "Pr(>|t|)" else "Pr(>|z|)"
     if (!"exposure_val" %in% rownames(sm)) return(tibble::tibble())
     est     <- sm["exposure_val", "Estimate"]
