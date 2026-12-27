@@ -14,7 +14,7 @@
 #'   \item **Multi-target support**: Impute one, many, or ALL known INMET variables in a single call
 #'   \item **Station-wise modeling**: Separate model per station per variable
 #'   \item **Temporal features**: Automatic creation of lags and rolling statistics
-#'   \item **Quality control**: Stations with >`quality_threshold` missing (per variable) are excluded
+#'   \item **Quality control**: Stations with >`quality_threshold` missing (per variable) are not imputed
 #'   \item **Parallel processing**: Stations processed in parallel; workers resolved once and
 #'         reused across all variable iterations
 #'   \item **Evaluation mode**: Assess accuracy by creating artificial gaps
@@ -122,7 +122,7 @@
 #' `df`, imputed values in each `target_var` and one logical flag column
 #' `is_imputed_<var>` per variable. `sus_meta()` records the source,
 #' imputed variables, per-variable imputation stats and `quality_threshold`.
-#' Stations that fail the quality threshold are **removed** from the output
+#' Stations that fail the quality threshold are kept as they are (gaps stay `NA`)
 #' (see Methodological Notes).
 #'
 #' **Evaluation mode** (`run_evaluation = TRUE`): a plain **named list** (one
@@ -622,10 +622,8 @@
       }
 
       # Update with imputed values and flag status
-      # NOVO: Remove estações ruins do df_filled ANTES de atualizar
-      df_filled <- df_filled %>%
-        dplyr::filter(!!rlang::sym(station_col) %in% valid_stations_v)
-
+      # Stations skipped for this variable keep their rows (gaps stay NA): dropping them
+      # here threw away every other variable too, and accumulated over target_var
       # No merge, converter para o tipo original
 
       df_filled <- df_filled %>%

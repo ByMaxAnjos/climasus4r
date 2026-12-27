@@ -481,7 +481,8 @@ sus_climate_compute_indicators <- function(
       use_cache = use_cache,
       lang = lang,
       verbose = verbose) %>%
-    sf::st_drop_geometry()
+    sf::st_drop_geometry() %>%
+    .one_row_per_station()
   
   result <- dplyr::left_join(result, station_meta, by = c("station_code"))
   # ===========================================================================
@@ -520,6 +521,16 @@ sus_climate_compute_indicators <- function(
       length(indicators)))
 
   result
+}
+
+#' Coastal stations fall on two climate polygons (land and sea): keep one row,
+#' the land one, or every record of those stations is duplicated by the join
+#' @keywords internal
+#' @noRd
+.one_row_per_station <- function(meta) {
+  sea <- meta$zona_climatica %in% c("Massa d'\u00e1gua", "Zona Econ\u00f4mica Exclusiva")
+  meta <- meta[order(sea), , drop = FALSE]
+  meta[!duplicated(meta$station_code), , drop = FALSE]
 }
 
 # ============================================================================

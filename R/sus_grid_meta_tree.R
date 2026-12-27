@@ -227,9 +227,29 @@ sus_grid_meta_tree <- function(
   keys <- .meta_tree_quadkeys(bb[1], bb[2], bb[3], bb[4])
   if (verbose) cli::cli_alert_info(glue::glue(msg$streaming, n = length(keys)))
 
+  # a stalled connection must fail instead of hanging (no cap on total time)
+  gdal_env <- c(GDAL_HTTP_CONNECTTIMEOUT = "30", GDAL_HTTP_LOW_SPEED_TIME = "60",
+                GDAL_HTTP_LOW_SPEED_LIMIT = "1000", GDAL_HTTP_MAX_RETRY = "3")
+  gdal_env <- gdal_env[!nzchar(Sys.getenv(names(gdal_env)))]
+  if (length(gdal_env)) {
+    do.call(Sys.setenv, as.list(gdal_env))
+    on.exit(Sys.unsetenv(names(gdal_env)), add = TRUE)
+  }
+
   tiles <- lapply(keys, function(k) {
-    tryCatch(suppressWarnings(terra::rast(sprintf("/vsicurl/%s/%s.tif", .meta_tree_url, k))),
-             error = function(e) NULL)
+    url <- sprintf("%s/%s.tif", .meta_tree_url, k)
+    tryCatch(suppressWarnings(terra::rast(paste0("/vsicurl/", url))),
+             error = function(e) {
+               # only a 404 means "no forest tile here" (sea); anything else is a failure
+               status <- httr2::request(url) |>
+                 httr2::req_method("HEAD") |>
+                 httr2::req_timeout(30) |>
+                 httr2::req_error(is_error = function(r) FALSE) |>
+                 httr2::req_perform() |>
+                 httr2::resp_status()
+               if (status == 404) return(NULL)
+               cli::cli_abort("CHMv2 tile could not be read: {url}", parent = e)
+             })
   })
   tiles <- tiles[!vapply(tiles, is.null, logical(1))]
   if (length(tiles) == 0) cli::cli_abort(msg$no_tiles)
@@ -247,8 +267,12 @@ sus_grid_meta_tree <- function(
   }
   # heights are 0..~100 m; 255 = nodata
   win <- terra::ifel(win >= 250, NA, win)
-  terra::writeRaster(win, out_tif, overwrite = TRUE,
+  # write aside and rename, so an interrupted run never leaves a partial cache hit
+  part <- sub("\\.tif$", "_part.tif", out_tif)
+  on.exit(unlink(part), add = TRUE)
+  terra::writeRaster(win, part, overwrite = TRUE,
                      gdal = c("COMPRESS=DEFLATE"), datatype = "FLT4S")
+  file.rename(part, out_tif)
   invisible(out_tif)
 }
 

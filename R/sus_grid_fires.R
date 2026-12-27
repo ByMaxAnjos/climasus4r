@@ -23,7 +23,7 @@ utils::globalVariables(c(
 #' **Sources available:**
 #' \itemize{
 #'   \item `"inpe"` (default) — INPE Queimadas portal. No authentication.
-#'     Historical data from 1998 to present. Brazil only.
+#'     Historical data from 2003 to present. Brazil only.
 #'     DOI: \doi{10.2312/inpe.2022.009}
 #'   \item `"firms_modis"` — NASA FIRMS MODIS Collection 6.1.
 #'     Requires a free MAP KEY from
@@ -37,7 +37,7 @@ utils::globalVariables(c(
 #'   error). Accepted forms: scalar (`2022`), range (`2018:2022`) or explicit
 #'   vector (`c(2019, 2021)`). `c(2018, 2022)` means exactly those two years,
 #'   NOT the range -- use `2018:2022`. De-duplicated, sorted, coerced with
-#'   `as.integer()`. Valid range depends on `source`: INPE 1998 to current year;
+#'   `as.integer()`. Valid range depends on `source`: INPE 2003 to current year;
 #'   FIRMS MODIS 2000 to current year; FIRMS VIIRS 2012 to current year (values
 #'   outside error).
 #'
@@ -100,11 +100,13 @@ utils::globalVariables(c(
 #'     `frp`, `biome`, `estado`, `source`. Same metadata.
 #' }
 #'
-#' @section INPE Queimadas API:
-#' Queries `https://queimadas.dgi.inpe.br/api/focos/` monthly. Each monthly
-#' request is cached as a JSON file. Large states in fire-season months may
-#' return truncated results due to the API's record limit; use `uf` to
-#' narrow the query when needed.
+#' @section INPE Queimadas files:
+#' Reads the open CSV files at
+#' `https://dataserver-coids.inpe.br/queimadas/queimadas/focos/csv/`: the yearly
+#' file of the reference satellite for closed years, and the monthly files
+#' filtered to AQUA_M-T for years without a yearly file, so counts stay
+#' comparable. Yearly files carry no fire radiative power (`frp_mean` is `NA`).
+#' Raw files are kept in `cache_dir/inpe/raw`.
 #'
 #' @section NASA FIRMS API:
 #' Queries `https://firms.modaps.eosdis.nasa.gov/api/area/csv/{key}/{product}/{bbox}/10/{date}`
@@ -185,7 +187,7 @@ sus_grid_fires <- function(
   if (!is.numeric(years) || any(is.na(years))) cli::cli_abort(msg$invalid_years_type)
   years <- sort(as.integer(unique(years)))
 
-  min_year <- switch(source, inpe = 1998L, firms_modis = 2000L, firms_viirs = 2012L)
+  min_year <- switch(source, inpe = 2003L, firms_modis = 2000L, firms_viirs = 2012L)
   bad_y    <- years[years < min_year | years > as.integer(format(Sys.Date(), "%Y"))]
   if (length(bad_y) > 0) {
     bad <- paste(bad_y, collapse = ", ")
@@ -261,7 +263,7 @@ sus_grid_fires <- function(
         date_start = sprintf("%04d-%02d-01", yr, mo),
         date_end   = sprintf("%04d-%02d-%02d", yr, mo, last_day),
         cache_path = file.path(cache_dir, source,
-                               sprintf("%04d_%02d_%s.csv", yr, mo, fkey))
+                               sprintf("%04d_%02d_%s_v2.csv", yr, mo, fkey))
       )
       manifest_rows[[length(manifest_rows) + 1]] <- row
     }
@@ -547,7 +549,7 @@ sus_grid_fires <- function(
                                    firms_key, use_cache, verbose, msg) {
   filename <- basename(cache_path)
 
-  if (use_cache && file.exists(cache_path) && file.size(cache_path) > 0) {
+  if (use_cache && .fires_complete(cache_path, date_end) && file.size(cache_path) > 0) {
     if (verbose) cli::cli_alert_success(
       glue::glue(msg$cache_hit, filename = filename))
     return(invisible(cache_path))
@@ -561,18 +563,13 @@ sus_grid_fires <- function(
   if (verbose) cli::cli_alert_info(
     glue::glue(msg$download_file, filename = filename))
 
-  df <- tryCatch({
-    if (source == "inpe") {
-      .fires_fetch_inpe(date_start, date_end, uf, biome)
-    } else {
-      .fires_fetch_firms(date_start, date_end, bbox, firms_key,
-                         .fires_firms_product(source))
-    }
-  }, error = function(e) {
-    cli::cli_warn(glue::glue(msg$download_error,
-                             filename = filename, err = conditionMessage(e)))
-    NULL
-  })
+  # download errors propagate: an empty file here used to read as "no fire found"
+  df <- if (source == "inpe") {
+    .fires_fetch_inpe(date_start, date_end, uf, biome, dir_path, use_cache)
+  } else {
+    .fires_fetch_firms(date_start, date_end, bbox, firms_key,
+                       .fires_firms_product(source))
+  }
 
   if (!is.null(df) && nrow(df) > 0) {
     utils::write.csv(df, cache_path, row.names = FALSE, fileEncoding = "UTF-8")
@@ -588,48 +585,95 @@ sus_grid_fires <- function(
   invisible(cache_path)
 }
 
-#' Fetch fire data from INPE Queimadas API for one month
+#' Fetch one month of INPE fire hotspots from the open CSV files
+#'
+#' Closed years come from the yearly file of the reference satellite; the current
+#' year only exists as monthly files of all satellites, filtered to AQUA_M-T so
+#' that counts stay comparable.
 #' @keywords internal
 #' @noRd
-.fires_fetch_inpe <- function(date_start, date_end, uf, biome) {
-  base_url <- "https://queimadas.dgi.inpe.br/api/focos/"
+.fires_fetch_inpe <- function(date_start, date_end, uf, biome, cache_dir,
+                              use_cache = TRUE) {
+  base <- "https://dataserver-coids.inpe.br/queimadas/queimadas/focos/csv"
+  year  <- substr(date_start, 1L, 4L)
+  month <- substr(date_start, 6L, 7L)
+  raw_dir <- file.path(cache_dir, "raw")
+  dir.create(raw_dir, recursive = TRUE, showWarnings = FALSE)
 
-  params <- list(
-    dataInicio = paste0(date_start, "T00:00:00"),
-    dataFim    = paste0(date_end,   "T23:59:59"),
-    pais       = "Brasil"
+  # returns the local path, or NULL if the server does not have the file
+  get_file <- function(url, until = NULL) {
+    path <- file.path(raw_dir, basename(url))
+    if (use_cache && file.exists(path) &&
+        (is.null(until) || .fires_complete(path, until))) return(path)
+    part <- paste0(path, ".part")
+    on.exit(unlink(part))
+    resp <- httr2::request(url) |>
+      httr2::req_timeout(600) |>
+      httr2::req_retry(max_tries = 3) |>
+      httr2::req_error(is_error = function(r) httr2::resp_status(r) >= 400 &&
+                         httr2::resp_status(r) != 404) |>
+      httr2::req_perform(path = part)
+    if (httr2::resp_status(resp) == 404) return(NULL)
+    file.rename(part, path)
+    path
+  }
+
+  path <- get_file(sprintf("%s/anual/Brasil_sat_ref/focos_br_ref_%s.zip", base, year))
+  annual <- !is.null(path)
+  if (!annual) {
+    url <- sprintf("%s/mensal/Brasil/focos_mensal_br_%s%s", base, year, month)
+    path <- get_file(paste0(url, ".csv"), until = date_end)
+    if (is.null(path)) path <- get_file(paste0(url, ".zip"), until = date_end)
+    if (is.null(path)) {
+      if (date_start > format(Sys.Date())) return(data.frame())
+      cli::cli_abort("INPE has no fire file for {year}-{month}: {url}")
+    }
+  }
+  if (endsWith(path, ".zip")) {
+    name <- utils::unzip(path, list = TRUE)$Name[1L]
+    tmp <- tempfile("inpe")
+    on.exit(unlink(tmp, recursive = TRUE))
+    path <- utils::unzip(path, files = name, exdir = tmp)
+  }
+  df <- as.data.frame(arrow::read_csv_arrow(path))
+
+  date_col <- if (annual) "data_pas" else "data_hora_gmt"
+  when <- format(df[[date_col]], "%Y-%m-%d %H:%M:%S", tz = "UTC")
+  keep <- substr(when, 1L, 7L) == substr(date_start, 1L, 7L)
+  if (!annual) keep <- keep & df$satelite == "AQUA_M-T"
+  plain <- function(x) toupper(chartr("\u00c1\u00c0\u00c2\u00c3\u00c9\u00ca\u00cd\u00d3\u00d4\u00d5\u00da\u00c7\u00e1\u00e0\u00e2\u00e3\u00e9\u00ea\u00ed\u00f3\u00f4\u00f5\u00fa\u00e7",
+                                      "AAAAEEIOOOUCaaaaeeiooouc", trimws(x)))
+  if (length(uf) > 0) keep <- keep & plain(df$estado) %in% .fires_uf_names[uf]
+  if (length(biome) > 0) keep <- keep & plain(df$bioma) %in% plain(biome)
+  keep <- which(keep)
+
+  data.frame(
+    lat      = as.numeric(df$lat[keep]),
+    lon      = as.numeric(df$lon[keep]),
+    datahora = when[keep],
+    estado   = df$estado[keep],
+    bioma    = df$bioma[keep],
+    frp      = if ("frp" %in% names(df)) as.numeric(df$frp[keep]) else rep(NA_real_, length(keep))
   )
-
-  if (!is.null(uf) && length(uf) > 0) {
-    # INPE expects full state name; we provide UF abbreviation — API handles it
-    params$estado <- paste(uf, collapse = ",")
-  }
-  if (!is.null(biome) && length(biome) > 0) {
-    params$bioma <- paste(biome, collapse = ",")
-  }
-
-  req  <- httr2::request(base_url) |>
-    httr2::req_url_query(!!!params) |>
-    httr2::req_timeout(60) |>
-    httr2::req_retry(max_tries = 3)
-
-  resp <- httr2::req_perform(req)
-  body <- httr2::resp_body_string(resp)
-
-  if (!nchar(trimws(body)) || body == "[]" || body == "null") {
-    return(data.frame())
-  }
-
-  parsed <- jsonlite::fromJSON(body, simplifyDataFrame = TRUE)
-
-  if (!is.data.frame(parsed) && is.list(parsed)) {
-    parsed <- as.data.frame(do.call(rbind, parsed))
-  }
-
-  if (!is.data.frame(parsed) || nrow(parsed) == 0) return(data.frame())
-
-  parsed
 }
+
+#' Was the file written after the month it covers had ended?
+#' @keywords internal
+#' @noRd
+.fires_complete <- function(path, date_end) {
+  file.exists(path) && as.Date(file.mtime(path)) > as.Date(date_end)
+}
+
+.fires_uf_names <- c(
+  AC = "ACRE", AL = "ALAGOAS", AP = "AMAPA", AM = "AMAZONAS", BA = "BAHIA",
+  CE = "CEARA", DF = "DISTRITO FEDERAL", ES = "ESPIRITO SANTO", GO = "GOIAS",
+  MA = "MARANHAO", MT = "MATO GROSSO", MS = "MATO GROSSO DO SUL",
+  MG = "MINAS GERAIS", PA = "PARA", PB = "PARAIBA", PR = "PARANA",
+  PE = "PERNAMBUCO", PI = "PIAUI", RJ = "RIO DE JANEIRO",
+  RN = "RIO GRANDE DO NORTE", RS = "RIO GRANDE DO SUL", RO = "RONDONIA",
+  RR = "RORAIMA", SC = "SANTA CATARINA", SP = "SAO PAULO", SE = "SERGIPE",
+  TO = "TOCANTINS"
+)
 
 #' Fetch fire data from NASA FIRMS API for one month (in 10-day chunks)
 #' @keywords internal

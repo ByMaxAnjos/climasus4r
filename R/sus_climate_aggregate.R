@@ -417,7 +417,11 @@ sus_climate_aggregate <- function(
   if (verbose) cli::cli_progress_step(msg$spatial_match)
 
   climate_matched <- .match_spatial(
-    df          = climate_data,
+    df          = .usable_stations(
+      climate_data,
+      if (temporal_strategy == "degree_days") gdd_temp_var else climate_var,
+      verbose = verbose
+    ),
     spatial_obj = health_data,
     verbose     = verbose
   )
@@ -1092,6 +1096,31 @@ sus_climate_aggregate <- function(
 # =============================================================================
 # SPATIAL MATCHING
 # =============================================================================
+
+#' Stations that can be matched to a municipality
+#'
+#' sus_climate_fill_inmet() keeps the stations it cannot impute, so a station more
+#' than 40% missing in the air temperature being joined is left out here. Without
+#' temperature, only stations missing every joined variable are. Requiring all
+#' variables would leave almost none, as solar radiation is rarely complete.
+#' @keywords internal
+#' @noRd
+.usable_stations <- function(df, climate_var, max_missing = 0.4, verbose = FALSE) {
+  vars <- intersect(climate_var, names(df))
+  if (!"station_code" %in% names(df) || length(vars) == 0) return(df)
+  usable <- lapply(vars, function(v) {
+    share <- tapply(is.na(df[[v]]), df$station_code, mean)
+    names(share)[share <= max_missing]
+  })
+  # air temperature, when joined, is the exposure: it is required; otherwise any variable does
+  core <- vars %in% c("tair_dry_bulb_c", "tair_max_c", "tair_min_c")
+  usable <- if (any(core)) Reduce(intersect, usable[core]) else unlist(usable)
+  keep <- df$station_code %in% usable
+  if (all(keep) || !any(keep)) return(df)
+  if (verbose) cli::cli_alert_warning(
+    "{dplyr::n_distinct(df$station_code[!keep])} station(s) without usable data not matched.")
+  dplyr::filter(df, keep)
+}
 
 #' Spatial Matching: Assigns climate data to geographic units
 #'

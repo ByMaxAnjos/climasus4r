@@ -78,6 +78,11 @@ utils::globalVariables(c(
     en = "Invalid data type: {.val {current_type}}. Expected: {.val inmet}, {.val filled}, or {.val indicators}.",
     es = "Tipo de datos invalido: {.val {current_type}}. Esperado: {.val inmet}, {.val filled} o {.val indicators}."
   ),
+  err_no_tair = list(
+    pt = "Os metodos WHO, WMO, INMET e EHF precisam de temperatura do ar (tair_*). Em sus_climate_compute_indicators() use keep_source_vars = TRUE.",
+    en = "WHO, WMO, INMET and EHF need air temperature (tair_*). In sus_climate_compute_indicators() use keep_source_vars = TRUE.",
+    es = "WHO, WMO, INMET y EHF requieren temperatura del aire (tair_*). En sus_climate_compute_indicators() use keep_source_vars = TRUE."
+  ),
   err_no_cols = list(
     pt = "Nenhuma coluna de temperatura encontrada. Esperado: tair_dry_bulb_c, tair_max_c, tair_min_c, utci_c, wbgt_c ou hi_c.",
     en = "No temperature column found. Expected: tair_dry_bulb_c, tair_max_c, tair_min_c, utci_c, wbgt_c, or hi_c.",
@@ -409,6 +414,12 @@ sus_climate_compute_coldwaves <- function(
   )
   if (length(temp_any) == 0L) {
     cli::cli_abort(.cwl("err_no_cols", lang))
+  }
+
+  # without air temperature these methods would silently find no event
+  if (length(intersect(method, c("WHO", "WMO", "INMET", "EHF"))) > 0L &&
+      !any(c("tair_dry_bulb_c", "tair_max_c", "tair_min_c") %in% names(df))) {
+    cli::cli_abort(.cwl("err_no_tair", lang))
   }
 
   method_col_map <- list(
@@ -840,8 +851,21 @@ sus_climate_compute_coldwaves <- function(
         ev
       })()
   }) |>
-    purrr::list_rbind() |>
-    dplyr::arrange(station_code, method, start_date)
+    purrr::list_rbind() -> ev
+
+  if (nrow(ev) == 0L) {
+    return(tibble::tibble(
+      station_code = character(), method = character(),
+      start_date = as.Date(character()), end_date = as.Date(character()),
+      duration_days = integer(), temp_mean = double(), temp_peak = double(),
+      anomaly_mean = double(), anomaly_cumulative = double(), severity_index = double(),
+      ecf_peak = double(), ecf_mean = double(), region = character(),
+      federal_unit = character(), station_name = character(), zona_climatica = character(),
+      latitude = double(), longitude = double(), event_id = character(),
+      intensity_class = character()
+    ))
+  }
+  dplyr::arrange(ev, station_code, method, start_date)
 }
 
 

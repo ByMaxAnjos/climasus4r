@@ -194,7 +194,7 @@ sus_data_ts_quality <- function(
 ) {
   # 1. Language
   if (!lang %in% c("pt", "en", "es")) {
-    cli::cli_alert_warning(.tsql("warn_lang", "pt", lang = lang))
+    cli::cli_alert_warning(.tsql("warn_lang", "pt"))
     lang <- "pt"
   }
 
@@ -210,16 +210,19 @@ sus_data_ts_quality <- function(
   }
 
   # 3. Validate columns
+  # sus_data_aggregate() keeps the DATASUS municipality name
+  if (missing(muni_col) && !muni_col %in% names(df) && "codigo_municipio_residencia" %in% names(df))
+    muni_col <- "codigo_municipio_residencia"
   if (!muni_col %in% names(df)) {
     avail <- paste(names(df), collapse = ", ")
-    cli::cli_abort(.tsql("err_no_muni", lang, muni_col = muni_col, avail = avail))
+    cli::cli_abort(.tsql("err_no_muni", lang))
   }
   if (!date_col %in% names(df))
-    cli::cli_abort(.tsql("err_no_date", lang, date_col = date_col))
+    cli::cli_abort(.tsql("err_no_date", lang))
   outcome_col <- .resolve_outcome_col(df, outcome_col)
   if (!outcome_col %in% names(df)) {
     avail <- paste(names(df), collapse = ", ")
-    cli::cli_abort(.tsql("err_no_outcome", lang, outcome_col = outcome_col, avail = avail))
+    cli::cli_abort(.tsql("err_no_outcome", lang))
   }
 
   # Normalise column names for internal use
@@ -261,19 +264,13 @@ sus_data_ts_quality <- function(
     has_break_v  <- NA
     if (has_sc && n_obs_v >= 30L) {
       y_ts <- stats::ts(sub$.y, frequency = 1)
-      bp   <- tryCatch(
-        strucchange::breakpoints(y_ts ~ 1),
+      sc_test <- tryCatch(
+        strucchange::sctest(y_ts ~ 1, type = "OLS-CUSUM"),
         error = function(e) NULL
       )
-      if (!is.null(bp)) {
-        sc_test <- tryCatch(
-          strucchange::sctest(y_ts ~ 1, type = "OLS-CUSUM"),
-          error = function(e) NULL
-        )
-        if (!is.null(sc_test)) {
-          break_pval_v <- sc_test$p.value
-          has_break_v  <- (!is.na(break_pval_v)) && (break_pval_v < break_alpha)
-        }
+      if (!is.null(sc_test)) {
+        break_pval_v <- sc_test$p.value
+        has_break_v  <- (!is.na(break_pval_v)) && (break_pval_v < break_alpha)
       }
     }
 

@@ -1,5 +1,19 @@
 # climasus4r (development)
 
+* Fix: `sus_climate_fill_inmet()` removed every row of a station that failed the quality
+  threshold for any one variable. Those stations are now kept, with their gaps. To compensate,
+  `sus_climate_aggregate()` only matches stations with at most 40% missing in `climate_var`.
+  Results of analyses built on filled INMET data may change.
+* Fix: heat/cold waves found no event, silently, on indicator output without air temperature.
+  WHO, WMO, INMET and EHF now stop and ask for `keep_source_vars = TRUE`; runs with no event
+  return an empty table instead of failing.
+* Fix: `sus_grid_fires(source = "inpe")` reads INPE's CSV files (the old API is gone), from 2003,
+  and reports download errors instead of "no fire data".
+* Fix: `sus_data_ts_quality()` shows readable errors, accepts `codigo_municipio_residencia` and
+  no longer computes unused breakpoints (much faster on large tables).
+* `sus_grid_meta_tree()`: stalled connections time out, and an interrupted run no longer leaves
+  a partial raster in the cache.
+
 * Fix: `sus_grid_era5()` kept partially downloaded files as valid cache, so months could be missing.
   Downloads now go to a temporary file and cached files are checked against the size on Zenodo;
   incomplete ones are downloaded again.

@@ -25,7 +25,7 @@ sus_grid_fires(
 error). Accepted forms: scalar (\code{2022}), range (\code{2018:2022}) or explicit
 vector (\code{c(2019, 2021)}). \code{c(2018, 2022)} means exactly those two years,
 NOT the range -- use \code{2018:2022}. De-duplicated, sorted, coerced with
-\code{as.integer()}. Valid range depends on \code{source}: INPE 1998 to current year;
+\code{as.integer()}. Valid range depends on \code{source}: INPE 2003 to current year;
 FIRMS MODIS 2000 to current year; FIRMS VIIRS 2012 to current year (values
 outside error).}
 
@@ -101,7 +101,7 @@ agricultural burning (cerrado, cana-de-acucar) and deforestation fires
 \strong{Sources available:}
 \itemize{
 \item \code{"inpe"} (default) — INPE Queimadas portal. No authentication.
-Historical data from 1998 to present. Brazil only.
+Historical data from 2003 to present. Brazil only.
 DOI: \doi{10.2312/inpe.2022.009}
 \item \code{"firms_modis"} — NASA FIRMS MODIS Collection 6.1.
 Requires a free MAP KEY from
@@ -111,12 +111,14 @@ Global, 1 km resolution, 2000 to present.
 Same key as FIRMS MODIS. 375 m resolution, 2012 to present.
 }
 }
-\section{INPE Queimadas API}{
+\section{INPE Queimadas files}{
 
-Queries \verb{https://queimadas.dgi.inpe.br/api/focos/} monthly. Each monthly
-request is cached as a JSON file. Large states in fire-season months may
-return truncated results due to the API's record limit; use \code{uf} to
-narrow the query when needed.
+Reads the open CSV files at
+\verb{https://dataserver-coids.inpe.br/queimadas/queimadas/focos/csv/}: the yearly
+file of the reference satellite for closed years, and the monthly files
+filtered to AQUA_M-T for years without a yearly file, so counts stay
+comparable. Yearly files carry no fire radiative power (\code{frp_mean} is \code{NA}).
+Raw files are kept in \code{cache_dir/inpe/raw}.
 }
 
 \section{NASA FIRMS API}{

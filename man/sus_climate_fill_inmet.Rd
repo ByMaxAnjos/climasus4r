@@ -92,7 +92,7 @@ iterations, avoiding repeated plan switches.}
 \code{df}, imputed values in each \code{target_var} and one logical flag column
 \verb{is_imputed_<var>} per variable. \code{sus_meta()} records the source,
 imputed variables, per-variable imputation stats and \code{quality_threshold}.
-Stations that fail the quality threshold are \strong{removed} from the output
+Stations that fail the quality threshold are kept as they are (gaps stay \code{NA})
 (see Methodological Notes).
 
 \strong{Evaluation mode} (\code{run_evaluation = TRUE}): a plain \strong{named list} (one
@@ -128,7 +128,7 @@ designed exclusively for hourly INMET data in the standard variable set
 \item \strong{Multi-target support}: Impute one, many, or ALL known INMET variables in a single call
 \item \strong{Station-wise modeling}: Separate model per station per variable
 \item \strong{Temporal features}: Automatic creation of lags and rolling statistics
-\item \strong{Quality control}: Stations with >\code{quality_threshold} missing (per variable) are excluded
+\item \strong{Quality control}: Stations with >\code{quality_threshold} missing (per variable) are not imputed
 \item \strong{Parallel processing}: Stations processed in parallel; workers resolved once and
 reused across all variable iterations
 \item \strong{Evaluation mode}: Assess accuracy by creating artificial gaps
