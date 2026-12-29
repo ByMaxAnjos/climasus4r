@@ -163,7 +163,7 @@ We thank the INCT-CONEXAO BIO3TOX project (CNPq Process 408474/2024-6) for suppo
 
 # AI usage disclosure
 
-Generative AI was used in software development and in preparing this paper. Claude Code (Anthropic; models Claude Sonnet 4.6, 5, 5.5 and 5.6 and Claude Opus 5.5) assisted with writing, review and optimisation of R code, and with drafting, condensing and formatting text in this manuscript. Manus AI assisted with the package website. The authors reviewed, edited and verified all AI-assisted outputs for technical accuracy and consistency with the software, and take full responsibility for the content, analyses and code.
+Generative AI was used in software development and in preparing this paper. Claude Code (Anthropic; models Claude Sonnet 4.6, 5, 5.5 and 5.6 and Claude Opus 5.5) assisted with writing, review and optimisation of R code; with documentation, including translating tutorial code comments and drafting the contribution guidelines and code of conduct; and with drafting, condensing and formatting text in this manuscript. Manus AI assisted with the package website. The authors reviewed, edited and verified all AI-assisted outputs for technical accuracy and consistency with the software, and take full responsibility for the content, analyses and code.
 
 # Conflict of Interest
 
