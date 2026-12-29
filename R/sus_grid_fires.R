@@ -61,6 +61,9 @@ utils::globalVariables(c(
 #'   reprojected to WGS84, joined (`st_within`) and aggregated to daily
 #'   municipality counts; the ID column is auto-detected and truncated to 7
 #'   digits. If `NULL`, raw fire points are returned.
+#'   The health data itself is also accepted (data.frame, `climasus_df`, lazy
+#'   Arrow/DuckDB table or the output of [sus_spatial_join()]): polygons then
+#'   come from the same cached layer as [sus_spatial_join()].
 #'
 #' @param agg_fun Character scalar. Reserved; currently NOT used by the code (the
 #'   municipality aggregation always returns `n_fires` and `frp_mean`). Default
@@ -87,6 +90,10 @@ utils::globalVariables(c(
 #'   `"es"`; other values error.
 #'
 #' @param verbose Logical scalar. Print progress. Default `TRUE`.
+#'
+#' @param parallel Logical scalar. Download the files in parallel R sessions
+#'   (needs `furrr` and `future`). Default `FALSE`.
+#' @param workers Integer. Number of sessions when `parallel = TRUE`. Default `2`.
 #'
 #' @return
 #' \itemize{
@@ -171,7 +178,11 @@ sus_grid_fires <- function(
     cache_dir      = "~/.climasus4r_cache/fires",
     firms_key      = NULL,
     lang           = "pt",
-    verbose        = TRUE) {
+    verbose        = TRUE,
+    parallel = FALSE,
+    workers  = 2) {
+
+  .sus_check_parallel(parallel, workers, if (isTRUE(lang %in% c("en", "es"))) lang else "pt")
 
   # ── 1. Validation ───────────────────────────────────────────────────────────
 
@@ -236,7 +247,7 @@ sus_grid_fires <- function(
   # Municipalities
   if (!is.null(municipalities)) {
     if (!requireNamespace("sf", quietly = TRUE)) cli::cli_abort(msg$need_sf)
-    if (!inherits(municipalities, "sf")) cli::cli_abort(msg$muni_not_sf)
+    municipalities <- .sus_grid_units(municipalities, verbose, lang)
   }
 
   if (!is.logical(use_cache) || length(use_cache) != 1) cli::cli_abort(msg$invalid_use_cache)
@@ -283,21 +294,25 @@ sus_grid_fires <- function(
   rlang::check_installed("httr2",
     reason = "to download fire data from INPE/FIRMS APIs")
 
-  for (i in seq_len(n_months)) {
-    .fires_download_month(
-      source     = source,
-      date_start = manifest$date_start[i],
-      date_end   = manifest$date_end[i],
-      cache_path = manifest$cache_path[i],
-      uf         = uf,
-      biome      = biome,
-      bbox       = bbox,
-      firms_key  = firms_key,
-      use_cache  = use_cache,
-      verbose    = verbose,
-      msg        = msg
-    )
-  }
+  # One task per year: INPE months of a year share the same annual file
+  .sus_plan(parallel, workers)
+  invisible(.sus_map(split(seq_len(n_months), manifest$year), function(idx) {
+    for (i in idx) {
+      .fires_download_month(
+        source     = source,
+        date_start = manifest$date_start[i],
+        date_end   = manifest$date_end[i],
+        cache_path = manifest$cache_path[i],
+        uf         = uf,
+        biome      = biome,
+        bbox       = bbox,
+        firms_key  = firms_key,
+        use_cache  = use_cache,
+        verbose    = verbose,
+        msg        = msg
+      )
+    }
+  }, parallel))
 
   # ── 4. Read and combine all CSV files ────────────────────────────────────────
   all_rows <- lapply(seq_len(n_months), function(i) {

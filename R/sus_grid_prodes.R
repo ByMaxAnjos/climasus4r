@@ -45,6 +45,9 @@ utils::globalVariables(c(
 #'   polygons are intersected with the municipalities and annual areas are
 #'   aggregated per municipality. If `NULL`, the raw deforestation polygons are
 #'   returned.
+#'   The health data itself is also accepted (data.frame, `climasus_df`, lazy
+#'   Arrow/DuckDB table or the output of [sus_spatial_join()]): polygons then
+#'   come from the same cached layer as [sus_spatial_join()].
 #'
 #' @param use_cache Logical scalar. Reuse previously downloaded GeoJSON files and
 #'   aggregated Parquet caches (`FALSE` re-downloads). Default `TRUE`.
@@ -56,6 +59,10 @@ utils::globalVariables(c(
 #'   `"es"`; other values error.
 #'
 #' @param verbose Logical scalar. Print progress. Default `TRUE`.
+#'
+#' @param parallel Logical scalar. Download the files in parallel R sessions
+#'   (needs `furrr` and `future`). Default `FALSE`.
+#' @param workers Integer. Number of sessions when `parallel = TRUE`. Default `2`.
 #'
 #' @return
 #' \itemize{
@@ -126,7 +133,11 @@ sus_grid_prodes <- function(
     use_cache      = TRUE,
     cache_dir      = "~/.climasus4r_cache/prodes",
     lang           = "pt",
-    verbose        = TRUE) {
+    verbose        = TRUE,
+    parallel = FALSE,
+    workers  = 2) {
+
+  .sus_check_parallel(parallel, workers, if (isTRUE(lang %in% c("en", "es"))) lang else "pt")
 
   # ── 1. Validation ───────────────────────────────────────────────────────────
 
@@ -192,7 +203,7 @@ sus_grid_prodes <- function(
   # Municipalities
   if (!is.null(municipalities)) {
     if (!requireNamespace("sf", quietly = TRUE)) cli::cli_abort(msg$need_sf)
-    if (!inherits(municipalities, "sf")) cli::cli_abort(msg$muni_not_sf)
+    municipalities <- .sus_grid_units(municipalities, verbose, lang)
   }
 
   rlang::check_installed("httr2",     reason = "to download PRODES WFS data")
@@ -268,6 +279,19 @@ sus_grid_prodes <- function(
       glue::glue(msg$spatial_start, n_mun = n_mun))
   }
 
+  # Parallel only for the WFS downloads: sf objects come back to this session
+  fetched <- vector("list", n_files)
+  if (parallel) {
+    todo <- which(is.null(municipalities) | !use_cache | !file.exists(manifest$cache_pq))
+    .sus_plan(parallel, workers)
+    fetched[todo] <- .sus_map(todo, function(i) {
+      tryCatch(
+        .prodes_fetch_wfs(manifest$biome[i], manifest$year[i],
+                          manifest$cache_json[i], use_cache, verbose, msg),
+        error = function(e) NULL)   # retried, with its warning, in the loop
+    }, parallel)
+  }
+
   result_list <- vector("list", n_files)
 
   for (i in seq_len(n_files)) {
@@ -286,12 +310,13 @@ sus_grid_prodes <- function(
     }
 
     # Download WFS GeoJSON
-    defor_sf <- tryCatch(
+    defor_sf <- if (!is.null(fetched[[i]])) fetched[[i]] else tryCatch(
       .prodes_fetch_wfs(b, yr, gjson, use_cache, verbose, msg),
       error = function(e) {
         cli::cli_warn(c(
           glue::glue(msg$download_error,
-                     filename = sprintf("PRODES %s %d", b, yr)),
+                     filename = sprintf("PRODES %s %d", b, yr),
+                     err = conditionMessage(e)),
           "i" = conditionMessage(e)
         ))
         NULL

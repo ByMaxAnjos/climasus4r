@@ -19,7 +19,9 @@ sus_grid_pollution_merra2(
   use_cache = TRUE,
   cache_dir = "~/.climasus4r_cache/merra2",
   lang = "pt",
-  verbose = TRUE
+  verbose = TRUE,
+  parallel = FALSE,
+  workers = 2
 )
 }
 \arguments{
@@ -50,7 +52,10 @@ data-latency warning. \code{NULL} (default) = last two complete years.}
 \item{municipalities}{An \code{sf} polygon object (e.g. from \code{\link[geobr:read_municipality]{geobr::read_municipality()}})
 or \code{NULL} (default). Non-\code{sf} input errors. When provided, requires \code{terra}
 and \code{exactextractr}; a \code{climasus_df} is returned. If \code{NULL}, cached NetCDF
-paths (or a \code{SpatRaster}, see \code{raster_area}) are returned.}
+paths (or a \code{SpatRaster}, see \code{raster_area}) are returned.
+The health data itself is also accepted (data.frame, \code{climasus_df}, lazy
+Arrow/DuckDB table or the output of \code{\link[=sus_spatial_join]{sus_spatial_join()}}): polygons then
+come from the same cached layer as \code{\link[=sus_spatial_join]{sus_spatial_join()}}.}
 
 \item{raster_area}{Only used when \code{municipalities = NULL}. One of:
 \itemize{
@@ -103,6 +108,11 @@ caches (\code{FALSE} recomputes). Default \code{TRUE}.}
 \code{"es"}; other values error.}
 
 \item{verbose}{Logical scalar. Print progress messages. Default \code{TRUE}.}
+
+\item{parallel}{Logical scalar. Download the files in parallel R sessions
+(needs \code{furrr} and \code{future}). Default \code{FALSE}.}
+
+\item{workers}{Integer. Number of sessions when \code{parallel = TRUE}. Default \code{2}.}
 }
 \value{
 \itemize{

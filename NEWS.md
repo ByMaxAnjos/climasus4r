@@ -1,5 +1,20 @@
 # climasus4r (development)
 
+* `sus_spatial_join()` gains `sf_object`: `TRUE` returns an `sf` object. The default returns a
+  `climasus_df` with the geometry column, for every `level`. Also fixes the warning
+  "spatial = FALSE but object has geometry data".
+* `sus_grid_chirps()`, `sus_grid_fires()`, `sus_grid_pdsi()`, `sus_grid_pollution_cams()`,
+  `sus_grid_pollution_merra2()` and `sus_grid_prodes()` gain `parallel` and `workers`
+  (default sequential).
+* `municipalities` in `sus_grid_chirps()`, `era5()`, `fires()`, `pdsi()`, `pollution_merra2()`,
+  `prodes()` and `smvi()` also accepts the health data itself (data.frame, `climasus_df`, lazy
+  Arrow/DuckDB table or the output of `sus_spatial_join()`), so `geobr` is not needed.
+* Fix: `sus_grid_pollution_ghap()` could take a non-municipality column (e.g. the notification
+  week) from SINAN data as the municipality code.
+* `sus_climate_uniplu()` resolves the Zenodo file link from record metadata and tries public
+  download endpoints after 403/404 responses. It extracts on the cache filesystem and filters
+  station/year rows in Arrow before collecting, reducing extra I/O and peak R memory. Years after
+  the published 2025 release now error instead of silently returning an incomplete request.
 * Fix: `sus_grid_chirps()` could not download anything, as CHC moved CHIRPS to
   `products/CHIRPS/v2.0/`. Failed downloads are now retried and reported in one warning (also in
   `sus_meta(x, "user")$missing_dates`), and incomplete months are no longer kept in the Parquet cache

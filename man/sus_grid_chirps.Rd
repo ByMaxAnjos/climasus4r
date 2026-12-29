@@ -16,7 +16,9 @@ sus_grid_chirps(
   cache_dir = "~/.climasus4r_cache/chirps",
   lang = "pt",
   verbose = TRUE,
-  version = "2.0"
+  version = "2.0",
+  parallel = FALSE,
+  workers = 2
 )
 }
 \arguments{
@@ -44,8 +46,11 @@ monthly resolutions; ignored for \code{"annual"}. Values outside 1-12 or \code{N
 error.}
 
 \item{municipalities}{An \code{sf} POLYGON object (e.g., from
-\code{\link[geobr:read_municipality]{geobr::read_municipality()}}) with a municipality-code column (detected
-automatically, e.g. \code{code_muni}). Non-\code{sf} input errors. When provided,
+\code{\link[geobr:read_municipality]{geobr::read_municipality()}}), or the health data itself: a \code{climasus_df},
+data.frame or lazy Arrow/DuckDB table with \code{code_muni} or a residence
+municipality column (6 or 7 digits), or the \code{sf} output of
+\code{\link[=sus_spatial_join]{sus_spatial_join()}}. Without geometry, the municipality polygons of
+\code{\link[=sus_spatial_join]{sus_spatial_join()}} are used (cached) and \code{code_muni} has 7 digits. When provided,
 rasters are aggregated and a \code{climasus_df} is returned. If \code{NULL}
 (default), cached file paths or a \code{SpatRaster} are returned instead (see
 \code{raster_area}). Aggregated results are cached per set of municipalities.}
@@ -92,6 +97,12 @@ or \code{"es"}; other values error.}
 daily data are the final \code{rnl} product (daily values disaggregated with
 ERA5); \code{resolution = "annual"} is not available for it yet. The two
 versions give different values, so do not mix them in one time series.}
+
+\item{parallel}{Logical scalar. Read/download the files in parallel R
+sessions (needs \code{furrr} and \code{future}). Default \code{FALSE}.}
+
+\item{workers}{Integer. Number of sessions when \code{parallel = TRUE}. Default
+\code{2}; more may be refused or throttled by the CHC server.}
 }
 \value{
 \itemize{

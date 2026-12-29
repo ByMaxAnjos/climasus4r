@@ -56,9 +56,13 @@
 #'   missing. Default `"~/.climasus4r_cache/spatial"`.
 #' @param verbose Logical scalar. If `TRUE` (default), prints progress, cache
 #'   status and join statistics.
+#' @param sf_object Logical scalar. If `TRUE`, the result is also an `sf`
+#'   object, ready for `plot()`, `sf::st_*()` or `ggplot2::geom_sf()`. If
+#'   `FALSE` (default), it is a `climasus_df` table that keeps the geometry
+#'   column; `sf::st_as_sf()` converts it later.
 #'
-#' @return An `sf` object that is also a `climasus_df`: all columns of `df`
-#'   plus the attributes of the joined layer and a `geometry` column
+#' @return A `climasus_df` (also an `sf` object when `sf_object = TRUE`): all
+#'   columns of `df` plus the attributes of the joined layer and a geometry column
 #'   (POLYGON/MULTIPOLYGON for areal levels, POINT for `"cep"` and
 #'   `"health_facilities"`). For `level = "munic"` it adds `code_muni` (6
 #'   digits), `code_muni_7` (7 digits), `name_muni`, etc. `sus_meta` is
@@ -89,7 +93,7 @@
 #' df_sim <- sus_data_import(uf = "SP", year = 2023, system = "SIM-DO") |>
 #'   sus_data_standardize(lang = "pt")
 #'
-#' sf_sim <- sus_spatial_join(df = df_sim, level = "munic", lang = "pt")
+#' sf_sim <- sus_spatial_join(df = df_sim, level = "munic", sf_object = TRUE)
 #'
 #' # Example 2: geocode CEP for hospitalization data (SIH/CNES only)
 #' df_sih <- sus_data_import(uf = "RJ", year = 2023, system = "SIH-RD") |>
@@ -114,7 +118,8 @@ sus_spatial_join <- function(
   lang = "pt",
   use_cache = TRUE,
   cache_dir = "~/.climasus4r_cache/spatial",
-  verbose = TRUE
+  verbose = TRUE,
+  sf_object = FALSE
 ) {
   # ============================================================================
   # 1. INPUT VALIDATION
@@ -131,6 +136,10 @@ sus_spatial_join <- function(
 
   if (!is_lazy && nrow(df) == 0) {
     cli::cli_abort("Input 'df' is empty (0 rows).")
+  }
+
+  if (!isTRUE(sf_object) && !isFALSE(sf_object)) {
+    cli::cli_abort("{.arg sf_object} must be TRUE or FALSE.")
   }
 
   # Validate language
@@ -849,9 +858,17 @@ sus_spatial_join <- function(
     system = system,  # Preserve original system
     stage = "spatial",
     type = level,
-    spatial = inherits(result_sf, "sf"),
-    add_history = "Spatial Data aggregated [%s]"
-  )     
+    spatial = TRUE
+  )
+    # after the flag: adding history validates it against the geometry
+    result_sf <- sus_meta(result_sf, add_history = "Spatial Data aggregated")
+  }
+
+  # same return type for every level
+  if (sf_object) {
+    result_sf <- sf::st_as_sf(result_sf)
+  } else {
+    class(result_sf) <- setdiff(class(result_sf), "sf")
   }
 
   if (verbose) {

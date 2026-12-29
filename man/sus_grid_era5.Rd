@@ -49,7 +49,10 @@ aliases error. Aliases (-> output column, unit):
 auto-detected among \code{code_muni}, \code{CD_MUN}, \code{CD_GEOCMU}. Non-\code{sf} input
 errors. When provided, rasters are aggregated per polygon and a
 \code{climasus_df} is returned. If \code{NULL}, file paths or a \code{SpatRaster} are
-returned instead (see \code{raster_area}).}
+returned instead (see \code{raster_area}).
+The health data itself is also accepted (data.frame, \code{climasus_df}, lazy
+Arrow/DuckDB table or the output of \code{\link[=sus_spatial_join]{sus_spatial_join()}}): polygons then
+come from the same cached layer as \code{\link[=sus_spatial_join]{sus_spatial_join()}}.}
 
 \item{raster_area}{Only used when \code{municipalities = NULL}. One of:
 \itemize{

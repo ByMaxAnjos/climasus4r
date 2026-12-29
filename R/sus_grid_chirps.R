@@ -61,8 +61,11 @@ utils::globalVariables(c(
 #'   error.
 #'
 #' @param municipalities An `sf` POLYGON object (e.g., from
-#'   [geobr::read_municipality()]) with a municipality-code column (detected
-#'   automatically, e.g. `code_muni`). Non-`sf` input errors. When provided,
+#'   [geobr::read_municipality()]), or the health data itself: a `climasus_df`,
+#'   data.frame or lazy Arrow/DuckDB table with `code_muni` or a residence
+#'   municipality column (6 or 7 digits), or the `sf` output of
+#'   [sus_spatial_join()]. Without geometry, the municipality polygons of
+#'   [sus_spatial_join()] are used (cached) and `code_muni` has 7 digits. When provided,
 #'   rasters are aggregated and a `climasus_df` is returned. If `NULL`
 #'   (default), cached file paths or a `SpatRaster` are returned instead (see
 #'   `raster_area`). Aggregated results are cached per set of municipalities.
@@ -109,6 +112,12 @@ utils::globalVariables(c(
 #'   daily data are the final `rnl` product (daily values disaggregated with
 #'   ERA5); `resolution = "annual"` is not available for it yet. The two
 #'   versions give different values, so do not mix them in one time series.
+#'
+#' @param parallel Logical scalar. Read/download the files in parallel R
+#'   sessions (needs `furrr` and `future`). Default `FALSE`.
+#'
+#' @param workers Integer. Number of sessions when `parallel = TRUE`. Default
+#'   `2`; more may be refused or throttled by the CHC server.
 #'
 #' @return
 #' \itemize{
@@ -194,7 +203,9 @@ sus_grid_chirps <- function(
     cache_dir     = "~/.climasus4r_cache/chirps",
     lang          = "pt",
     verbose       = TRUE,
-    version       = "2.0") {
+    version       = "2.0",
+    parallel      = FALSE,
+    workers       = 2) {
 
   # \u2500\u2500 1. Validation \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
 
@@ -240,10 +251,11 @@ sus_grid_chirps <- function(
       any(months < 1 | months > 12)) cli::cli_abort(msg$invalid_months)
   months <- sort(as.integer(unique(months)))
 
+  .sus_check_parallel(parallel, workers, lang)
+
   # Municipalities
   if (!is.null(municipalities)) {
     if (!requireNamespace("sf", quietly = TRUE)) cli::cli_abort(msg$need_sf)
-    if (!inherits(municipalities, "sf"))        cli::cli_abort(msg$muni_not_sf)
     rlang::check_installed("terra",
       reason = "to read CHIRPS GeoTIFF rasters")
     rlang::check_installed("exactextractr",
@@ -262,6 +274,10 @@ sus_grid_chirps <- function(
   if (!is.logical(use_cache) || length(use_cache) != 1) cli::cli_abort(msg$invalid_use_cache)
   if (!is.character(cache_dir) || nchar(trimws(cache_dir)) == 0) cli::cli_abort(msg$invalid_cache_dir)
   cache_dir <- normalizePath(cache_dir, mustWork = FALSE)
+
+  if (!is.null(municipalities)) {
+    municipalities <- .sus_grid_units(municipalities, verbose, lang)
+  }
 
   # Cache Parquet fica no cache_dir/parquet, uma unidade (mes/ano) por
   # arquivo -- precisa de um sufixo por conjunto de municipios, senao a
@@ -368,21 +384,27 @@ sus_grid_chirps <- function(
     on.exit(terra::setGDALconfig(names(old_gdal), unname(old_gdal)), add = TRUE)
   }
 
+  .sus_plan(parallel, workers)
+
   # \u2500\u2500 4-5. No municipalities: return file paths or SpatRaster \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
   if (is.null(municipalities)) {
     if (windowed) {
       area_vect <- .sus_grid_resolve_area(
         raster_area, "EPSG:4326", cache_dir, use_cache, lang, verbose
       )
-      layers <- lapply(seq_len(n_files), function(i) {
-        .chirps_read_window(manifest[i, ], terra::ext(area_vect), use_cache, verbose, msg)
-      })
+      ext <- as.vector(terra::ext(area_vect))   # plain numbers cross sessions
+      layers <- .sus_map(seq_len(n_files), function(i) {
+        if (parallel) .chirps_gdal_setup()
+        r <- .chirps_read_window(manifest[i, ], terra::ext(ext), use_cache, verbose, msg)
+        if (parallel && !is.null(r)) terra::wrap(r) else r
+      }, parallel)
       ok <- !vapply(layers, is.null, logical(1))
+      if (parallel) layers[ok] <- lapply(layers[ok], terra::unwrap)
     } else {
-      paths <- vapply(seq_len(n_files), function(i) {
+      paths <- unlist(.sus_map(seq_len(n_files), function(i) {
         .chirps_download_file(manifest$url[i], manifest$cache_tif[i],
                               use_cache, verbose, msg)
-      }, character(1))
+      }, parallel))
       ok <- !is.na(paths)
     }
     if (!any(ok)) cli::cli_abort(msg$no_data)
@@ -416,7 +438,7 @@ sus_grid_chirps <- function(
   municipalities <- sf::st_transform(municipalities, crs = 4326)
 
   bb          <- sf::st_bbox(municipalities)
-  window      <- terra::ext(bb[["xmin"]], bb[["xmax"]], bb[["ymin"]], bb[["ymax"]])
+  window      <- c(bb[["xmin"]], bb[["xmax"]], bb[["ymin"]], bb[["ymax"]])   # plain numbers cross sessions
   n_mun       <- nrow(municipalities)
 
   if (verbose) cli::cli_alert_info(
@@ -427,7 +449,36 @@ sus_grid_chirps <- function(
   # For daily: process all days in a month together to avoid repeated muni-join overhead
   pq_groups <- split(seq_len(nrow(manifest)), manifest$cache_pq)
 
-  result_list <- lapply(names(pq_groups), function(pq_path) {
+  read_one <- function(i) {
+    if (parallel) .chirps_gdal_setup()
+    r <- .chirps_read_window(manifest[i, ], terra::ext(window), use_cache, verbose, msg)
+    if (is.null(r)) return(NULL)
+
+    tryCatch({
+      # Area-weighted extraction
+      agg_result <- exactextractr::exact_extract(
+        x        = r,
+        y        = municipalities,
+        fun      = agg_fun,
+        progress = FALSE
+      )
+      data.frame(
+        code_muni          = municipalities$code_muni,
+        date               = manifest$date_val[i],
+        rainfall_chirps_mm = as.numeric(agg_result),
+        stringsAsFactors   = FALSE
+      )
+    }, error = function(e) {
+      cli::cli_warn(c(
+        glue::glue(msg$extract_warn, filename = manifest$filename[i]),
+        "i" = conditionMessage(e)
+      ))
+      NULL
+    })
+    }
+
+  # A cached Parquet month/year needs no reading
+  cached_list <- lapply(stats::setNames(nm = names(pq_groups)), function(pq_path) {
     idx_rows <- pq_groups[[pq_path]]
     dates    <- manifest$date_val[idx_rows]
 
@@ -447,49 +498,57 @@ sus_grid_chirps <- function(
       }
     }
 
-    if (verbose) cli::cli_alert_info(
-      glue::glue(msg$read_group, n = length(idx_rows), filename = basename(pq_path)))
-
-    day_dfs <- lapply(idx_rows, function(i) {
-      r <- .chirps_read_window(manifest[i, ], window, use_cache, verbose, msg)
-      if (is.null(r)) return(NULL)
-
-      tryCatch({
-        # Area-weighted extraction
-        agg_result <- exactextractr::exact_extract(
-          x        = r,
-          y        = municipalities,
-          fun      = agg_fun,
-          progress = FALSE
-        )
-        data.frame(
-          code_muni          = municipalities$code_muni,
-          date               = manifest$date_val[i],
-          rainfall_chirps_mm = as.numeric(agg_result),
-          stringsAsFactors   = FALSE
-        )
-      }, error = function(e) {
-        cli::cli_warn(c(
-          glue::glue(msg$extract_warn, filename = manifest$filename[i]),
-          "i" = conditionMessage(e)
-        ))
-        NULL
-      })
-    })
-
-    complete <- !any(vapply(day_dfs, is.null, logical(1)))
-    group_df <- do.call(rbind, day_dfs)   # NULLs are dropped
-    if (is.null(group_df) || !complete) return(group_df)
-
-    dir.create(dirname(pq_path), recursive = TRUE, showWarnings = FALSE)
-    tryCatch(
-      .write_parquet_smart(group_df, pq_path),
-      error = function(e) cli::cli_alert_warning(
-        glue::glue(msg$parquet_write_warn, filename = basename(pq_path)))
-    )
-    group_df
+    NULL
   })
 
+  # Read and save block by block, so a server failure keeps what was finished.
+  # Parallel monthly/annual blocks hold several one-file groups to fill workers.
+  pending <- names(pq_groups)[vapply(cached_list, is.null, logical(1))]
+  per_block <- if (parallel && resolution != "daily") 2L * as.integer(workers) else 1L
+  done_list <- list()
+
+  for (blk in split(pending, ceiling(seq_along(pending) / per_block))) {
+    idx_blk <- unlist(pq_groups[blk], use.names = FALSE)
+    if (verbose) {
+      for (pq_path in blk) cli::cli_alert_info(glue::glue(msg$read_group,
+        n = length(pq_groups[[pq_path]]), filename = basename(pq_path)))
+    }
+    read_list <- vector("list", nrow(manifest))
+    block_results <- .sus_map(idx_blk, function(i) {
+      tryCatch(list(value = read_one(i), error = NULL), error = function(e) {
+        list(value = NULL, error = conditionMessage(e))
+      })
+    }, parallel)
+    read_list[idx_blk] <- lapply(block_results, `[[`, "value")
+    failed <- which(!vapply(block_results, function(x) is.null(x$error), logical(1)))
+
+    done_list[blk] <- lapply(blk, function(pq_path) {
+      day_dfs <- read_list[pq_groups[[pq_path]]]
+
+      complete <- !any(vapply(day_dfs, is.null, logical(1)))
+      group_df <- do.call(rbind, day_dfs)   # NULLs are dropped
+      if (is.null(group_df) || !complete) return(group_df)
+
+      dir.create(dirname(pq_path), recursive = TRUE, showWarnings = FALSE)
+      tryCatch(
+        .write_parquet_smart(group_df, pq_path),
+        error = function(e) cli::cli_alert_warning(
+          glue::glue(msg$parquet_write_warn, filename = basename(pq_path)))
+      )
+      group_df
+    })
+
+    # Persist successful monthly groups from this parallel batch before
+    # reporting a failed COG. A daily month still requires all of its days.
+    if (length(failed)) {
+      j <- failed[[1L]]
+      i <- idx_blk[[j]]
+      cli::cli_abort(c(msg$server_down,
+        "x" = "{manifest$filename[i]}: {block_results[[j]]$error}"))
+    }
+  }
+
+  result_list <- c(cached_list, done_list)
   result_list <- result_list[!vapply(result_list, is.null, logical(1))]
   if (length(result_list) == 0) cli::cli_abort(msg$no_data)
 
@@ -582,8 +641,8 @@ sus_grid_chirps <- function(
     GDAL_DISABLE_READDIR_ON_OPEN = "EMPTY_DIR",
     GDAL_HTTP_MAX_RETRY          = "3",     # retries 429/502/503/504
     GDAL_HTTP_RETRY_DELAY        = "5",
-    GDAL_HTTP_CONNECTTIMEOUT     = "15",
-    GDAL_HTTP_TIMEOUT            = "120"
+    GDAL_HTTP_CONNECTTIMEOUT     = "30",
+    GDAL_HTTP_TIMEOUT            = "180"
   )
   old <- vapply(names(new), terra::getGDALconfig, character(1))
   terra::setGDALconfig(names(new), unname(new))
@@ -600,25 +659,43 @@ sus_grid_chirps <- function(
 #' @return A `SpatRaster`, or `NULL` if the file is not published.
 #' @keywords internal
 #' @noRd
+.chirps_try_read_window <- function(path, window) {
+  if (endsWith(path, ".gz")) path <- paste0("/vsigzip/", path)
+  problems <- character()
+  keep <- function(cnd) problems <<- c(problems, conditionMessage(cnd))
+  r <- tryCatch(withCallingHandlers({
+    r <- terra::crop(terra::rast(path), window, snap = "out")
+    r[r < -999] <- NA   # CHIRPS no-data (-9999); after crop, to read less
+    if (is.na(terra::crs(r, describe = TRUE)$authority)) terra::crs(r) <- "EPSG:4326"
+    r
+  }, warning = function(w) { keep(w); invokeRestart("muffleWarning") }),
+  error = function(e) { keep(e); NULL })
+  list(raster = if (length(problems) == 0) r else NULL, problems = problems)
+}
+
+.chirps_is_transient_error <- function(x) {
+  grepl("timeout|timed out|failed to connect|could not connect|connection.*(reset|refused|closed)|curl error|response code: (408|425|429|500|502|503|504)",
+        paste(x, collapse = " "), ignore.case = TRUE)
+}
+
 .chirps_read_window <- function(row, window, use_cache, verbose, msg) {
   problems <- character()
-  read <- function(path) {
-    if (endsWith(path, ".gz")) path <- paste0("/vsigzip/", path)
-    problems <<- character()
-    keep <- function(cnd) problems <<- c(problems, conditionMessage(cnd))
-    r <- tryCatch(withCallingHandlers({
-      r <- terra::crop(terra::rast(path), window, snap = "out")
-      r[r < -999] <- NA   # CHIRPS no-data (-9999); after crop, to read less
-      if (is.na(terra::crs(r, describe = TRUE)$authority)) terra::crs(r) <- "EPSG:4326"
-      r
-    }, warning = function(w) { keep(w); invokeRestart("muffleWarning") }),
-    error = function(e) { keep(e); NULL })
-    if (length(problems) == 0) r
+  read <- function(path, remote = FALSE) {
+    attempts <- if (remote) 3L else 1L
+    for (attempt in seq_len(attempts)) {
+      result <- .chirps_try_read_window(path, window)
+      problems <<- result$problems
+      if (!is.null(result$raster)) return(result$raster)
+      if (!remote || attempt == attempts ||
+          !.chirps_is_transient_error(problems)) break
+      Sys.sleep(2 * attempt)
+    }
+    NULL
   }
 
   r <- if (use_cache && file.exists(row$cache_tif)) read(row$cache_tif)
   if (!is.null(r)) return(r)
-  r <- read(paste0("/vsicurl/", row$url_window))
+  r <- read(paste0("/vsicurl/", row$url_window), remote = TRUE)
   if (!is.null(r)) return(r)
   if (!any(grepl("response code: 404", problems))) {
     reason <- paste(problems, collapse = " ")

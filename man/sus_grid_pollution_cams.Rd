@@ -11,7 +11,9 @@ sus_grid_pollution_cams(
   use_cache = TRUE,
   cache_dir = "~/.climasus4r_cache/cams",
   lang = "pt",
-  verbose = TRUE
+  verbose = TRUE,
+  parallel = FALSE,
+  workers = 2
 )
 }
 \arguments{
@@ -41,6 +43,11 @@ The whole file is always downloaded; years are filtered after reading.}
 \code{"es"}; other values error.}
 
 \item{verbose}{Logical scalar. Print progress messages. Default \code{TRUE}.}
+
+\item{parallel}{Logical scalar. Download the files in parallel R sessions
+(needs \code{furrr} and \code{future}). Default \code{FALSE}.}
+
+\item{workers}{Integer. Number of sessions when \code{parallel = TRUE}. Default \code{2}.}
 }
 \value{
 A \code{climasus_df} tibble with columns:

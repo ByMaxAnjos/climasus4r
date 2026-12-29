@@ -54,6 +54,9 @@ utils::globalVariables(c(
 #'   and `exactextractr`; rasters are aggregated per polygon (ID column
 #'   auto-detected) and a `climasus_df` is returned. If `NULL`, file paths or a
 #'   `SpatRaster` are returned (see `raster_area`).
+#'   The health data itself is also accepted (data.frame, `climasus_df`, lazy
+#'   Arrow/DuckDB table or the output of [sus_spatial_join()]): polygons then
+#'   come from the same cached layer as [sus_spatial_join()].
 #'
 #' @param raster_area Only used when `municipalities = NULL`. One of:
 #'   \itemize{
@@ -86,6 +89,10 @@ utils::globalVariables(c(
 #'   `"es"`; other values error.
 #'
 #' @param verbose Logical scalar. Print progress messages. Default `TRUE`.
+#'
+#' @param parallel Logical scalar. Download the files in parallel R sessions
+#'   (needs `furrr` and `future`). Default `FALSE`.
+#' @param workers Integer. Number of sessions when `parallel = TRUE`. Default `2`.
 #'
 #' @return
 #' \itemize{
@@ -174,7 +181,11 @@ sus_grid_pdsi <- function(
     use_cache     = TRUE,
     cache_dir     = "~/.climasus4r_cache/pdsi",
     lang          = "pt",
-    verbose       = TRUE) {
+    verbose       = TRUE,
+    parallel = FALSE,
+    workers  = 2) {
+
+  .sus_check_parallel(parallel, workers, if (isTRUE(lang %in% c("en", "es"))) lang else "pt")
 
   # \u2500\u2500 1. Validation \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
 
@@ -217,7 +228,7 @@ sus_grid_pdsi <- function(
 
   if (!is.null(municipalities)) {
     if (!requireNamespace("sf", quietly = TRUE)) cli::cli_abort(msg$need_sf)
-    if (!inherits(municipalities, "sf")) cli::cli_abort(msg$muni_not_sf)
+    municipalities <- .sus_grid_units(municipalities, verbose, lang)
     rlang::check_installed("terra",         reason = "to read PDSI NetCDF rasters")
     rlang::check_installed("exactextractr", reason = "to aggregate rasters to municipality polygons")
   } else if (!isFALSE(raster_area)) {
@@ -283,7 +294,8 @@ sus_grid_pdsi <- function(
 
   # \u2500\u2500 4. Download rasters \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
   unique_nc <- unique(manifest[, c("filename", "url", "cache_path")])
-  for (i in seq_len(nrow(unique_nc))) {
+  .sus_plan(parallel, workers)
+  invisible(.sus_map(seq_len(nrow(unique_nc)), function(i) {
     .pdsi_download_file(
       url        = unique_nc$url[i],
       cache_path = unique_nc$cache_path[i],
@@ -291,7 +303,7 @@ sus_grid_pdsi <- function(
       verbose    = verbose,
       msg        = msg
     )
-  }
+  }, parallel))
 
   # \u2500\u2500 5. Return file paths (or in-memory raster) if no municipalities \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
   if (is.null(municipalities)) {

@@ -12,7 +12,9 @@ sus_grid_prodes(
   use_cache = TRUE,
   cache_dir = "~/.climasus4r_cache/prodes",
   lang = "pt",
-  verbose = TRUE
+  verbose = TRUE,
+  parallel = FALSE,
+  workers = 2
 )
 }
 \arguments{
@@ -39,7 +41,10 @@ the cache file name.}
 or \code{NULL} (default). Non-\code{sf} input errors. When provided, deforestation
 polygons are intersected with the municipalities and annual areas are
 aggregated per municipality. If \code{NULL}, the raw deforestation polygons are
-returned.}
+returned.
+The health data itself is also accepted (data.frame, \code{climasus_df}, lazy
+Arrow/DuckDB table or the output of \code{\link[=sus_spatial_join]{sus_spatial_join()}}): polygons then
+come from the same cached layer as \code{\link[=sus_spatial_join]{sus_spatial_join()}}.}
 
 \item{use_cache}{Logical scalar. Reuse previously downloaded GeoJSON files and
 aggregated Parquet caches (\code{FALSE} re-downloads). Default \code{TRUE}.}
@@ -51,6 +56,11 @@ aggregated Parquet caches (\code{FALSE} re-downloads). Default \code{TRUE}.}
 \code{"es"}; other values error.}
 
 \item{verbose}{Logical scalar. Print progress. Default \code{TRUE}.}
+
+\item{parallel}{Logical scalar. Download the files in parallel R sessions
+(needs \code{furrr} and \code{future}). Default \code{FALSE}.}
+
+\item{workers}{Integer. Number of sessions when \code{parallel = TRUE}. Default \code{2}.}
 }
 \value{
 \itemize{

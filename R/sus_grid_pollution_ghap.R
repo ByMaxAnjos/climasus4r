@@ -1262,7 +1262,9 @@ sus_grid_pollution_ghap <- function(
 #' @keywords internal
 #' @noRd
 .ghap_detect_muni_col <- function(municipalities) {
-  candidates <- c("code_muni", "CD_MUN", "CD_GEOCMU", "code_municipality")
+  candidates <- c("code_muni", "codigo_municipio_residencia",
+                  "residence_municipality_code", "CODMUNRES", "ID_MN_RESI",
+                  "MUNIC_RES", "CD_MUN", "CD_GEOCMU", "code_municipality")
   found <- intersect(candidates, names(municipalities))
   if (length(found) > 0) return(found[1])
   for (col in names(municipalities)) {

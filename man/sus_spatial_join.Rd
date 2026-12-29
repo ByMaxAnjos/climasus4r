@@ -11,7 +11,8 @@ sus_spatial_join(
   lang = "pt",
   use_cache = TRUE,
   cache_dir = "~/.climasus4r_cache/spatial",
-  verbose = TRUE
+  verbose = TRUE,
+  sf_object = FALSE
 )
 }
 \arguments{
@@ -67,10 +68,15 @@ missing. Default \code{"~/.climasus4r_cache/spatial"}.}
 
 \item{verbose}{Logical scalar. If \code{TRUE} (default), prints progress, cache
 status and join statistics.}
+
+\item{sf_object}{Logical scalar. If \code{TRUE}, the result is also an \code{sf}
+object, ready for \code{plot()}, \verb{sf::st_*()} or \code{ggplot2::geom_sf()}. If
+\code{FALSE} (default), it is a \code{climasus_df} table that keeps the geometry
+column; \code{sf::st_as_sf()} converts it later.}
 }
 \value{
-An \code{sf} object that is also a \code{climasus_df}: all columns of \code{df}
-plus the attributes of the joined layer and a \code{geometry} column
+A \code{climasus_df} (also an \code{sf} object when \code{sf_object = TRUE}): all
+columns of \code{df} plus the attributes of the joined layer and a geometry column
 (POLYGON/MULTIPOLYGON for areal levels, POINT for \code{"cep"} and
 \code{"health_facilities"}). For \code{level = "munic"} it adds \code{code_muni} (6
 digits), \code{code_muni_7} (7 digits), \code{name_muni}, etc. \code{sus_meta} is
@@ -106,7 +112,7 @@ library(climasus4r)
 df_sim <- sus_data_import(uf = "SP", year = 2023, system = "SIM-DO") |>
   sus_data_standardize(lang = "pt")
 
-sf_sim <- sus_spatial_join(df = df_sim, level = "munic", lang = "pt")
+sf_sim <- sus_spatial_join(df = df_sim, level = "munic", sf_object = TRUE)
 
 # Example 2: geocode CEP for hospitalization data (SIH/CNES only)
 df_sih <- sus_data_import(uf = "RJ", year = 2023, system = "SIH-RD") |>

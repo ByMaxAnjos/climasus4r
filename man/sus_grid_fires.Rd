@@ -17,7 +17,9 @@ sus_grid_fires(
   cache_dir = "~/.climasus4r_cache/fires",
   firms_key = NULL,
   lang = "pt",
-  verbose = TRUE
+  verbose = TRUE,
+  parallel = FALSE,
+  workers = 2
 )
 }
 \arguments{
@@ -48,7 +50,10 @@ Used only for FIRMS sources (ignored for INPE). If \code{NULL}: derived from
 or \code{NULL} (default). Non-\code{sf} input errors. When provided, points are
 reprojected to WGS84, joined (\code{st_within}) and aggregated to daily
 municipality counts; the ID column is auto-detected and truncated to 7
-digits. If \code{NULL}, raw fire points are returned.}
+digits. If \code{NULL}, raw fire points are returned.
+The health data itself is also accepted (data.frame, \code{climasus_df}, lazy
+Arrow/DuckDB table or the output of \code{\link[=sus_spatial_join]{sus_spatial_join()}}): polygons then
+come from the same cached layer as \code{\link[=sus_spatial_join]{sus_spatial_join()}}.}
 
 \item{agg_fun}{Character scalar. Reserved; currently NOT used by the code (the
 municipality aggregation always returns \code{n_fires} and \code{frp_mean}). Default
@@ -75,6 +80,11 @@ empty) for \code{"firms_modis"}/\code{"firms_viirs"}; ignored for INPE.}
 \code{"es"}; other values error.}
 
 \item{verbose}{Logical scalar. Print progress. Default \code{TRUE}.}
+
+\item{parallel}{Logical scalar. Download the files in parallel R sessions
+(needs \code{furrr} and \code{future}). Default \code{FALSE}.}
+
+\item{workers}{Integer. Number of sessions when \code{parallel = TRUE}. Default \code{2}.}
 }
 \value{
 \itemize{

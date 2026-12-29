@@ -65,6 +65,27 @@ test_that("an unreachable window aborts without downloading the global file", {
   )
 })
 
+test_that("transient COG connection failures are retried", {
+  skip_if_not_installed("terra")
+  attempts <- 0L
+  local_mocked_bindings(.chirps_try_read_window = function(path, window) {
+    attempts <<- attempts + 1L
+    if (attempts == 1L) {
+      return(list(raster = NULL,
+                  problems = "CURL error: Failed to connect; Timeout was reached"))
+    }
+    list(raster = terra::rast(window, resolution = 0.1, vals = 1,
+                              crs = "EPSG:4326"), problems = character())
+  })
+  row <- list(cache_tif = tempfile(), filename = "chirps-v2.0.2025.01.tif.gz",
+              url = "https://example.invalid/file.tif.gz",
+              url_window = "https://example.invalid/file.cog")
+  out <- climasus4r:::.chirps_read_window(
+    row, terra::ext(0, 1, 0, 1), FALSE, FALSE, climasus4r:::.chirps_msgs$en)
+  expect_true(inherits(out, "SpatRaster"))
+  expect_equal(attempts, 2L)
+})
+
 test_that("version 3.0 uses its own URLs and never reuses the 2.0 cache", {
   skip_if_not_installed("terra")
   skip_if_not_installed("sf")
@@ -129,4 +150,108 @@ test_that("Parquet cache missing a municipality-date row is rejected", {
   local_mocked_bindings(.read_parquet_smart = function(path) complete[-1, ])
   expect_equal(nrow(run()), 31L)
   expect_equal(reads, 31L)
+})
+
+test_that("health data (data.frame, lazy table or repeated sf) can be `municipalities`", {
+  skip_if_not_installed("terra")
+  skip_if_not_installed("sf")
+  skip_if_not_installed("exactextractr")
+  skip_if_not_installed("arrow")
+  square <- function(x) sf::st_as_sfc(sf::st_bbox(
+    c(xmin = x, ymin = -10, xmax = x + 0.5, ymax = -9.5), crs = 4326))
+  dir <- withr::local_tempdir()
+  local_mocked_bindings(get_spatial_munic_cache = function(...)
+    sf::st_sf(code_muni = c(1100205, 1100304, 1100049),
+              geom = c(square(-64), square(-60), square(-62))))
+  local_mocked_bindings(.chirps_read_window = function(row, window, ...)
+    terra::rast(window, resolution = 0.05, vals = 1, crs = "EPSG:4326"))
+  run <- function(x) sus_grid_chirps("monthly", years = 2020, months = 1,
+    municipalities = x, cache_dir = dir, verbose = FALSE)
+
+  # residence wins over other 7-digit columns
+  health <- data.frame(codigo_unidade_saude = "1100049",
+                       codigo_municipio_notificacao = "110004",
+                       codigo_municipio_residencia = c("110020", "110030", "110020"))
+  expect_equal(run(health)$code_muni, c("1100205", "1100304"))
+  expect_equal(run(arrow::arrow_table(health))$code_muni, c("1100205", "1100304"))
+
+  joined <- sf::st_sf(code_muni = c("110020", "110020"),
+                      geom = c(square(-64), square(-64)))
+  expect_equal(run(joined)$code_muni, "110020")   # repeated sf keeps its codes
+
+  expect_error(run(data.frame(codigo_unidade_saude = "1100049")), "municip")
+})
+
+test_that("parallel and workers are validated", {
+  expect_error(sus_grid_chirps(years = 2020, parallel = NA), "parallel")
+  expect_error(sus_grid_chirps(years = 2020, workers = 0), "workers")
+})
+
+test_that("months read before a server failure stay cached; DuckDB and plain sf work", {
+  skip_if_not_installed("terra")
+  skip_if_not_installed("sf")
+  skip_if_not_installed("exactextractr")
+  skip_if_not_installed("duckdb")
+  skip_if_not_installed("dbplyr")
+  square <- sf::st_as_sfc(sf::st_bbox(
+    c(xmin = -64, ymin = -10, xmax = -63.5, ymax = -9.5), crs = 4326))
+  local_mocked_bindings(get_spatial_munic_cache = function(...)
+    sf::st_sf(code_muni = 1100205, geom = square))
+  down <- TRUE
+  read <- integer()
+  local_mocked_bindings(.chirps_read_window = function(row, window, ...) {
+    if (down && row$month == 2) stop("server down")
+    read <<- c(read, row$month)
+    terra::rast(window, resolution = 0.05, vals = 1, crs = "EPSG:4326")
+  })
+  dir <- withr::local_tempdir()
+  run <- function(x) sus_grid_chirps("monthly", years = 2020, months = 1:2,
+    municipalities = x, cache_dir = dir, verbose = FALSE)
+
+  con <- DBI::dbConnect(duckdb::duckdb())
+  withr::defer(DBI::dbDisconnect(con, shutdown = TRUE))
+  DBI::dbWriteTable(con, "h", data.frame(codigo_municipio_residencia = "110020"))
+  health <- dplyr::tbl(con, "h")
+
+  expect_error(run(health), "server down")
+  down <- FALSE
+  read <- integer()
+  expect_equal(nrow(run(health)), 2)
+  expect_equal(read, 2L)
+
+  # sf with only the residence column, next to another 6-digit column
+  x <- sf::st_sf(codigo_municipio_notificacao = "110004",
+                 codigo_municipio_residencia = "110020", geom = square)
+  expect_equal(unique(run(x)$code_muni), "110020")
+})
+
+test_that("parallel failures preserve completed monthly groups", {
+  skip_if_not_installed("terra")
+  skip_if_not_installed("sf")
+  skip_if_not_installed("exactextractr")
+  skip_if_not_installed("future")
+  skip_if_not_installed("furrr")
+  square <- sf::st_as_sfc(sf::st_bbox(
+    c(xmin = -64, ymin = -10, xmax = -63.5, ymax = -9.5), crs = 4326))
+  muni <- sf::st_sf(code_muni = 1100205, geom = square)
+  local_mocked_bindings(get_spatial_munic_cache = function(...) muni)
+  # Exercise the parallel block's error handling without opening worker sockets
+  # (restricted test runners may not permit localhost server sockets).
+  local_mocked_bindings(.sus_plan = function(...) invisible())
+  local_mocked_bindings(.sus_map = function(X, FUN, parallel = FALSE) lapply(X, FUN))
+  fail_month <- 2L
+  local_mocked_bindings(.chirps_read_window = function(row, window, ...) {
+    if (row$month == fail_month) stop("simulated CHIRPS timeout")
+    terra::rast(window, resolution = 0.05, vals = 1, crs = "EPSG:4326")
+  })
+  dir <- withr::local_tempdir()
+  run <- function() sus_grid_chirps("monthly", years = 2020, months = 1:2,
+    municipalities = muni, cache_dir = dir, verbose = FALSE,
+    parallel = TRUE, workers = 2)
+
+  expect_error(run(), "simulated CHIRPS timeout")
+  expect_true(any(grepl("202001", list.files(file.path(dir, "parquet"),
+                                               recursive = TRUE))))
+  fail_month <- 0L
+  expect_equal(nrow(run()), 2L)
 })

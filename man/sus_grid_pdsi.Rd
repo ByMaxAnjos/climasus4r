@@ -15,7 +15,9 @@ sus_grid_pdsi(
   use_cache = TRUE,
   cache_dir = "~/.climasus4r_cache/pdsi",
   lang = "pt",
-  verbose = TRUE
+  verbose = TRUE,
+  parallel = FALSE,
+  workers = 2
 )
 }
 \arguments{
@@ -38,7 +40,10 @@ and \code{years} selects the period within it.}
 or \code{NULL} (default). Non-\code{sf} input errors. When provided, requires \code{terra}
 and \code{exactextractr}; rasters are aggregated per polygon (ID column
 auto-detected) and a \code{climasus_df} is returned. If \code{NULL}, file paths or a
-\code{SpatRaster} are returned (see \code{raster_area}).}
+\code{SpatRaster} are returned (see \code{raster_area}).
+The health data itself is also accepted (data.frame, \code{climasus_df}, lazy
+Arrow/DuckDB table or the output of \code{\link[=sus_spatial_join]{sus_spatial_join()}}): polygons then
+come from the same cached layer as \code{\link[=sus_spatial_join]{sus_spatial_join()}}.}
 
 \item{raster_area}{Only used when \code{municipalities = NULL}. One of:
 \itemize{
@@ -71,6 +76,11 @@ before aggregation / raster construction. Default \code{TRUE}.}
 \code{"es"}; other values error.}
 
 \item{verbose}{Logical scalar. Print progress messages. Default \code{TRUE}.}
+
+\item{parallel}{Logical scalar. Download the files in parallel R sessions
+(needs \code{furrr} and \code{future}). Default \code{FALSE}.}
+
+\item{workers}{Integer. Number of sessions when \code{parallel = TRUE}. Default \code{2}.}
 }
 \value{
 \itemize{

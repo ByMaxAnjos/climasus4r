@@ -44,6 +44,9 @@
 #'   errors. When provided, rasters are aggregated per polygon and a
 #'   `climasus_df` is returned. If `NULL`, file paths or a `SpatRaster` are
 #'   returned instead (see `raster_area`).
+#'   The health data itself is also accepted (data.frame, `climasus_df`, lazy
+#'   Arrow/DuckDB table or the output of [sus_spatial_join()]): polygons then
+#'   come from the same cached layer as [sus_spatial_join()].
 #'
 #' @param raster_area Only used when `municipalities = NULL`. One of:
 #'   \itemize{
@@ -203,9 +206,7 @@ sus_grid_era5 <- function(
     if (!requireNamespace("sf", quietly = TRUE)) {
       cli::cli_abort(msg$need_sf)
     }
-    if (!inherits(municipalities, "sf")) {
-      cli::cli_abort(msg$municipalities_not_sf)
-    }
+    municipalities <- .sus_grid_units(municipalities, verbose, lang)
     rlang::check_installed("exactextractr",
       reason = "to aggregate ERA5-Land rasters to municipality polygons")
   }
