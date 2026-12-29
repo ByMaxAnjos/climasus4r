@@ -1,5 +1,13 @@
 # climasus4r (development)
 
+* Fix: `sus_grid_chirps()` could not download anything, as CHC moved CHIRPS to
+  `products/CHIRPS/v2.0/`. Failed downloads are now retried and reported in one warning (also in
+  `sus_meta(x, "user")$missing_dates`), and incomplete months are no longer kept in the Parquet cache
+  (issue #4).
+* `sus_grid_chirps()` reads only the window of the municipalities (or `raster_area`) from the
+  server, instead of downloading global files.
+* `sus_grid_chirps()` gains `version = "3.0"` (daily and monthly), as CHC produces CHIRPS 2.0
+  through 2026 only. The default is still `"2.0"`.
 * Fix: `sus_climate_fill_inmet()` removed every row of a station that failed the quality
   threshold for any one variable. Those stations are now kept, with their gaps. To compensate,
   `sus_climate_aggregate()` only matches stations with at most 40% missing in `climate_var`.

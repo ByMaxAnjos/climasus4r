@@ -15,7 +15,8 @@ sus_grid_chirps(
   use_cache = TRUE,
   cache_dir = "~/.climasus4r_cache/chirps",
   lang = "pt",
-  verbose = TRUE
+  verbose = TRUE,
+  version = "2.0"
 )
 }
 \arguments{
@@ -72,8 +73,8 @@ area-weighted mean), \code{"sum"}, \code{"median"}, \code{"min"}, \code{"max"}. 
 error. Only used when \code{municipalities} is provided.}
 
 \item{crop_brazil}{Logical scalar. Crop global rasters to Brazil's bounding
-box before aggregation or before building the \code{SpatRaster}. Reduces
-memory usage significantly. Default \code{TRUE}.}
+box when building the \code{SpatRaster} with \code{raster_area = TRUE}. Areas and
+municipalities are always read by their own bounding box. Default \code{TRUE}.}
 
 \item{use_cache}{Logical scalar. Reuse previously downloaded raster files and
 aggregated Parquet caches (\code{FALSE} forces re-download). Default \code{TRUE}.}
@@ -85,6 +86,12 @@ Default \code{"~/.climasus4r_cache/chirps"}.}
 or \code{"es"}; other values error.}
 
 \item{verbose}{Logical scalar. Print progress messages. Default \code{TRUE}.}
+
+\item{version}{Character scalar. CHIRPS version: \code{"2.0"} (default) or
+\code{"3.0"}. CHC announced that v2.0 is produced through 2026 only. Version 3.0
+daily data are the final \code{rnl} product (daily values disaggregated with
+ERA5); \code{resolution = "annual"} is not available for it yet. The two
+versions give different values, so do not mix them in one time series.}
 }
 \value{
 \itemize{
@@ -92,13 +99,13 @@ or \code{"es"}; other values error.}
 \code{code_muni} (character), \code{date} (Date), and \code{rainfall_chirps_mm}
 (numeric). Metadata: \code{stage = "climate"}, \code{type = "chirps"}.
 \item If \code{municipalities = NULL}: a named character vector of paths to
-the cached GeoTIFF/gz files, or (per \code{raster_area}) an in-memory
+the cached GeoTIFF/gz files (only those obtained), or (per \code{raster_area}) an in-memory
 \code{terra::SpatRaster} with one layer per date, optionally cropped and
 masked to an area of interest.
 }
 }
 \description{
-\code{sus_grid_chirps()} downloads CHIRPS v2.0 precipitation data, crops it to
+\code{sus_grid_chirps()} downloads CHIRPS (v2.0 or v3.0) precipitation data, crops it to
 Brazil, spatially aggregates to municipalities, and returns a \code{climasus_df}
 compatible with \code{\link[=sus_mod_dlnm]{sus_mod_dlnm()}} and \code{\link[=sus_climate_anomaly]{sus_climate_anomaly()}}.
 
@@ -111,6 +118,22 @@ analyses where precipitation is the key exposure.
 
 No authentication is required.
 }
+\section{Downloads}{
+
+With \code{municipalities} (or an area in \code{raster_area}), only the pixels of the
+area's bounding box are read from the server (Cloud Optimized GeoTIFFs and
+HTTP range requests), so nothing global is stored on disk. When a remote
+file does not exist (recent days have no COG yet), the global file is
+downloaded instead, with retries.
+
+If the server stays unreachable after the retries, the function stops; completed
+months remain cached, so running again resumes from there.
+
+Dates that could not be obtained are listed in a single warning and stored in
+\code{sus_meta(x, "user")$missing_dates}. A month with missing days is not written to
+the Parquet cache, so running again completes it.
+}
+
 \section{Units}{
 
 \itemize{
@@ -126,7 +149,9 @@ CHIRPS missing/no-data value (-9999) is automatically converted to \code{NA}.
 Funk, C. et al. (2015). The climate hazards infrared precipitation with
 stations -- a new environmental record for monitoring extremes.
 \emph{Scientific Data}, 2, 150066. \doi{10.1038/sdata.2015.66}\cr
-Data: \url{https://data.chc.ucsb.edu/products/CHIRPS-2.0/}
+Data: \url{https://data.chc.ucsb.edu/products/CHIRPS/v2.0/} and
+\url{https://data.chc.ucsb.edu/products/CHIRPS/v3.0/} (CHIRPS v3:
+\doi{10.15780/G2JQ0P})
 }
 
 \section{Packages required}{
