@@ -58,17 +58,17 @@ th { background-color: var(--bg-light); font-weight: 600; color: var(--dark-gree
 
 
 ```{r setup, include=FALSE}
-# ATENÇÃO — estratégia de pré-renderização.
-# Este tutorial NÃO executa downloads durante a renderização. Todas as figuras e
-# tabelas foram geradas UMA vez pelo script scripts/tutorial_01_importacao.R e
-# são apenas carregadas aqui (PNG via include_graphics; RDS via readRDS).
-# Por isso, os chunks de ensino abaixo usam eval = FALSE: o código é mostrado,
-# mas não é executado no momento do knit.
+# NOTE — pre-rendering strategy.
+# This tutorial does NOT run downloads while rendering. All figures and
+# tables were generated ONCE by the script scripts/tutorial_01_importacao.R and
+# are only loaded here (PNG via include_graphics; RDS via readRDS).
+# For this reason, the teaching chunks below use eval = FALSE: the code is shown,
+# but not executed at knit time.
 knitr::opts_chunk$set(echo = TRUE, eval = FALSE, message = FALSE, warning = FALSE)
 
-# Helpers para exibir artefatos de forma robusta: se o arquivo ainda não foi
-# gerado (script de geração não executado), mostram uma nota em vez de quebrar
-# o knit. Assim a vignette renderiza a qualquer momento.
+# Helpers to display artifacts robustly: if the file has not been generated
+# yet (generation script not run), they show a note instead of breaking
+# the knit. This way the vignette renders at any time.
 fig_ou_nota <- function(path, nota) {
   if (file.exists(path)) knitr::include_graphics(path)
   else knitr::asis_output(paste0("> *", nota, "*"))
@@ -157,9 +157,9 @@ obitos <- sus_data_import(
   uf        = "SP",
   year      = 2014:2019,
   system    = "SIM-DO",
-  backend   = "arrow",   # "arrow" (lazy, padrão) ou "tibble" (em memória)
-  use_cache = TRUE,        # reaproveita downloads anteriores
-  parallel  = TRUE,        # baixa anos em paralelo
+  backend   = "arrow",   # "arrow" (lazy, default) or "tibble" (in memory)
+  use_cache = TRUE,        # reuses previous downloads
+  parallel  = TRUE,        # downloads years in parallel
   workers   = 4,
   lang      = "pt"
 )
@@ -181,7 +181,7 @@ adults tends to be higher.
 internacoes <- sus_data_import(
   uf        = "SP",
   year      = 2014:2019,
-  month     = 6:8,         # obrigatório para SIH, CNES e SIA
+  month     = 6:8,         # required for SIH, CNES and SIA
   system    = "SIH-RD",
   use_cache = TRUE,
   parallel  = TRUE,
@@ -221,7 +221,7 @@ Instead of listing states, you can use a **predefined group** in `region`
 (macro-regions, biomes, or river basins) — useful for regional studies:
 
 ```{r import-region}
-# Toda a macrorregião Sudeste (ES, MG, RJ, SP) de uma vez:
+# The whole Southeast macroregion (ES, MG, RJ, SP) at once:
 obitos_sudeste <- sus_data_import(
   region = "sudeste",
   year   = 2019,
@@ -241,7 +241,7 @@ Or restrict to a single **municipality** by IBGE code (or by name in `city`).
 The filter is resolved to the IBGE code **before** the download:
 
 ```{r import-muni}
-# Apenas o município de São Paulo (código IBGE 3550308):
+# Only the municipality of São Paulo (IBGE code 3550308):
 obitos_muni_sp <- sus_data_import(
   uf                = "SP",
   year              = 2014:2019,

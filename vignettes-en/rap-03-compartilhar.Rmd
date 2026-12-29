@@ -137,7 +137,7 @@ sus_rap_recipe(
   include_data_hash = TRUE,
   lang              = "pt"
 )
-#> v Receita RAP exportada: pipeline_mortalidade.yaml
+#> v RAP recipe exported: pipeline_mortalidade.yaml
 ```
 
 The generated file is compact and directly editable in any text editor:
@@ -224,17 +224,17 @@ rap_rj <- sus_rap_from_recipe(
   override_params = list(uf = "RJ", years = 2021:2023),
   lang            = "pt"
 )
-#> i Importando receita: Pipeline SIM-DO
-#> v Receita carregada: 5 etapa(s).
+#> i Importing recipe: Pipeline SIM-DO
+#> v Recipe loaded: 5 step(s).
 
 print(rap_rj)
 #> <rap_object>
-#>  - Tipo     : Pipeline SIM-DO
-#>  - Formato  : recipe
-#>  - Etapas   : 5
+#>  - Type     : Pipeline SIM-DO
+#>  - Format   : recipe
+#>  - Steps    : 5
 #>  - UF       : RJ
-#>  - Anos     : 2021–2023
-#>  - Sistema  : SIM-DO
+#>  - Years    : 2021–2023
+#>  - System   : SIM-DO
 ```
 
 The `override_params` argument allows the original recipe to be **adapted** without editing the YAML file: here the UF was changed from SP to RJ and the period was extended. All other parameters — CID filters, temporal aggregation, language — are inherited from the original recipe.
@@ -250,10 +250,10 @@ resultado <- sus_rap_from_recipe(
   execute         = TRUE,
   lang            = "pt"
 )
-#> i Importando receita: Pipeline SIM-DO
-#> v Receita carregada: 5 etapa(s).
-#> i Iniciando execucao do pipeline...
-#> v Pipeline concluido em 12.3s | 2847 linhas
+#> i Importing recipe: Pipeline SIM-DO
+#> v Recipe loaded: 5 step(s).
+#> i Starting pipeline execution...
+#> v Pipeline completed in 12.3s | 2847 rows
 ```
 
 When `execute = TRUE`, the function returns the pipeline result (a `climasus_df`) instead of the `rap_object`.
@@ -418,7 +418,7 @@ sus_data_import(uf = "SP", years = 2020:2022, system = "SIM-DO") |>
   sus_data_aggregate(by = "month")
 
 # After triggering the addin → creates: ./rap_20260618_103045.R
-#> [Dialogo RStudio] Pipeline exportado com sucesso:
+#> [RStudio dialog] Pipeline exported successfully:
 #>   /home/usuario/analises/rap_20260618_103045.R
 ```
 
@@ -455,12 +455,12 @@ sus_rap_template(
   include_github_actions = FALSE,
   lang                   = "pt"
 )
-#> -- Criando projeto RAP: dengue_am --
-#> i Estrutura de diretorios criada.
-#> i _targets.R e run.R criados.
-#> i analysis.qmd criado.
-#> i renv inicializado.
-#> v Projeto 'dengue_am' pronto em ~/projetos/dengue_am
+#> -- Creating RAP project: dengue_am --
+#> i Directory structure created.
+#> i _targets.R and run.R created.
+#> i analysis.qmd created.
+#> i renv initialised.
+#> v Project 'dengue_am' ready at ~/projetos/dengue_am
 ```
 
 ## Generated structure

@@ -58,17 +58,17 @@ th { background-color: var(--bg-light); font-weight: 600; color: var(--dark-gree
 
 
 ```{r setup, include=FALSE}
-# ATENÇÃO — estratégia de pré-renderização.
-# Este tutorial NÃO ajusta modelos durante a renderização. Todas as figuras e
-# tabelas foram geradas UMA vez pelo script scripts/tutorial_09_modelagem.R e
-# são apenas carregadas aqui (PNG via include_graphics; RDS via readRDS).
-# Por isso, os chunks de ensino abaixo usam eval = FALSE: o código é mostrado,
-# mas não é executado no momento do knit.
+# NOTE — pre-rendering strategy.
+# This tutorial does NOT fit models while rendering. All figures and
+# tables were generated ONCE by the script scripts/tutorial_09_modelagem.R and
+# are only loaded here (PNG via include_graphics; RDS via readRDS).
+# For this reason, the teaching chunks below use eval = FALSE: the code is shown,
+# but not executed at knit time.
 knitr::opts_chunk$set(echo = TRUE, eval = FALSE, message = FALSE, warning = FALSE)
 
-# Helpers para exibir artefatos de forma robusta: se o arquivo ainda não foi
-# gerado (script de geração não executado), mostram uma nota em vez de quebrar
-# o knit. Assim a vignette renderiza a qualquer momento.
+# Helpers to display artifacts robustly: if the file has not been generated
+# yet (generation script not run), they show a note instead of breaking
+# the knit. This way the vignette renders at any time.
 fig_ou_nota <- function(path, nota) {
   if (file.exists(path)) knitr::include_graphics(path)
   else knitr::asis_output(paste0("> *", nota, "*"))

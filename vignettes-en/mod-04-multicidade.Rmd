@@ -58,15 +58,15 @@ th { background-color: var(--bg-light); font-weight: 600; color: var(--dark-gree
 
 
 ```{r setup, include=FALSE}
-# ATENÇÃO — estratégia de pré-renderização.
-# Este tutorial NÃO executa modelos estatísticos durante a renderização.
-# Todas as figuras e tabelas foram geradas UMA vez pelo script
-# scripts/modelagem_04_multicidade.R e são apenas carregadas aqui.
-# Os chunks de ensino usam eval = FALSE: o código é mostrado, mas não executado.
+# NOTE — pre-rendering strategy.
+# This tutorial does NOT run statistical models while rendering.
+# All figures and tables were generated ONCE by the script
+# scripts/modelagem_04_multicidade.R and are only loaded here.
+# The teaching chunks use eval = FALSE: the code is shown, but not executed.
 knitr::opts_chunk$set(echo = TRUE, eval = FALSE, message = FALSE, warning = FALSE)
 
-# Helpers robustos para exibir artefatos: se o arquivo ainda não foi gerado
-# (script de geração não executado), mostram uma nota em vez de quebrar o knit.
+# Robust helpers to display artifacts: if the file has not been generated yet
+# (generation script not run), they show a note instead of breaking the knit.
 fig_ou_nota <- function(path, nota) {
   if (file.exists(path)) knitr::include_graphics(path)
   else knitr::asis_output(paste0("> *", nota, "*"))
@@ -153,26 +153,26 @@ if (!tem_mvmeta)
 ## Block 1 — Load or synthesize series by municipality
 
 ```{r bloco1-carregar}
-# Nota: os caminhos abaixo são relativos à RAIZ do pacote
-# (scripts/ e vignettes-pt/ estão no mesmo nível).
-# Em sessão interativa, defina o diretório de trabalho com setwd() antes.
+# Note: the paths below are relative to the package ROOT
+# (scripts/ and vignettes-pt/ are at the same level).
+# In an interactive session, set the working directory with setwd() first.
 MUNICIPIOS <- c("Sao_Paulo", "Guarulhos", "Osasco",
                 "Santo_Andre", "Mogi_das_Cruzes", "Carapicuiba")
 
-# Carregar caso_serie.rds e caso_clima_estacao.rds se disponíveis
-# (produzidos pelos Tutoriais 4 e 7 do pipeline, respectivamente)
+# Load caso_serie.rds and caso_clima_estacao.rds if available
+# (produced by Tutorials 4 and 7 of the pipeline, respectively)
 path_saude <- file.path("vignettes-pt", "dados", "caso_serie.rds")
 path_clima <- file.path("vignettes-pt", "dados", "caso_clima_estacao.rds")
 
 if (file.exists(path_saude) && file.exists(path_clima)) {
-  # Usa dados reais do pipeline anterior
+  # Uses real data from the previous pipeline
   caso_serie <- readRDS(path_saude)
   caso_clima <- readRDS(path_clima)
-  # series_municipios: lista nomeada com um tibble por município
+  # series_municipios: named list with one tibble per municipality
   series_municipios <- split(caso_serie, caso_serie$municipio)
 } else {
   message("Dados encadeados ausentes — o script gerará séries sintéticas realistas.")
-  # O script modelagem_04_multicidade.R constrói series_municipios internamente
+  # The script modelagem_04_multicidade.R builds series_municipios internally
 }
 ```
 
@@ -184,7 +184,7 @@ DESFECHO <- "n_obitos"
 LAG_MAX  <- 21L
 DOF_ANO  <- 6L
 
-# Função auxiliar: adiciona colunas de lag 0-LAG_MAX e promove a climasus_df
+# Helper function: adds lag columns 0-LAG_MAX and promotes to climasus_df
 .construir_df_lags <- function(serie, nome_mun) {
   df_lags <- serie |> dplyr::arrange(date)
   for (k in 0L:LAG_MAX) {
@@ -203,7 +203,7 @@ DOF_ANO  <- 6L
   df_lags
 }
 
-# series_municipios: lista nomeada de tibbles (carregada/sintetizada no Bloco 1)
+# series_municipios: named list of tibbles (loaded/synthesised in Block 1)
 dfs_lags <- lapply(seq_along(MUNICIPIOS), function(i) {
   .construir_df_lags(series_municipios[[i]], MUNICIPIOS[[i]])
 })
@@ -234,12 +234,12 @@ names(fits_cidades) <- MUNICIPIOS
 
 ```{r bloco4-pool}
 mod_pool <- sus_mod_pool(
-  fits           = fits_cidades,   # lista nomeada de climasus_dlnm
-  exposure_range = NULL,           # deriva do intervalo observado em todas as cidades
-  n_grid         = 100L,           # pontos na grade de predição
-  pred_at        = c(0.75, 0.90, 0.95, 0.99),  # quantis para tabela-resumo
-  blup           = TRUE,           # calcula BLUPs cidade-específicos
-  method         = "reml",         # estimação REML (recomendado)
+  fits           = fits_cidades,   # named list of climasus_dlnm
+  exposure_range = NULL,           # derived from the range observed across all cities
+  n_grid         = 100L,           # points in the prediction grid
+  pred_at        = c(0.75, 0.90, 0.95, 0.99),  # quantiles for the summary table
+  blup           = TRUE,           # computes city-specific BLUPs
+  method         = "reml",         # REML estimation (recommended)
   lang           = "pt",
   verbose        = TRUE
 )
@@ -250,7 +250,7 @@ print(mod_pool)
 ## Block 5 — `sus_mod_metaregression()`: explaining heterogeneity
 
 ```{r bloco5-metareg}
-# Covariável de cidade: IDH municipal (padronizado internamente)
+# City covariate: municipal HDI (standardised internally)
 cov_idh <- data.frame(
   idh = c(Sao_Paulo = 0.805, Guarulhos = 0.763, Osasco = 0.776,
           Santo_Andre = 0.815, Mogi_das_Cruzes = 0.783, Carapicuiba = 0.749),
@@ -260,8 +260,8 @@ cov_idh <- data.frame(
 mod_meta <- sus_mod_metaregression(
   fits           = fits_cidades,
   covariates     = cov_idh,
-  covariate_cols = "idh",    # colunas numéricas a usar como preditoras
-  city_col       = NULL,     # usa rownames de covariates como identificador
+  covariate_cols = "idh",    # numeric columns to use as predictors
+  city_col       = NULL,     # uses the rownames of covariates as identifier
   pred_at        = c(0.75, 0.90, 0.95, 0.99),
   blup           = TRUE,
   method         = "reml",
@@ -276,9 +276,9 @@ print(mod_meta)
 ## Block 6 — `sus_mod_sensitivity()`: sensitivity by age bracket
 
 ```{r bloco6-sensitivity}
-# Estratificação: usa a série de São Paulo dividida proporcionalmente por faixa
-# etária (60-74 anos ≈ 55 % dos óbitos; 75+ ≈ 45 %). Em fluxo real, as séries
-# viriam de caso_serie.rds filtrado por faixa etária.
+# Stratification: uses the São Paulo series split proportionally by age
+# group (60-74 years ≈ 55% of deaths; 75+ ≈ 45%). In a real workflow, the series
+# would come from caso_serie.rds filtered by age group.
 serie_sp <- series_municipios[["Sao_Paulo"]]
 set.seed(99L)
 n_sp <- nrow(serie_sp)
@@ -289,11 +289,11 @@ serie_60_74  <- serie_sp |>
 serie_75mais <- serie_sp |>
   dplyr::mutate(n_obitos = n_obitos - serie_60_74$n_obitos)
 
-# Constrói dfs com colunas de lag para cada faixa (mesma função do Bloco 2)
+# Builds dfs with lag columns for each group (same function as Block 2)
 df_lags_60_74  <- .construir_df_lags(serie_60_74,  "60_74_anos")
 df_lags_75mais <- .construir_df_lags(serie_75mais, "75_mais_anos")
 
-# Ajuste DLNM por faixa etária (Estágio 1 da sensibilidade)
+# DLNM fit by age group (Stage 1 of the sensitivity analysis)
 fits_faixas <- list(
   `60-74 anos` = sus_mod_dlnm(
     df           = df_lags_60_74,
@@ -321,9 +321,9 @@ fits_faixas <- list(
 
 mod_sens <- sus_mod_sensitivity(
   fits            = fits_faixas,
-  hot_percentile  = 0.99,   # p99 como ponto de comparação do calor
-  cold_percentile = 0.01,   # p01 como ponto de comparação do frio
-  stratum_labels  = NULL,   # usa nomes de fits_faixas como rótulos
+  hot_percentile  = 0.99,   # p99 as the comparison point for heat
+  cold_percentile = 0.01,   # p01 as the comparison point for cold
+  stratum_labels  = NULL,   # uses the names of fits_faixas as labels
   alpha           = 0.05,
   lang            = "pt",
   verbose         = TRUE
@@ -335,14 +335,14 @@ print(mod_sens)
 ## Block 7 — Visualizations with `sus_mod_plot_pool()` and `sus_mod_plot_sensitivity()`
 
 ```{r bloco7-figuras}
-# Curva pooled — três tipos de visualização
+# Pooled curve — three plot types
 sus_mod_plot_pool(mod_pool, type = "overall",   lang = "pt")
 sus_mod_plot_pool(mod_pool, type = "forest",    lang = "pt")
 sus_mod_plot_pool(mod_pool, type = "spaghetti", lang = "pt")
 
-# Sensibilidade — três tipos de visualização
+# Sensitivity — three plot types
 sus_mod_plot_sensitivity(mod_sens, type = "curves",  lang = "pt")
-sus_mod_plot_sensitivity(mod_sens, type = "scatter", lang = "pt")  # RR calor × RR frio
+sus_mod_plot_sensitivity(mod_sens, type = "scatter", lang = "pt")  # heat RR × cold RR
 sus_mod_plot_sensitivity(mod_sens, type = "bar",     lang = "pt")
 ```
 

@@ -9,8 +9,7 @@
 
 <!-- badges: start -->
 [![Lifecycle: experimental](https://img.shields.io/badge/lifecycle-experimental-orange.svg)](https://lifecycle.r-lib.org/articles/stages.html#experimental)
-[![Codecov test coverage](https://codecov.io/gh/ByMaxAnjos/climasus4r/branch/main/graph/badge.svg)](https://app.codecov.io/gh/ByMaxAnjos/climasus4r)
-[![R-CMD-check](https://img.shields.io/badge/R--CMD--check-passing-brightgreen.svg)](https://github.com/ByMaxAnjos/climasus4r)
+[![R-CMD-check](https://github.com/ByMaxAnjos/climasus4r/actions/workflows/R-CMD-check.yaml/badge.svg?branch=master)](https://github.com/ByMaxAnjos/climasus4r/actions/workflows/R-CMD-check.yaml)
 <!-- badges: end -->
 
 **Other languages:** [Português](README-pt.md) | [Español](README-es.md)
@@ -32,7 +31,7 @@
 
 ## Key Features
 
-> - **Unified data integration:** Seamlessly combine health (SUS), climate (INMET, ERA5), environmental (MapBiomas, AQI), and socioeconomic (IBGE) data.
+> - **Unified data integration:** Seamlessly combine health (SUS), climate (INMET, ERA5), environmental (air pollution, fires, deforestation), and socioeconomic (IBGE) data.
 > - **Automated pipelines:** Import, clean, standardise, and aggregate data in a few lines of code.
 > - **Reproducible workflows:** Generate RAPs (Reproducible Analytical Pipelines) that document every step of your analysis.
 > - **Flexible aggregation:** Analyse data at daily, weekly, monthly, seasonal, or annual scales; at municipal, regional, or national levels.
@@ -156,7 +155,7 @@ sus_data_export(df_analysis,
 # climasus4r — Complete Function Catalogue
 
 > Integrated health–climate–environment analysis pipeline for Brazil.
-> ~65 exported functions · 81 R files · languages: `pt` (default), `en`, `es`
+> 110+ exported functions · languages: `pt` (default), `en`, `es`
 
 ---
 
@@ -436,7 +435,7 @@ The climasus4r project is funded by the Brazilian Ministry of Health, the Oswald
 
 ## Contributing
 
-See the contributing guide in [`vignettes-en/contributing.Rmd`](vignettes-en/contributing.Rmd) (also available in [Portuguese](vignettes-pt/contributing.Rmd) and [Spanish](vignettes-es/contributing.Rmd)).
+See [CONTRIBUTING.md](CONTRIBUTING.md) for how to report issues, get support and propose changes, and our [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Contact
 

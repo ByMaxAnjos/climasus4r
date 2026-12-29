@@ -364,7 +364,7 @@ exactly what `sus_climate_compute_indicators()` produces.
 # Environment setup
 
 ```{r instalacao, eval=FALSE}
-# Instalar climasus4r (GitHub) se necessário
+# Install climasus4r (GitHub) if necessary
 # install.packages("remotes")
 # remotes::install_github("MaxAnjos/climasus4r")
 
@@ -402,15 +402,15 @@ standardization of these files into an analysis-ready format.
 ## Main parameters
 
 ```{r inmet-args, eval=FALSE}
-# Estrutura da chamada completa
+# Structure of the full call
 df_inmet <- sus_climate_inmet(
-  years        = 2010:2023,   # Vetor de anos
-  uf           = "RN",        # UF (sigla) para filtrar estações
-  station_code = NULL,        # Código(s) específico(s) de estação (opcional)
-  use_cache    = TRUE,        # Reutilizar arquivos já baixados
+  years        = 2010:2023,   # Vector of years
+  uf           = "RN",        # State (abbreviation) to filter stations
+  station_code = NULL,        # Specific station code(s) (optional)
+  use_cache    = TRUE,        # Reuse already downloaded files
   cache_dir    = "~/.climasus4r_cache/climate",
-  parallel     = TRUE,        # Download paralelo
-  workers      = 4,           # Número de workers
+  parallel     = TRUE,        # Parallel download
+  workers      = 4,           # Number of workers
   lang         = "pt",
   verbose      = TRUE
 )
@@ -433,8 +433,8 @@ Northeastern state with a semi-arid climate and a history of intense
 heatwaves.
 
 ```{r download-inmet, eval=FALSE}
-# Download de dados horários (2010–2023)
-# A primeira execução pode levar alguns minutos; execuções subsequentes usam cache.
+# Download of hourly data (2010–2023)
+# The first run may take a few minutes; subsequent runs use the cache.
 df_inmet <- sus_climate_inmet(
   years        = 2010:2023,
   station_code = "A304",   # Natal - RN
@@ -443,7 +443,7 @@ df_inmet <- sus_climate_inmet(
   verbose      = TRUE
 )
 
-# Inspecionar estrutura
+# Inspect structure
 glimpse(df_inmet)
 ```
 
@@ -451,7 +451,7 @@ The output is a `data.frame` with hourly resolution and columns
 standardized by `climasus4r`:
 
 ```{r estrutura-inmet, eval=TRUE, echo=FALSE}
-# Colunas típicas do output de sus_climate_inmet()
+# Typical columns in the output of sus_climate_inmet()
 cat(
   "Rows: ~122,640  (14 anos × 365 dias × 24 horas)\n",
   "Columns: ~20\n\n",
@@ -504,15 +504,15 @@ station is flagged as low quality and no filling is applied.
 ```{r fill-args, eval=FALSE}
 df_filled <- sus_climate_fill_inmet(
   df               = df_inmet,
-  target_var       = "tair_dry_bulb_c",  # Variável a preencher
-  datetime_col     = NULL,     # Detectado automaticamente
-  station_col      = NULL,     # Detectado automaticamente
-  quality_threshold = 0.4,    # Máximo de NAs para aceitar a série (40%)
-  run_evaluation   = FALSE,   # Se TRUE: avalia métricas de ajuste
-  gap_percentage   = 0.2,     # Intervalo máximo de gap contínuo a preencher (20%)
-  keep_features    = FALSE,   # Manter covariáveis auxiliares no output
+  target_var       = "tair_dry_bulb_c",  # Variable to fill
+  datetime_col     = NULL,     # Detected automatically
+  station_col      = NULL,     # Detected automatically
+  quality_threshold = 0.4,    # Maximum NAs to accept the series (40%)
+  run_evaluation   = FALSE,   # If TRUE: evaluates fit metrics
+  gap_percentage   = 0.2,     # Maximum continuous gap to fill (20%)
+  keep_features    = FALSE,   # Keep auxiliary covariates in the output
   parallel         = TRUE,
-  workers          = NULL,    # NULL = detectar automaticamente
+  workers          = NULL,    # NULL = detect automatically
   verbose          = TRUE,
   lang             = "pt"
 )
@@ -524,7 +524,7 @@ In practice, we apply gap-filling to each relevant temperature and
 humidity variable before computing thermal comfort indicators:
 
 ```{r fill-pipeline, eval=FALSE}
-# Preencher temperatura do ar (bulbo seco)
+# Fill air temperature (dry bulb)
 df_filled <- sus_climate_fill_inmet(
   df         = df_inmet,
   target_var = "tair_dry_bulb_c",
@@ -532,14 +532,14 @@ df_filled <- sus_climate_fill_inmet(
   verbose    = TRUE
 )
 
-# Preencher temperatura máxima e mínima
+# Fill maximum and minimum temperature
 df_filled <- sus_climate_fill_inmet(df_filled, target_var = "tair_max_c",  lang = "pt")
 df_filled <- sus_climate_fill_inmet(df_filled, target_var = "tair_min_c",  lang = "pt")
 
-# Preencher umidade relativa (necessária para UTCI, WBGT, HI)
+# Fill relative humidity (needed for UTCI, WBGT, HI)
 df_filled <- sus_climate_fill_inmet(df_filled, target_var = "rh_pct",       lang = "pt")
 
-# Verificar proporção de NAs remanescentes
+# Check the proportion of remaining NAs
 df_filled |>
   summarise(
     n_total    = n(),
@@ -616,16 +616,16 @@ indices used in the heatwave detection methodologies implemented in
 ```{r compute-indicators, eval=FALSE}
 df_indicators <- sus_climate_compute_indicators(
   df                   = df_filled,
-  indicators           = "all",      # Calcular todos os indicadores disponíveis
-  region               = "auto",     # Detectar região automaticamente por metadados
-  apply_validity_mask  = TRUE,       # Mascarar valores fora dos limites físicos
-  verify_physics       = TRUE,       # Verificar consistência física
-  keep_source_vars     = TRUE,       # Manter variáveis originais no output
+  indicators           = "all",      # Compute all available indicators
+  region               = "auto",     # Detect region automatically from metadata
+  apply_validity_mask  = TRUE,       # Mask values outside physical limits
+  verify_physics       = TRUE,       # Check physical consistency
+  keep_source_vars     = TRUE,       # Keep the original variables in the output
   verbose              = TRUE,
   lang                 = "pt"
 )
 
-# Verificar colunas adicionadas
+# Check added columns
 names(df_indicators) |> grep("utci|wbgt|hi_c|pet", x = _, value = TRUE)
 ```
 
@@ -659,12 +659,12 @@ a structured list with three components.
 
 ```{r hw-signature, eval=FALSE}
 hw_result <- sus_climate_compute_heatwaves(
-  data           = df_indicators,   # Output de sus_climate_compute_indicators()
+  data           = df_indicators,   # Output of sus_climate_compute_indicators()
   method         = c("WHO", "WMO", "INMET", "EHF", "UTCI", "WBGT", "HI"),
-  baseline_start = "2010-01-01",    # Início do período de referência
-  baseline_end   = "2020-12-31",    # Fim do período de referência
-  percentile     = 90,              # Percentil para limiares (P90 por padrão)
-  min_duration   = NULL,            # NULL = usar defaults por método
+  baseline_start = "2010-01-01",    # Start of the reference period
+  baseline_end   = "2020-12-31",    # End of the reference period
+  percentile     = 90,              # Percentile for thresholds (P90 by default)
+  min_duration   = NULL,            # NULL = use per-method defaults
   lang           = "pt",
   verbose        = TRUE
 )
@@ -744,7 +744,7 @@ deviation from the local norm than with the absolute value.
 ### Example 1: air-temperature-based methods
 
 ```{r hw-temperature-methods, eval=FALSE}
-# Métodos que requerem apenas temperatura do ar (Tmax, Tmin, Tmean)
+# Methods that require only air temperature (Tmax, Tmin, Tmean)
 hw_temp <- sus_climate_compute_heatwaves(
   data           = df_indicators,
   method         = c("WHO", "WMO", "INMET", "EHF"),
@@ -759,10 +759,10 @@ hw_temp <- sus_climate_compute_heatwaves(
 ### Example 2: all methods (including comfort indices)
 
 ```{r hw-all-methods, eval=FALSE}
-# Todos os métodos — requer colunas utci_c, wbgt_c, hi_c
+# All methods — requires columns utci_c, wbgt_c, hi_c
 hw_all <- sus_climate_compute_heatwaves(
   data           = df_indicators,
-  method         = "all",          # Equivale a c("WHO","WMO","INMET","EHF","UTCI","WBGT","HI")
+  method         = "all",          # Equivalent to c("WHO","WMO","INMET","EHF","UTCI","WBGT","HI")
   baseline_start = "2010-01-01",
   baseline_end   = "2020-12-31",
   percentile     = 90,
@@ -774,14 +774,14 @@ hw_all <- sus_climate_compute_heatwaves(
 ### Example 3: customizing the percentile and minimum duration
 
 ```{r hw-custom-params, eval=FALSE}
-# Critério mais conservador: P95 e mínimo de 5 dias para todos os métodos
+# Stricter criterion: P95 and a minimum of 5 days for all methods
 hw_strict <- sus_climate_compute_heatwaves(
   data           = df_indicators,
   method         = c("WHO", "INMET"),
   baseline_start = "2010-01-01",
   baseline_end   = "2020-12-31",
-  percentile     = 95,       # Limiar mais alto → menos eventos, mais intensos
-  min_duration   = 5,        # Substitui os defaults por método
+  percentile     = 95,       # Higher threshold → fewer, more intense events
+  min_duration   = 5,        # Overrides the per-method defaults
   lang           = "pt",
   verbose        = TRUE
 )
@@ -800,7 +800,7 @@ assessed against methodological choices.
 The function returns a named list with three components:
 
 ```{r hw-output-structure, eval=FALSE}
-# Inspecionar o output
+# Inspect the output
 names(hw_all)
 #> [1] "events"  "daily"   "summary"
 ```
@@ -812,7 +812,7 @@ represents a continuous episode of days with the heatwave condition
 active for a given method and station.
 
 ```{r hw-events, eval=FALSE}
-# Primeiros eventos detectados
+# First detected events
 head(hw_all$events)
 ```
 
@@ -836,7 +836,7 @@ head(hw_all$events)
 | `federal_unit` | character | State (UF) of the station |
 
 ```{r hw-events-filter, eval=FALSE}
-# Filtrar os 10 eventos mais severos pelo índice de severidade
+# Filter the 10 most severe events by the severity index
 hw_all$events |>
   arrange(desc(severity_index)) |>
   select(event_id, method, start_date, end_date, duration_days,
@@ -845,7 +845,7 @@ hw_all$events |>
 ```
 
 ```{r hw-events-count, eval=FALSE}
-# Contar eventos por método
+# Count events by method
 hw_all$events |>
   count(method, name = "n_eventos") |>
   arrange(desc(n_eventos))
@@ -858,7 +858,7 @@ aggregated variables and logical columns (`TRUE`/`FALSE`) indicating
 whether that day belongs to a heatwave under each method:
 
 ```{r hw-daily, eval=FALSE}
-# Inspecionar colunas de flags
+# Inspect flag columns
 hw_all$daily |>
   select(station_code, date_day, tmax, tmean, starts_with("hw_")) |>
   head(10)
@@ -869,7 +869,7 @@ that day — useful for exposure analyses without committing to a single
 criterion.
 
 ```{r hw-daily-any, eval=FALSE}
-# Dias com onda de calor ativa por pelo menos um método
+# Days with an active heatwave by at least one method
 hw_all$daily |>
   filter(hw_any == TRUE) |>
   select(date_day, tmax, tmean, hw_who, hw_inmet, hw_ehf, hw_utci) |>
@@ -877,7 +877,7 @@ hw_all$daily |>
 ```
 
 ```{r hw-daily-concordancia, eval=FALSE}
-# Concordância entre métodos: proporção de dias classificados por cada um
+# Agreement between methods: proportion of days classified by each one
 hw_all$daily |>
   summarise(
     pct_who   = mean(hw_who,   na.rm = TRUE) * 100,
@@ -897,7 +897,7 @@ The annual summary aggregates statistics by station, method, and year,
 serving as the natural entry point for temporal trend analyses:
 
 ```{r hw-summary, eval=FALSE}
-# Resumo anual
+# Annual summary
 hw_all$summary |>
   filter(method == "INMET") |>
   select(year, station_code, n_events, total_days_hw,
@@ -968,15 +968,15 @@ different analytical question:
 
 ```{r plot-signature, eval=FALSE}
 p <- sus_climate_plot_heatwaves(
-  hw_result     = hw_all,          # Output de sus_climate_compute_heatwaves()
+  hw_result     = hw_all,          # Output of sus_climate_compute_heatwaves()
   type          = "timeline",      # "timeline" | "calendar" | "intensity" | "trend"
-  station_code  = NULL,            # Filtrar por estação específica
-  method        = NULL,            # Filtrar por método (ex.: "INMET", "EHF")
-  year          = NULL,            # Filtrar por ano (útil para "calendar")
-  interactive   = TRUE,            # TRUE = plotly; FALSE = ggplot2 estático
-  color_palette = "npg",           # Paleta ggsci: "npg", "lancet", "jama", etc.
+  station_code  = NULL,            # Filter by a specific station
+  method        = NULL,            # Filter by method (e.g. "INMET", "EHF")
+  year          = NULL,            # Filter by year (useful for "calendar")
+  interactive   = TRUE,            # TRUE = plotly; FALSE = static ggplot2
+  color_palette = "npg",           # ggsci palette: "npg", "lancet", "jama", etc.
   lang          = "pt",            # "pt" | "en" | "es"
-  save_plot     = NULL             # Caminho para salvar (HTML ou PNG)
+  save_plot     = NULL             # Path to save (HTML or PNG)
 )
 ```
 
@@ -996,7 +996,7 @@ indicating the intensity class (relevant for EHF; for other methods,
 all events are classified as "unknown" in the intensity legend).
 
 ```{r plot-timeline, eval=FALSE}
-# Linha do tempo de todos os eventos — todos os métodos
+# Timeline of all events — all methods
 sus_climate_plot_heatwaves(
   hw_result   = hw_all,
   type        = "timeline",
@@ -1006,7 +1006,7 @@ sus_climate_plot_heatwaves(
 ```
 
 ```{r plot-timeline-inmet, eval=FALSE}
-# Filtrar apenas eventos pelo método INMET
+# Filter only events from the INMET method
 sus_climate_plot_heatwaves(
   hw_result   = hw_all,
   type        = "timeline",
@@ -1017,15 +1017,15 @@ sus_climate_plot_heatwaves(
 ```
 
 ```{r plot-timeline-static, eval=FALSE}
-# Versão estática para publicação
+# Static version for publication
 p_timeline <- sus_climate_plot_heatwaves(
   hw_result     = hw_all,
   type          = "timeline",
   method        = c("WHO", "INMET", "EHF"),
-  interactive   = FALSE,        # ggplot2 puro
-  color_palette = "lancet",     # Paleta Lancet (jornais biomédicos)
+  interactive   = FALSE,        # pure ggplot2
+  color_palette = "lancet",     # Lancet palette (biomedical journals)
   lang          = "pt",
-  save_plot     = "timeline_ondas_calor.png"  # Salvar em PNG
+  save_plot     = "timeline_ondas_calor.png"  # Save as PNG
 )
 print(p_timeline)
 ```
@@ -1043,7 +1043,7 @@ heatwave days, gray for normal days. It is the most intuitive chart
 for communicating event seasonality to a non-technical audience.
 
 ```{r plot-calendar-year, eval=FALSE}
-# Calendário para um ano específico — método WHO
+# Calendar for a specific year — WHO method
 sus_climate_plot_heatwaves(
   hw_result   = hw_all,
   type        = "calendar",
@@ -1055,11 +1055,11 @@ sus_climate_plot_heatwaves(
 ```
 
 ```{r plot-calendar-any, eval=FALSE}
-# Calendário com hw_any (qualquer método) — todos os anos
+# Calendar with hw_any (any method) — all years
 sus_climate_plot_heatwaves(
   hw_result   = hw_all,
   type        = "calendar",
-  method      = NULL,          # NULL → usa hw_any (qualquer método)
+  method      = NULL,          # NULL → uses hw_any (any method)
   interactive = FALSE,
   lang        = "pt"
 )
@@ -1079,7 +1079,7 @@ identification of events that combine long duration **and** high
 temperature — those with the greatest epidemiological risk.
 
 ```{r plot-intensity-ehf, eval=FALSE}
-# Intensidade EHF (com classificação Low / Severe / Extreme)
+# EHF intensity (with Low / Severe / Extreme classification)
 sus_climate_plot_heatwaves(
   hw_result   = hw_all,
   type        = "intensity",
@@ -1090,7 +1090,7 @@ sus_climate_plot_heatwaves(
 ```
 
 ```{r plot-intensity-all, eval=FALSE}
-# Todos os métodos juntos (sem classificação de intensidade EHF)
+# All methods together (without EHF intensity classification)
 sus_climate_plot_heatwaves(
   hw_result   = hw_all,
   type        = "intensity",
@@ -1116,7 +1116,7 @@ increasing over the analyzed period — one of the main climate change
 scenario projections for Brazil.
 
 ```{r plot-trend-all, eval=FALSE}
-# Tendência anual — todos os métodos
+# Annual trend — all methods
 sus_climate_plot_heatwaves(
   hw_result   = hw_all,
   type        = "trend",
@@ -1126,7 +1126,7 @@ sus_climate_plot_heatwaves(
 ```
 
 ```{r plot-trend-subset, eval=FALSE}
-# Tendência apenas para WHO e INMET (comparação de sensibilidade)
+# Trend for WHO and INMET only (sensitivity comparison)
 sus_climate_plot_heatwaves(
   hw_result   = hw_all,
   type        = "trend",
@@ -1147,7 +1147,7 @@ where absolute temperatures are elevated year-round.
 ## Saving plots
 
 ```{r save-plots, eval=FALSE}
-# Gráfico interativo → arquivo HTML autossuficiente
+# Interactive plot → self-contained HTML file
 sus_climate_plot_heatwaves(
   hw_result   = hw_all,
   type        = "timeline",
@@ -1156,13 +1156,13 @@ sus_climate_plot_heatwaves(
   save_plot   = "ondas_calor_timeline.html"
 )
 
-# Gráfico estático → PNG de alta resolução (300 dpi)
+# Static plot → high-resolution PNG (300 dpi)
 sus_climate_plot_heatwaves(
   hw_result   = hw_all,
   type        = "trend",
   interactive = FALSE,
   lang        = "pt",
-  save_plot   = "ondas_calor_tendencia.png"   # ggsave com dpi=300
+  save_plot   = "ondas_calor_tendencia.png"   # ggsave with dpi=300
 )
 ```
 
@@ -1177,21 +1177,21 @@ with SUS mortality and morbidity data to compute excess deaths and
 hospitalizations during heatwaves:
 
 ```{r integracao-sus, eval=FALSE}
-# Exemplo conceitual: cruzamento com dados de mortalidade SIM
-# (após completar o pipeline de importação dos dados SIM)
+# Conceptual example: crossing with SIM mortality data
+# (after completing the SIM data import pipeline)
 
-# 1. Preparar a série diária de mortalidade cardiovascular
+# 1. Prepare the daily cardiovascular mortality series
 # df_sim_diario <- sus_data_aggregate(df_sim, by = "day") |>
-#   filter(cid_grupo == "I" | cid_grupo == "J")  # Cardiovascular + Respiratório
+#   filter(cid_grupo == "I" | cid_grupo == "J")  # Cardiovascular + Respiratory
 
-# 2. Adicionar flag de onda de calor
+# 2. Add the heatwave flag
 # df_analise <- df_sim_diario |>
 #   left_join(
 #     hw_all$daily |> select(date_day, hw_any, hw_inmet, tmax),
 #     by = c("date" = "date_day")
 #   )
 
-# 3. Comparar mortalidade em dias com/sem onda de calor
+# 3. Compare mortality on days with/without a heatwave
 # df_analise |>
 #   group_by(hw_any) |>
 #   summarise(
@@ -1204,7 +1204,7 @@ hospitalizations during heatwaves:
 ## Exporting events for external analysis
 
 ```{r export, eval=FALSE}
-# Exportar tabela de eventos para CSV
+# Export the event table to CSV
 write.csv(
   hw_all$events,
   file      = "eventos_ondas_calor_A304_2010_2023.csv",
@@ -1212,7 +1212,7 @@ write.csv(
   fileEncoding = "UTF-8"
 )
 
-# Exportar resumo anual
+# Export the annual summary
 write.csv(
   hw_all$summary,
   file      = "resumo_anual_ondas_calor_A304.csv",
@@ -1224,7 +1224,7 @@ write.csv(
 ## Concordance analysis across methods
 
 ```{r concordancia, eval=FALSE}
-# Proporção de dias classificados como onda de calor por N métodos simultaneamente
+# Proportion of days classified as a heatwave by N methods simultaneously
 hw_all$daily |>
   mutate(
     n_methods = rowSums(

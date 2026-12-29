@@ -339,7 +339,7 @@ Each step receives the output of the previous one and adds information. The func
 # Environment setup
 
 ```{r instalacao, eval=FALSE}
-# Instalar climasus4r (GitHub) se necessário
+# Install climasus4r (GitHub) if necessary
 # install.packages("remotes")
 # remotes::install_github("MaxAnjos/climasus4r")
 
@@ -368,15 +368,15 @@ The function `sus_climate_inmet()` automates the download, parsing, and standard
 ## Main parameters
 
 ```{r inmet-args, eval=FALSE}
-# Estrutura da chamada completa
+# Structure of the full call
 df_inmet <- sus_climate_inmet(
-  years        = 2020:2023,   # Vetor de anos
-  uf           = "",        # UF (sigla) para filtrar estações
-  station_code = NULL,        # Código(s) específico(s) de estação (opcional)
-  use_cache    = TRUE,        # Reutilizar arquivos já baixados
+  years        = 2020:2023,   # Vector of years
+  uf           = "",        # State (abbreviation) to filter stations
+  station_code = NULL,        # Specific station code(s) (optional)
+  use_cache    = TRUE,        # Reuse already downloaded files
   cache_dir    = "~/.climasus4r_cache/climate",
-  parallel     = FALSE,       # TRUE habilita download paralelo via furrr/future
-  workers      = NULL,        # NULL = detectar automaticamente via parallelly
+  parallel     = FALSE,       # TRUE enables parallel download via furrr/future
+  workers      = NULL,        # NULL = detect automatically via parallelly
   lang         = "pt",
   verbose      = TRUE
 )
@@ -396,25 +396,25 @@ df_inmet <- sus_climate_inmet(
 In this tutorial, we use data from the automatic Porto Alegre station (INMET code A801), in Rio Grande do Sul — the state with the largest historical record of cold waves in Brazil. Porto Alegre, at a latitude of approximately −30°S, is subject to regular penetration of Atlantic polar air masses during the austral winter, making it a natural laboratory for the study of extreme cold events.
 
 ```{r download-inmet, eval=FALSE}
-# Download de dados horários (2020–2023)
-# A primeira execução pode levar alguns minutos; execuções subsequentes usam cache.
+# Download of hourly data (2020–2023)
+# The first run may take a few minutes; subsequent runs use the cache.
 df_inmet <- sus_climate_inmet(
   years        = 2020:2023,
   uf = "RS",   # Porto Alegre - RS
   use_cache    = TRUE,
-  parallel     = FALSE,    # Use TRUE com workers = NULL em máquinas multicore
+  parallel     = FALSE,    # Use TRUE with workers = NULL on multicore machines
   lang         = "pt",
   verbose      = TRUE
 )
 
-# Inspecionar estrutura
+# Inspect structure
 glimpse(df_inmet)
 ```
 
 The output is a `data.frame` at hourly resolution with columns standardized by `climasus4r`:
 
 ```{r estrutura-inmet, eval=TRUE, echo=FALSE}
-# Colunas típicas do output de sus_climate_inmet()
+# Typical columns in the output of sus_climate_inmet()
 cat(
   "Rows: ~35,064  (4 anos x 365 dias x 24 horas)\n",
   "Columns: ~20\n\n",
@@ -453,15 +453,15 @@ The function `sus_climate_fill_inmet()` implements intelligent gap-filling based
 ```{r fill-args, eval=FALSE}
 df_filled <- sus_climate_fill_inmet(
   df               = df_inmet,
-  target_var       = "tair_dry_bulb_c",  # Variável a preencher
-  datetime_col     = NULL,     # Detectado automaticamente
-  station_col      = NULL,     # Detectado automaticamente
-  quality_threshold = 0.4,    # Máximo de NAs para aceitar a série (40%)
-  run_evaluation   = FALSE,   # Se TRUE: avalia métricas de ajuste
-  gap_percentage   = 0.2,     # Intervalo máximo de gap contínuo a preencher (20%)
-  keep_features    = FALSE,   # Manter covariáveis auxiliares no output
+  target_var       = "tair_dry_bulb_c",  # Variable to fill
+  datetime_col     = NULL,     # Detected automatically
+  station_col      = NULL,     # Detected automatically
+  quality_threshold = 0.4,    # Maximum NAs to accept the series (40%)
+  run_evaluation   = FALSE,   # If TRUE: evaluates fit metrics
+  gap_percentage   = 0.2,     # Maximum continuous gap to fill (20%)
+  keep_features    = FALSE,   # Keep auxiliary covariates in the output
   parallel         = TRUE,
-  workers          = NULL,    # NULL = detectar automaticamente
+  workers          = NULL,    # NULL = detect automatically
   verbose          = TRUE,
   lang             = "pt"
 )
@@ -472,7 +472,7 @@ df_filled <- sus_climate_fill_inmet(
 In practice, we apply the filling to each relevant temperature and humidity variable before calculating the thermal comfort indicators:
 
 ```{r fill-pipeline, eval=FALSE}
-# Preencher temperatura do ar (bulbo seco)
+# Fill air temperature (dry bulb)
 df_filled <- sus_climate_fill_inmet(
   df         = df_inmet,
   target_var = "tair_dry_bulb_c",
@@ -480,14 +480,14 @@ df_filled <- sus_climate_fill_inmet(
   verbose    = TRUE
 )
 
-# Preencher temperatura máxima e mínima
+# Fill maximum and minimum temperature
 df_filled <- sus_climate_fill_inmet(df_filled, target_var = "tair_max_c",  lang = "pt")
 df_filled <- sus_climate_fill_inmet(df_filled, target_var = "tair_min_c",  lang = "pt")
 
-# Preencher umidade relativa (necessária para UTCI, WBGT, HI)
+# Fill relative humidity (needed for UTCI, WBGT, HI)
 df_filled <- sus_climate_fill_inmet(df_filled, target_var = "rh_pct",       lang = "pt")
 
-# Verificar proporção de NAs remanescentes
+# Check the proportion of remaining NAs
 df_filled |>
   summarise(
     n_total    = n(),
@@ -540,16 +540,16 @@ The function `sus_climate_compute_indicators()` calculates the main indices used
 ```{r compute-indicators, eval=FALSE}
 df_indicators <- sus_climate_compute_indicators(
   df                   = df_filled,
-  indicators           = "all",      # Calcular todos os indicadores disponíveis
-  region               = "auto",     # Detectar região automaticamente por metadados
-  apply_validity_mask  = TRUE,       # Mascarar valores fora dos limites físicos
-  verify_physics       = TRUE,       # Verificar consistência física (Tmin <= Tmean <= Tmax)
-  keep_source_vars     = TRUE,       # Manter variáveis originais no output
+  indicators           = "all",      # Compute all available indicators
+  region               = "auto",     # Detect region automatically from metadata
+  apply_validity_mask  = TRUE,       # Mask values outside physical limits
+  verify_physics       = TRUE,       # Check physical consistency (Tmin <= Tmean <= Tmax)
+  keep_source_vars     = TRUE,       # Keep the original variables in the output
   verbose              = TRUE,
   lang                 = "pt"
 )
 
-# Verificar colunas adicionadas
+# Check added columns
 names(df_indicators) |> grep("utci|wbgt|hi_c|pet", x = _, value = TRUE)
 ```
 
@@ -581,12 +581,12 @@ This is the central function of `climasus4r`'s cold-detection module. It receive
 
 ```{r cw-signature, eval=FALSE}
 cw_result <- sus_climate_compute_coldwaves(
-  df             = df_indicators,   # Output de sus_climate_compute_indicators()
+  df             = df_indicators,   # Output of sus_climate_compute_indicators()
   method         = c("WHO", "WMO", "INMET", "EHF", "UTCI", "WBGT", "HI"),
-  baseline_start = "2020-01-01",    # Início do período de referência
-  baseline_end   = "2022-12-31",    # Fim do período de referência
-  percentile     = 10,              # Percentil para limiares (P10 para cauda fria)
-  min_duration   = NULL,            # NULL = usar defaults por método
+  baseline_start = "2020-01-01",    # Start of the reference period
+  baseline_end   = "2022-12-31",    # End of the reference period
+  percentile     = 10,              # Percentile for thresholds (P10 for the cold tail)
+  min_duration   = NULL,            # NULL = use per-method defaults
   lang           = "pt",
   verbose        = TRUE
 )
@@ -648,7 +648,7 @@ The climatological mean of Tmin is calculated over the user-defined reference pe
 ### Example 1: air-temperature-based methods
 
 ```{r cw-temperature-methods, eval=FALSE}
-# Métodos que requerem apenas temperatura do ar (Tmax, Tmin, Tmean)
+# Methods that require only air temperature (Tmax, Tmin, Tmean)
 cw_temp <- sus_climate_compute_coldwaves(
   df             = df_indicators,
   method         = c("WHO", "WMO", "INMET", "EHF"),
@@ -663,10 +663,10 @@ cw_temp <- sus_climate_compute_coldwaves(
 ### Example 2: all methods (including comfort indices)
 
 ```{r cw-all-methods, eval=FALSE}
-# Todos os métodos — requer colunas utci_c, wbgt_c, hi_c
+# All methods — requires columns utci_c, wbgt_c, hi_c
 cw_all <- sus_climate_compute_coldwaves(
   df             = df_indicators,
-  method         = "all",          # Equivale a c("WHO","WMO","INMET","EHF","UTCI","WBGT","HI")
+  method         = "all",          # Equivalent to c("WHO","WMO","INMET","EHF","UTCI","WBGT","HI")
   baseline_start = "2020-01-01",
   baseline_end   = "2022-12-31",
   percentile     = 10,
@@ -678,14 +678,14 @@ cw_all <- sus_climate_compute_coldwaves(
 ### Example 3: conservative criterion
 
 ```{r cw-custom-params, eval=FALSE}
-# Critério mais conservador: P5 e mínimo de 5 dias para todos os métodos
+# Stricter criterion: P5 and a minimum of 5 days for all methods
 cw_strict <- sus_climate_compute_coldwaves(
   df             = df_indicators,
   method         = c("WHO", "INMET"),
   baseline_start = "2020-01-01",
   baseline_end   = "2022-12-31",
-  percentile     = 5,        # Limiar mais restritivo → menos eventos, mais intensos
-  min_duration   = 5,        # Substitui os defaults por método
+  percentile     = 5,        # More restrictive threshold → fewer, more intense events
+  min_duration   = 5,        # Overrides the per-method defaults
   lang           = "pt",
   verbose        = TRUE
 )
@@ -704,7 +704,7 @@ cw_strict <- sus_climate_compute_coldwaves(
 The function returns a named list with three components — the same structure as the output of `sus_climate_compute_heatwaves()`, but with terminology adapted for cold:
 
 ```{r cw-output-structure, eval=FALSE}
-# Inspecionar o output
+# Inspect the output
 names(cw_all)
 #> [1] "events"  "daily"   "summary"
 ```
@@ -714,7 +714,7 @@ names(cw_all)
 A `data.frame` with one row per detected cold-wave event. Each row represents a continuous episode of days with the cold-wave condition active for a given method and station.
 
 ```{r cw-events, eval=FALSE}
-# Primeiros eventos detectados
+# First detected events
 head(cw_all$events)
 ```
 
@@ -751,7 +751,7 @@ head(cw_all$events)
 </div>
 
 ```{r cw-events-filter, eval=FALSE}
-# Filtrar os 10 eventos mais severos pelo índice de severidade
+# Filter the 10 most severe events by the severity index
 cw_all$events |>
   arrange(desc(severity_index)) |>
   select(event_id, method, start_date, end_date, duration_days,
@@ -760,7 +760,7 @@ cw_all$events |>
 ```
 
 ```{r cw-events-count, eval=FALSE}
-# Contar eventos por método
+# Count events by method
 cw_all$events |>
   count(method, name = "n_eventos") |>
   arrange(desc(n_eventos))
@@ -771,7 +771,7 @@ cw_all$events |>
 The daily `data.frame` contains one row per station per day, with aggregated variables and logical (`TRUE`/`FALSE`) columns indicating whether that day belongs to a cold wave according to each method:
 
 ```{r cw-daily, eval=FALSE}
-# Inspecionar colunas de flags
+# Inspect flag columns
 cw_all$daily |>
   select(station_code, date_day, tmin, tmean, starts_with("cw_")) |>
   head(10)
@@ -780,7 +780,7 @@ cw_all$daily |>
 The `cw_any` column is `TRUE` if **any** method detected a cold wave on that day — useful for exposure analyses without commitment to a single criterion.
 
 ```{r cw-daily-any, eval=FALSE}
-# Dias com onda de frio ativa por pelo menos um método
+# Days with an active cold wave by at least one method
 cw_all$daily |>
   filter(cw_any == TRUE) |>
   select(date_day, tmin, tmean, cw_who, cw_inmet, cw_ehf, cw_utci) |>
@@ -788,7 +788,7 @@ cw_all$daily |>
 ```
 
 ```{r cw-daily-concordancia, eval=FALSE}
-# Concordância entre métodos: proporção de dias classificados por cada um
+# Agreement between methods: proportion of days classified by each one
 cw_all$daily |>
   summarise(
     pct_who   = mean(cw_who,   na.rm = TRUE) * 100,
@@ -807,7 +807,7 @@ cw_all$daily |>
 The annual summary aggregates statistics by station, method, and year, and is the natural entry point for time-trend analyses:
 
 ```{r cw-summary, eval=FALSE}
-# Resumo anual
+# Annual summary
 cw_all$summary |>
   filter(method == "INMET") |>
   select(year, station_code, n_events, total_days_cw,
@@ -864,15 +864,15 @@ Visualization transforms the structured output of `sus_climate_compute_coldwaves
 
 ```{r plot-signature, eval=FALSE}
 p <- sus_climate_plot_coldwaves(
-  cw_result     = cw_all,          # Output de sus_climate_compute_coldwaves()
+  cw_result     = cw_all,          # Output of sus_climate_compute_coldwaves()
   type          = "timeline",      # "timeline" | "calendar" | "intensity" | "trend"
-  station_code  = NULL,            # Filtrar por estação específica
-  method        = NULL,            # Filtrar por método (ex.: "INMET", "EHF")
-  year          = NULL,            # Filtrar por ano (útil para "calendar")
-  interactive   = TRUE,            # TRUE = plotly; FALSE = ggplot2 estático
-  color_palette = "npg",           # Paleta ggsci: "npg", "lancet", "jama", etc.
+  station_code  = NULL,            # Filter by a specific station
+  method        = NULL,            # Filter by method (e.g. "INMET", "EHF")
+  year          = NULL,            # Filter by year (useful for "calendar")
+  interactive   = TRUE,            # TRUE = plotly; FALSE = static ggplot2
+  color_palette = "npg",           # ggsci palette: "npg", "lancet", "jama", etc.
   lang          = "pt",            # "pt" | "en" | "es"
-  save_plot     = NULL             # Caminho para salvar (HTML ou PNG)
+  save_plot     = NULL             # Path to save (HTML or PNG)
 )
 ```
 
@@ -889,7 +889,7 @@ p <- sus_climate_plot_coldwaves(
 The timeline plot presents each event as a horizontal segment (Gantt-style), with thickness proportional to duration and color indicating the ECF intensity class (for the EHF/ECF method; for other methods, events are shown in a uniform blue).
 
 ```{r plot-timeline, eval=FALSE}
-# Linha do tempo de todos os eventos — todos os métodos
+# Timeline of all events — all methods
 sus_climate_plot_coldwaves(
   cw_result   = cw_all,
   type        = "timeline",
@@ -899,7 +899,7 @@ sus_climate_plot_coldwaves(
 ```
 
 ```{r plot-timeline-inmet, eval=FALSE}
-# Filtrar apenas eventos pelo método INMET
+# Filter only events from the INMET method
 sus_climate_plot_coldwaves(
   cw_result   = cw_all,
   type        = "timeline",
@@ -910,15 +910,15 @@ sus_climate_plot_coldwaves(
 ```
 
 ```{r plot-timeline-static, eval=FALSE}
-# Versão estática para publicação
+# Static version for publication
 p_timeline <- sus_climate_plot_coldwaves(
   cw_result     = cw_all,
   type          = "timeline",
   method        = c("WHO", "INMET", "EHF"),
-  interactive   = FALSE,        # ggplot2 puro
-  color_palette = "lancet",     # Paleta Lancet (jornais biomédicos)
+  interactive   = FALSE,        # pure ggplot2
+  color_palette = "lancet",     # Lancet palette (biomedical journals)
   lang          = "pt",
-  save_plot     = "timeline_ondas_frio.png"  # Salvar em PNG
+  save_plot     = "timeline_ondas_frio.png"  # Save as PNG
 )
 print(p_timeline)
 ```
@@ -934,7 +934,7 @@ knitr::include_graphics("figuras/cw_timeline_A801.png")
 The calendar shows each day of the year in colored cells — blue for cold-wave days, gray for normal days. It is the most intuitive plot for communicating the seasonality of events to a non-technical audience.
 
 ```{r plot-calendar-year, eval=FALSE}
-# Calendário para um ano específico — método WHO
+# Calendar for a specific year — WHO method
 sus_climate_plot_coldwaves(
   cw_result   = cw_all,
   type        = "calendar",
@@ -946,11 +946,11 @@ sus_climate_plot_coldwaves(
 ```
 
 ```{r plot-calendar-any, eval=FALSE}
-# Calendário com cw_any (qualquer método) — todos os anos
+# Calendar with cw_any (any method) — all years
 sus_climate_plot_coldwaves(
   cw_result   = cw_all,
   type        = "calendar",
-  method      = NULL,          # NULL → usa cw_any (qualquer método)
+  method      = NULL,          # NULL → uses cw_any (any method)
   interactive = FALSE,
   lang        = "pt"
 )
@@ -967,18 +967,18 @@ knitr::include_graphics("figuras/cw_calendar_any_A801.png")
 This scatter plot positions each event on the duration × peak minimum temperature plane. The **Y axis is inverted** (`scale_y_reverse()`), so that lower (colder, more extreme) temperatures appear at the top of the plot — a convention that makes interpretation intuitive: the higher and further right, the greater the epidemiological risk.
 
 ```{r plot-intensity-ecf, eval=FALSE}
-# Intensidade ECF (com classificação LICW / SCW / ECW)
+# ECF intensity (with LICW / SCW / ECW classification)
 sus_climate_plot_coldwaves(
   cw_result   = cw_all,
   type        = "intensity",
-  method      = "EHF",         # "EHF" aciona o algoritmo ECF
+  method      = "EHF",         # "EHF" triggers the ECF algorithm
   interactive = TRUE,
   lang        = "pt"
 )
 ```
 
 ```{r plot-intensity-all, eval=FALSE}
-# Todos os métodos juntos (sem classificação de intensidade ECF)
+# All methods together (without ECF intensity classification)
 sus_climate_plot_coldwaves(
   cw_result   = cw_all,
   type        = "intensity",
@@ -999,7 +999,7 @@ knitr::include_graphics("figuras/cw_intensity_all_A801.png")
 The trend plot shows the number of events detected per year for each method, allowing an assessment of interannual variability and possible trends in cold-wave frequency over the analyzed period.
 
 ```{r plot-trend-all, eval=FALSE}
-# Tendência anual — todos os métodos
+# Annual trend — all methods
 sus_climate_plot_coldwaves(
   cw_result   = cw_all,
   type        = "trend",
@@ -1009,7 +1009,7 @@ sus_climate_plot_coldwaves(
 ```
 
 ```{r plot-trend-subset, eval=FALSE}
-# Tendência apenas para WHO e INMET (comparação de sensibilidade)
+# Trend for WHO and INMET only (sensitivity comparison)
 sus_climate_plot_coldwaves(
   cw_result   = cw_all,
   type        = "trend",
@@ -1029,7 +1029,7 @@ knitr::include_graphics("figuras/cw_trend_A801.png")
 ## Saving plots
 
 ```{r save-plots, eval=FALSE}
-# Gráfico interativo → arquivo HTML autossuficiente
+# Interactive plot → self-contained HTML file
 sus_climate_plot_coldwaves(
   cw_result   = cw_all,
   type        = "timeline",
@@ -1038,13 +1038,13 @@ sus_climate_plot_coldwaves(
   save_plot   = "ondas_frio_timeline.html"
 )
 
-# Gráfico estático → PNG de alta resolução (300 dpi)
+# Static plot → high-resolution PNG (300 dpi)
 sus_climate_plot_coldwaves(
   cw_result   = cw_all,
   type        = "trend",
   interactive = FALSE,
   lang        = "pt",
-  save_plot   = "ondas_frio_tendencia.png"   # ggsave com dpi=300
+  save_plot   = "ondas_frio_tendencia.png"   # ggsave with dpi=300
 )
 ```
 
@@ -1057,24 +1057,24 @@ sus_climate_plot_coldwaves(
 The `$daily` component with the `cw_any` column can be directly linked with SUS mortality and morbidity data to calculate excess deaths and hospital admissions during cold waves:
 
 ```{r integracao-sus, eval=FALSE}
-# Exemplo conceitual: cruzamento com dados de mortalidade SIM
-# (após completar o pipeline de importação dos dados SIM)
+# Conceptual example: crossing with SIM mortality data
+# (after completing the SIM data import pipeline)
 
-# 1. Preparar a série diária de mortalidade respiratória em idosos
+# 1. Prepare the daily series of respiratory mortality in older adults
 # df_sim_diario <- sus_data_aggregate(df_sim, by = "day") |>
 #   filter(
-#     cid_grupo %in% c("J"),   # Doenças respiratórias (CIDs J00-J99)
-#     idade >= 65               # Idosos - grupo mais vulnerável ao frio
+#     cid_grupo %in% c("J"),   # Respiratory diseases (ICD codes J00-J99)
+#     idade >= 65               # Older adults - the group most vulnerable to cold
 #   )
 
-# 2. Adicionar flag de onda de frio
+# 2. Add the cold wave flag
 # df_analise <- df_sim_diario |>
 #   left_join(
 #     cw_all$daily |> select(date_day, cw_any, cw_inmet, tmin),
 #     by = c("date" = "date_day")
 #   )
 
-# 3. Comparar mortalidade em dias com/sem onda de frio
+# 3. Compare mortality on days with/without a cold wave
 # df_analise |>
 #   group_by(cw_any) |>
 #   summarise(
@@ -1087,7 +1087,7 @@ The `$daily` component with the `cw_any` column can be directly linked with SUS 
 ## Exporting events for external analysis
 
 ```{r export, eval=FALSE}
-# Exportar tabela de eventos para CSV
+# Export the event table to CSV
 write.csv(
   cw_all$events,
   file         = "eventos_ondas_frio_A801_2020_2023.csv",
@@ -1095,7 +1095,7 @@ write.csv(
   fileEncoding = "UTF-8"
 )
 
-# Exportar resumo anual
+# Export the annual summary
 write.csv(
   cw_all$summary,
   file         = "resumo_anual_ondas_frio_A801.csv",
@@ -1107,7 +1107,7 @@ write.csv(
 ## Concordance analysis between methods
 
 ```{r concordancia, eval=FALSE}
-# Proporção de dias classificados como onda de frio por N métodos simultaneamente
+# Proportion of days classified as a cold wave by N methods simultaneously
 cw_all$daily |>
   mutate(
     n_methods = rowSums(

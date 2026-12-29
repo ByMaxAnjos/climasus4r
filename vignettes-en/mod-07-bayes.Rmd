@@ -58,17 +58,17 @@ th { background-color: var(--bg-light); font-weight: 600; color: var(--dark-gree
 
 
 ```{r setup, include=FALSE}
-# ATENÇÃO — estratégia de pré-renderização.
-# Este tutorial NÃO executa modelos durante a renderização. Todas as figuras e
-# tabelas foram geradas UMA vez pelo script scripts/modelagem_07_bayes.R e
-# são apenas carregadas aqui (PNG via include_graphics; RDS via readRDS).
-# Por isso, os chunks de ensino abaixo usam eval = FALSE: o código é mostrado,
-# mas não é executado no momento do knit.
+# NOTE — pre-rendering strategy.
+# This tutorial does NOT run models while rendering. All figures and
+# tables were generated ONCE by the script scripts/modelagem_07_bayes.R and
+# are only loaded here (PNG via include_graphics; RDS via readRDS).
+# For this reason, the teaching chunks below use eval = FALSE: the code is shown,
+# but not executed at knit time.
 knitr::opts_chunk$set(echo = TRUE, eval = FALSE, message = FALSE, warning = FALSE)
 
-# Helpers para exibir artefatos de forma robusta: se o arquivo ainda não foi
-# gerado (script de geração não executado), mostram uma nota em vez de quebrar
-# o knit. Assim a vignette renderiza a qualquer momento.
+# Helpers to display artifacts robustly: if the file has not been generated
+# yet (generation script not run), they show a note instead of breaking
+# the knit. This way the vignette renders at any time.
 fig_ou_nota <- function(path, nota) {
   if (file.exists(path)) knitr::include_graphics(path)
   else knitr::asis_output(paste0("> *", nota, "*"))
@@ -192,11 +192,11 @@ Driving case: **temperature and respiratory mortality in older adults (J00–J99
 ```{r carregar}
 library(climasus4r)
 
-# Carregar sf de municípios (caso_espacial.rds) e pesos (mod_weights.rds)
+# Load municipality sf (caso_espacial.rds) and weights (mod_weights.rds)
 rmsp_sf     <- readRDS("vignettes-pt/dados/caso_espacial.rds")
 mod_weights <- readRDS("vignettes-pt/dados/mod_weights.rds")
 
-# Dados tabulares sem geometria para sus_mod_spatial_bayes
+# Tabular data without geometry for sus_mod_spatial_bayes
 df_cross <- sf::st_drop_geometry(rmsp_sf)
 ```
 
@@ -205,16 +205,16 @@ df_cross <- sf::st_drop_geometry(rmsp_sf)
 ```{r bym-cross}
 fit_bym <- sus_mod_spatial_bayes(
   df         = df_cross,
-  outcome    = "n_obitos",       # coluna de contagens
+  outcome    = "n_obitos",       # column of counts
   W          = mod_weights,      # climasus_weights (Tutorial 06)
-  covariates = "temp_med",       # temperatura média como covariável fixa
-  offset     = "expected",       # contagens esperadas (log-offset)
+  covariates = "temp_med",       # mean temperature as fixed covariate
+  offset     = "expected",       # expected counts (log-offset)
   family     = "poisson",
   model      = "bym",            # BYM via CARBayes/MCMC
   n_iter     = 10000L,
   burnin     = 2000L,
   thin       = 10L,
-  prior_tau2 = c(1, 0.01),       # prior IG(1, 0.01) para tau^2 (fracamente informativo)
+  prior_tau2 = c(1, 0.01),       # IG(1, 0.01) prior for tau^2 (weakly informative)
   seed       = 42L,
   lang       = "pt"
 )
@@ -225,36 +225,36 @@ print(fit_bym)
 ## Visualizations of the BYM model
 
 ```{r plot-bym-rr}
-# Mapa de Risco Relativo suavizado
+# Smoothed Relative Risk map
 sus_mod_plot_spatial_bayes(
   x              = fit_bym,
   municipalities = rmsp_sf,
-  type           = "rr",          # choropleth do RR posterior
+  type           = "rr",          # choropleth of the posterior RR
   lang           = "pt"
 )
 ```
 
 ```{r plot-bym-unc}
-# Mapa de incerteza (largura do IC95%)
+# Uncertainty map (width of the 95% CI)
 sus_mod_plot_spatial_bayes(
   x              = fit_bym,
   municipalities = rmsp_sf,
-  type           = "uncertainty", # IC95% superior - IC95% inferior
+  type           = "uncertainty", # upper 95% CI - lower 95% CI
   lang           = "pt"
 )
 ```
 
 ```{r plot-bym-coef}
-# Forest plot de efeitos fixos
+# Forest plot of fixed effects
 sus_mod_plot_spatial_bayes(
   x    = fit_bym,
-  type = "coef",                  # estimativas e IC95% dos betas
+  type = "coef",                  # estimates and 95% CI of the betas
   lang = "pt"
 )
 ```
 
 ```{r plot-bym-ambos}
-# Painel combinado RR + incerteza (requer patchwork)
+# Combined RR + uncertainty panel (requires patchwork)
 sus_mod_plot_spatial_bayes(
   x              = fit_bym,
   municipalities = rmsp_sf,
@@ -266,7 +266,7 @@ sus_mod_plot_spatial_bayes(
 ## Build the space-time panel (municipality × year)
 
 ```{r painel-st}
-# Agregar série diária por código de município e ano
+# Aggregate the daily series by municipality code and year
 painel_st <- readRDS("vignettes-pt/dados/caso_serie.rds") |>
   dplyr::mutate(ano = as.integer(format(as.Date(date), "%Y"))) |>
   dplyr::group_by(code_muni, ano) |>
@@ -283,7 +283,7 @@ painel_st <- readRDS("vignettes-pt/dados/caso_serie.rds") |>
 ## Space-time BYM2 + RW2 model (INLA)
 
 ```{r st-bayes}
-# Requer o pacote INLA (não está no CRAN)
+# Requires the INLA package (not on CRAN)
 # install.packages("INLA",
 #   repos = c(INLA = "https://inla.r-inla-download.org/R/stable"))
 
@@ -291,14 +291,14 @@ fit_st <- sus_mod_spacetime_bayes(
   df               = painel_st,
   outcome          = "n_obitos",
   W                = mod_weights,
-  time_col         = "ano",        # coluna de tempo (inteiro ou Date)
-  time_unit        = "year",       # agregação anual
-  covariates       = "temp_med",   # efeito fixo: temperatura média
-  offset           = "expected",   # contagens esperadas (log-offset)
+  time_col         = "ano",        # time column (integer or Date)
+  time_unit        = "year",       # annual aggregation
+  covariates       = "temp_med",   # fixed effect: mean temperature
+  offset           = "expected",   # expected counts (log-offset)
   family           = "poisson",
-  spatial_model    = "bym2",       # BYM2 com priores PC (Riebler et al. 2016)
-  temporal_model   = "rw2",        # passeio aleatório de 2ª ordem
-  interaction_type = "I",          # interação IID (Knorr-Held tipo I)
+  spatial_model    = "bym2",       # BYM2 with PC priors (Riebler et al. 2016)
+  temporal_model   = "rw2",        # second-order random walk
+  interaction_type = "I",          # IID interaction (Knorr-Held type I)
   pc_prior_u       = 0.5,          # P(sigma > 0.5) = 0.01
   pc_prior_alpha   = 0.01,
   compute_waic     = TRUE,
@@ -309,42 +309,42 @@ fit_st <- sus_mod_spacetime_bayes(
 
 print(fit_st)
 
-# Salvar para reuso nos tutoriais seguintes
+# Save for reuse in the following tutorials
 saveRDS(fit_st, "vignettes-pt/dados/mod_spacetime_fit.rds")
 ```
 
 ## Visualizations of the space-time model
 
 ```{r plot-st-temporal}
-# Tendência temporal do RR (média sobre municípios)
+# Temporal trend of RR (mean across municipalities)
 sus_mod_plot_spacetime(
   x    = fit_st,
-  type = "temporal",   # linha com RR médio + IC95% ao longo do tempo
+  type = "temporal",   # line with mean RR + 95% CI over time
   lang = "pt"
 )
 ```
 
 ```{r plot-st-rr-map}
-# Mapa coroplético de RR (média temporal por município)
+# Choropleth map of RR (temporal mean by municipality)
 sus_mod_plot_spacetime(
   x              = fit_st,
-  type           = "rr_map",   # choropleth do RR médio espaço-temporal
+  type           = "rr_map",   # choropleth of the mean space-time RR
   municipalities = rmsp_sf,
   lang           = "pt"
 )
 ```
 
 ```{r plot-st-interaction}
-# Heatmap de interação espaço-tempo (município × período)
+# Space-time interaction heatmap (municipality × period)
 sus_mod_plot_spacetime(
   x    = fit_st,
-  type = "interaction",  # gamma_{it}: efeito diferencial por célula
+  type = "interaction",  # gamma_{it}: differential effect per cell
   lang = "pt"
 )
 ```
 
 ```{r plot-st-coef}
-# Forest plot de efeitos fixos (modelo espaço-temporal)
+# Forest plot of fixed effects (space-time model)
 sus_mod_plot_spacetime(
   x    = fit_st,
   type = "coef",
@@ -357,22 +357,22 @@ sus_mod_plot_spacetime(
 ```{r excedencia}
 exc_resultado <- sus_mod_spacetime_exceedance(
   fit        = fit_st,
-  thresholds = c(1.0, 1.5, 2.0),   # limiares de RR para P(RR > t)
+  thresholds = c(1.0, 1.5, 2.0),   # RR thresholds for P(RR > t)
   lang       = "pt",
   verbose    = TRUE
 )
 
 print(exc_resultado)
-exc_resultado$n_exceed   # contagem de células com P(RR > t) > 0.80
+exc_resultado$n_exceed   # count of cells with P(RR > t) > 0.80
 ```
 
 ```{r excedencia-annual}
-# Agregar excedências por ano (útil para vigilância)
+# Aggregate exceedances by year (useful for surveillance)
 exc_anual <- sus_mod_spacetime_exceedance(
   fit            = fit_st,
   thresholds     = c(1.0, 1.5, 2.0),
-  aggregate_time = "year",    # média anual antes de calcular P(RR > t)
-  municipalities = rmsp_sf,   # juntar geometria para mapeamento direto
+  aggregate_time = "year",    # annual mean before computing P(RR > t)
+  municipalities = rmsp_sf,   # join geometry for direct mapping
   lang           = "pt"
 )
 ```
@@ -380,12 +380,12 @@ exc_anual <- sus_mod_spacetime_exceedance(
 ## Approximate space-time forecast
 
 ```{r predicao}
-# Previsão para 2 períodos à frente (horizonte = 2 anos)
+# Forecast for 2 periods ahead (horizon = 2 years)
 pred_futuro <- sus_mod_spacetime_predict(
   fit        = fit_st,
-  newdata    = NULL,       # NULL => constrói grid automático
-  horizon    = 2L,         # 2 períodos além do último observado
-  include_ci = TRUE,       # IC95% via propagação de variância
+  newdata    = NULL,       # NULL => builds the grid automatically
+  horizon    = 2L,         # 2 periods beyond the last observed one
+  include_ci = TRUE,       # 95% CI via variance propagation
   lang       = "pt"
 )
 
@@ -394,10 +394,10 @@ head(pred_futuro$predictions)
 ```
 
 ```{r predicao-contrafactual}
-# Cenário contrafactual: +2 °C de temperatura
+# Counterfactual scenario: +2 °C temperature
 pred_counter <- sus_mod_spacetime_predict(
   fit            = fit_st,
-  newdata        = painel_st,   # grade observada
+  newdata        = painel_st,   # observed grid
   covariates_new = list(temp_med = painel_st$temp_med + 2),  # override
   include_ci     = TRUE,
   lang           = "pt"

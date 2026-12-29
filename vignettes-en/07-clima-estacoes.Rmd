@@ -58,17 +58,17 @@ th { background-color: var(--bg-light); font-weight: 600; color: var(--dark-gree
 
 
 ```{r setup, include=FALSE}
-# ATENÇÃO — estratégia de pré-renderização.
-# Este tutorial NÃO executa downloads nem treina modelos durante a renderização.
-# Todas as figuras e tabelas foram geradas UMA vez pelo script
-# scripts/tutorial_07_clima_estacoes.R e são apenas carregadas aqui (PNG via
-# include_graphics; RDS via readRDS). Por isso, os chunks de ensino abaixo usam
-# eval = FALSE: o código é mostrado, mas não é executado no momento do knit.
+# NOTE — pre-rendering strategy.
+# This tutorial does NOT run downloads or train models while rendering.
+# All figures and tables were generated ONCE by the script
+# scripts/tutorial_07_clima_estacoes.R and are only loaded here (PNG via
+# include_graphics; RDS via readRDS). For this reason, the teaching chunks below use
+# eval = FALSE: the code is shown, but not executed at knit time.
 knitr::opts_chunk$set(echo = TRUE, eval = FALSE, message = FALSE, warning = FALSE)
 
-# Helpers para exibir artefatos de forma robusta: se o arquivo ainda não foi
-# gerado (script de geração não executado), mostram uma nota em vez de quebrar
-# o knit. Assim a vignette renderiza a qualquer momento.
+# Helpers to display artifacts robustly: if the file has not been generated
+# yet (generation script not run), they show a note instead of breaking
+# the knit. This way the vignette renders at any time.
 fig_ou_nota <- function(path, nota) {
   if (file.exists(path)) knitr::include_graphics(path)
   else knitr::asis_output(paste0("> *", nota, "*"))
@@ -172,8 +172,8 @@ clima_horario <- sus_climate_inmet(
   years        = 2014:2019,
   uf           = "SP",
   station_code = "A701",    # São Paulo - Mirante de Santana
-  use_cache    = TRUE,       # cache em dois níveis (memória + disco/Parquet)
-  parallel     = TRUE,       # paraleliza entre anos e entre arquivos do ano
+  use_cache    = TRUE,       # two-level cache (memory + disk/Parquet)
+  parallel     = TRUE,       # parallelises across years and across files within a year
   workers      = 4,
   lang         = "pt",
   verbose      = TRUE
@@ -192,13 +192,13 @@ statistics. We first assess accuracy (evaluation mode), then actually fill
 the gaps (production mode):
 
 ```{r fill-avaliacao}
-# Modo AVALIAÇÃO: cria lacunas artificiais (MCAR) e devolve métricas por estação
+# EVALUATION mode: creates artificial gaps (MCAR) and returns metrics per station
 aval <- sus_climate_fill_inmet(
   df                = clima_horario,
   target_var        = "tair_dry_bulb_c",
-  quality_threshold = 0.4,    # exclui estações com > 40% de faltantes
+  quality_threshold = 0.4,    # excludes stations with > 40% missing
   run_evaluation    = TRUE,
-  gap_percentage    = 0.2,    # 20% de lacunas artificiais
+  gap_percentage    = 0.2,    # 20% artificial gaps
   parallel          = TRUE,
   workers           = 4,
   lang              = "pt"
@@ -207,13 +207,13 @@ aval$tair_dry_bulb_c$metrics   # RMSE, MAE, R², sMAPE, slope_bias, n_gaps
 ```
 
 ```{r fill-producao}
-# Modo PRODUÇÃO: preenche as lacunas reais e adiciona a flag is_imputed_<var>
+# PRODUCTION mode: fills the real gaps and adds the flag is_imputed_<var>
 clima_preenchido <- sus_climate_fill_inmet(
   df                = clima_horario,
   target_var        = "tair_dry_bulb_c",
   quality_threshold = 0.4,
   run_evaluation    = FALSE,
-  keep_features     = FALSE,   # retorna só as colunas originais + flag
+  keep_features     = FALSE,   # returns only the original columns + flag
   parallel          = TRUE,
   workers           = 4,
   lang              = "pt"
@@ -235,8 +235,8 @@ sus_climate_plot_fill(
   df_filled   = clima_preenchido,
   df_original = clima_horario,
   target_var  = "tair_dry_bulb_c",
-  interactive = FALSE,        # FALSE = ggplot2; TRUE = plotly interativo
-  output_type = "plot",       # "plot", "table", "metrics" ou "all"
+  interactive = FALSE,        # FALSE = ggplot2; TRUE = interactive plotly
+  output_type = "plot",       # "plot", "table", "metrics" or "all"
   lang        = "pt"
 )
 ```
@@ -248,13 +248,13 @@ most recent period and the temperature variables:
 
 ```{r normais}
 normais <- sus_climate_normals(
-  period     = "1991-2020",                       # ou "1961-1990", "1981-2010"
+  period     = "1991-2020",                       # or "1961-1990", "1981-2010"
   target_var = c("t_max", "t_min", "t_mean_comp"),
   use_cache  = TRUE,
   lang       = "pt"
 )
 
-# Para explorar os códigos de variável disponíveis antes:
+# To explore the available variable codes first:
 # sus_climate_normals_meta(period = "1991-2020", lang = "pt")
 ```
 
@@ -266,16 +266,16 @@ normais <- sus_climate_normals(
 (`moving_window`, recommended for cumulative exposure):
 
 ```{r aggregate}
-# Exposição aguda (mesmo dia)
+# Acute exposure (same day)
 saude_exact <- sus_climate_aggregate(
-  health_data       = saude_df,             # série de saúde do T4 (com geometria)
+  health_data       = saude_df,             # health series from T4 (with geometry)
   climate_data      = clima_preenchido,
   climate_var       = "tair_dry_bulb_c",
   temporal_strategy = "exact",
   lang              = "pt"
 )
 
-# Exposição cumulativa (média móvel retroativa de 7 dias: t-6 .. t)
+# Cumulative exposure (7-day backward moving average: t-6 .. t)
 saude_movel <- sus_climate_aggregate(
   health_data       = saude_df,
   climate_data      = clima_preenchido,

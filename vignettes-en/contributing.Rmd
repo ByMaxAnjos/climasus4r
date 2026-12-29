@@ -158,8 +158,8 @@ pre.r, pre.sourceCode {
   text-transform: uppercase;
   letter-spacing: 0.5px;
   /* Linhas adicionadas para consertar a cor: */
-  background-color: #e9ecef; /* fundo cinza clarinho */
-  color: #2c3e50 !important; /* texto escuro */
+  background-color: #e9ecef; /* very light grey background */
+  color: #2c3e50 !important; /* dark text */
 }
 
 .badge-core {
@@ -417,7 +417,7 @@ Contributing to an open-source project like `climasus4r` is an opportunity to:
   - **Create Impact:** Help build a tool that strengthens health surveillance and supports public policies in Brazil.
 
 \<div class="callout callout-tip"\>
-**Code of Conduct:** All interactions in our project follow a [Code of Conduct](https://github.com/ByMaxAnjos/climasus4r/blob/master/inst/CODE_OF_CONDUCT.md). We are committed to maintaining a welcoming, respectful, and collaborative environment for everyone.
+**Code of Conduct:** All interactions in our project follow a [Code of Conduct](https://github.com/ByMaxAnjos/climasus4r/blob/master/CODE_OF_CONDUCT.md). We are committed to maintaining a welcoming, respectful, and collaborative environment for everyone.
 \</div\>
 
 -----

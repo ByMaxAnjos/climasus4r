@@ -58,17 +58,17 @@ th { background-color: var(--bg-light); font-weight: 600; color: var(--dark-gree
 
 
 ```{r setup, include=FALSE}
-# ATENÇÃO — estratégia de pré-renderização.
-# Este tutorial NÃO executa análise durante a renderização. Todas as figuras e
-# tabelas foram geradas UMA vez pelo script scripts/tutorial_03_filtragem.R e
-# são apenas carregadas aqui (PNG via include_graphics; RDS via readRDS).
-# Por isso, os chunks de ensino abaixo usam eval = FALSE: o código é mostrado,
-# mas não é executado no momento do knit.
+# NOTE — pre-rendering strategy.
+# This tutorial does NOT run the analysis while rendering. All figures and
+# tables were generated ONCE by the script scripts/tutorial_03_filtragem.R and
+# are only loaded here (PNG via include_graphics; RDS via readRDS).
+# For this reason, the teaching chunks below use eval = FALSE: the code is shown,
+# but not executed at knit time.
 knitr::opts_chunk$set(echo = TRUE, eval = FALSE, message = FALSE, warning = FALSE)
 
-# Helpers para exibir artefatos de forma robusta: se o arquivo ainda não foi
-# gerado (script de geração não executado), mostram uma nota em vez de quebrar
-# o knit. Assim a vignette renderiza a qualquer momento.
+# Helpers to display artifacts robustly: if the file has not been generated
+# yet (generation script not run), they show a note instead of breaking
+# the knit. This way the vignette renders at any time.
 fig_ou_nota <- function(path, nota) {
   if (file.exists(path)) knitr::include_graphics(path)
   else knitr::asis_output(paste0("> *", nota, "*"))
@@ -156,9 +156,9 @@ previous tutorial:
 ```{r carregar}
 library(climasus4r)
 
-# Saída do Tutorial 2 (Encoding & Padronização):
+# Output of Tutorial 2 (Encoding & Standardisation):
 caso_padronizado <- readRDS("vignettes-pt/dados/caso_padronizado.rds")
-obitos_std <- caso_padronizado$obitos   # SIM-DO padronizado (estágio "stand")
+obitos_std <- caso_padronizado$obitos   # standardised SIM-DO (stage "stand")
 ```
 
 ## Explore disease groups
@@ -169,13 +169,13 @@ mode (`output = "browser"`) it opens an HTML interface; in `"console"` mode it
 invisibly returns a `data.frame` with the groups:
 
 ```{r cid-select}
-# Interface interativa no navegador (padrão):
+# Interactive interface in the browser (default):
 sus_data_cid_select(lang = "pt")
 
-# Apenas os grupos sensíveis ao clima:
+# Only the climate-sensitive groups:
 sus_data_cid_select(lang = "pt", filter_climate = TRUE)
 
-# Sem abrir o navegador — devolve o data.frame de grupos:
+# Without opening the browser — returns the data.frame of groups:
 grupos <- sus_data_cid_select(lang = "pt", output = "console", verbose = FALSE)
 ```
 
@@ -187,19 +187,19 @@ explicit). The cause-of-death column (`causa_basica`, in SIM-DO) is
 **automatically detected** from the `climasus_df` metadata.
 
 ```{r filter-cid}
-# (a) Respiratório (J00-J99) por grupo de doença:
+# (a) Respiratory (J00-J99) by disease group:
 resp <- sus_data_filter_cid(
   df            = obitos_std,
-  disease_group = "respiratory",   # equivale a icd_codes = "J00-J99"
-  match_type    = "starts_with",   # "J18" casa "J18", "J18.0", "J18.9"
-  backend       = "tibble",        # "arrow" (lazy) ou "tibble" (em memória)
+  disease_group = "respiratory",   # equivalent to icd_codes = "J00-J99"
+  match_type    = "starts_with",   # "J18" matches "J18", "J18.0", "J18.9"
+  backend       = "tibble",        # "arrow" (lazy) or "tibble" (in memory)
   lang          = "pt"
 )
 
-# (b) Cardiovascular (I00-I99) por intervalo de códigos:
+# (b) Cardiovascular (I00-I99) by code range:
 cardio <- sus_data_filter_cid(
   df         = obitos_std,
-  icd_codes  = "I00-I99",          # equivale a disease_group = "cardiovascular"
+  icd_codes  = "I00-I99",          # equivalent to disease_group = "cardiovascular"
   match_type = "starts_with",
   backend    = "tibble",
   lang       = "pt"
@@ -214,15 +214,15 @@ spatial subset uses **IBGE codes** for the municipalities of the São Paulo
 Metropolitan Region:
 
 ```{r filter-demo}
-# Municípios da RMSP (códigos IBGE de 7 dígitos):
+# Municipalities of the São Paulo Metropolitan Region (7-digit IBGE codes):
 RMSP <- c("3550308", "3548708", "3509502", "3548500",
           "3547809", "3530607", "3534401", "3505708")
 
 resp_idosos <- sus_data_filter_demographics(
   df                = resp,
-  age_range         = c(60, Inf),   # idosos: 60 anos ou mais
-  municipality_code = RMSP,         # recorte espacial: RMSP
-  drop_ignored      = FALSE,        # TRUE removeria sexo/raça "Ignorado"/NA
+  age_range         = c(60, Inf),   # older adults: 60 years or over
+  municipality_code = RMSP,         # spatial subset: São Paulo Metropolitan Region
+  drop_ignored      = FALSE,        # TRUE would remove sex/race "Ignorado"/NA
   backend           = "tibble",
   use_cache         = TRUE,
   lang              = "pt"
@@ -241,15 +241,15 @@ You can also filter by **city name** (tolerant of accents and typos), by
 **sex/race/education**, or by predefined **region**:
 
 ```{r filter-demo-extra}
-# Por nome de cidade (em vez de código) e por sexo:
+# By city name (instead of code) and by sex:
 mulheres_sp <- sus_data_filter_demographics(
   df   = resp,
   sex  = "Feminino",
-  city = "Sao Paulo",   # aceita acento; faz correspondência aproximada
+  city = "Sao Paulo",   # accepts accents; performs approximate matching
   lang = "pt"
 )
 
-# Por macrorregião (atalho que resolve para um conjunto de UFs):
+# By macroregion (shortcut that resolves to a set of states):
 sudeste <- sus_data_filter_demographics(resp, region = "sudeste", lang = "pt")
 ```
 

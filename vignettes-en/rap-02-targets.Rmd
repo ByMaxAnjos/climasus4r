@@ -177,8 +177,8 @@ sus_rap_targets(
   include_qc = TRUE,
   lang       = "pt"
 )
-#> i Gerando _targets.R para 'Pipeline SINAN' (branching: none)...
-#> v Pipeline targets criado: /path/to/_targets.R
+#> i Generating _targets.R for 'Pipeline SINAN' (branching: none)...
+#> v Targets pipeline created: /path/to/_targets.R
 ```
 
 The generated `_targets.R` file contains all the structure needed for `targets` to track dependencies and manage the cache. Here is a simplified excerpt:
@@ -236,8 +236,8 @@ sus_rap_targets(
   file_path = "_targets.R",
   overwrite = TRUE
 )
-#> ! Arquivo _targets.R existente sera substituido (overwrite = TRUE).
-#> v Pipeline targets criado: /path/to/_targets.R
+#> ! Existing _targets.R file will be replaced (overwrite = TRUE).
+#> v Targets pipeline created: /path/to/_targets.R
 ```
 
 # The 4 Branching Strategies
@@ -278,9 +278,9 @@ sus_rap_targets(
   branching = "uf",
   workers   = 4L
 )
-#> i Gerando _targets.R para 'Pipeline SINAN' (branching: uf)...
-#> i Estrategia: 1 branch por UF (5 UFs detectados)
-#> v Pipeline targets criado: /path/to/_targets_uf.R
+#> i Generating _targets.R for 'Pipeline SINAN' (branching: uf)...
+#> i Strategy: 1 branch per state (5 states detected)
+#> v Targets pipeline created: /path/to/_targets_uf.R
 ```
 
 With `branching = "uf"`, the generated `_targets.R` uses `targets::tar_map()` to create an independent branch per state. The relevant excerpt of the generated file looks like this:
@@ -318,10 +318,10 @@ sus_rap_targets(
   branching = "cross",
   workers   = 8L
 )
-#> i Gerando _targets.R para 'Pipeline SINAN' (branching: cross)...
-#> i Estrategia: produto cartesiano UF x ano (5 UFs x 5 anos = 25 branches)
-#> ! Aviso: 25 branches com workers = 8 pode exigir bastante memoria RAM.
-#> v Pipeline targets criado: /path/to/_targets_cross.R
+#> i Generating _targets.R for 'Pipeline SINAN' (branching: cross)...
+#> i Strategy: state x year Cartesian product (5 states x 5 years = 25 branches)
+#> ! Warning: 25 branches with workers = 8 may require a lot of RAM.
+#> v Targets pipeline created: /path/to/_targets_cross.R
 ```
 
 ```{=html}
@@ -365,14 +365,14 @@ resultado <- sus_rap_make(
   reporter = "verbose",
   lang     = "pt"
 )
-#> i Executando via targets::tar_make()...
+#> i Running via targets::tar_make()...
 #> * Target params_uf
 #> * Target params_years
 #> * Target params_system
 #> * Target params_time_unit
 #> * Target pipeline_sinan [10.3s]
 #> * Target pipeline_sinan_qc [0.8s]
-#> v Execucao targets concluida.
+#> v Targets execution completed.
 ```
 
 ## Accessing the results
@@ -404,14 +404,14 @@ On the second run of the same pipeline, `targets` checks the hash of each target
 ```{r second-run}
 # Second run: only what changed is re-executed
 resultado2 <- sus_rap_make(rap, workers = 1L)
-#> i Executando via targets::tar_make()...
+#> i Running via targets::tar_make()...
 #> * Target params_uf         [skipped]
 #> * Target params_years      [skipped]
 #> * Target params_system     [skipped]
 #> * Target params_time_unit  [skipped]
-#> * Target pipeline_sinan    [skipped]  # cache valido!
-#> * Target pipeline_sinan_qc [skipped]  # cache valido!
-#> v Execucao targets concluida.
+#> * Target pipeline_sinan    [skipped]  # cache is valid!
+#> * Target pipeline_sinan_qc [skipped]  # cache is valid!
+#> v Targets execution completed.
 ```
 
 This means that, when only the CID-10 filter is changed, only the steps starting from `sus_data_filter_cid()` are re-executed. The import and encoding steps remain cached.
@@ -429,13 +429,13 @@ resultado_paralelo <- sus_rap_make(
   branching = "uf",
   lang     = "pt"
 )
-#> i Executando via targets::tar_make() com 4 workers (future::multisession)...
+#> i Running via targets::tar_make() with 4 workers (future::multisession)...
 #> * Target pipeline_sinan_CE [3.1s]
-#> * Target pipeline_sinan_RN [2.8s]  # executando em paralelo com CE
+#> * Target pipeline_sinan_RN [2.8s]  # running in parallel with CE
 #> * Target pipeline_sinan_PB [3.4s]
-#> * Target pipeline_sinan_PE [3.0s]  # executando em paralelo com PB
+#> * Target pipeline_sinan_PE [3.0s]  # running in parallel with PB
 #> * Target pipeline_sinan_AL [2.5s]
-#> v Execucao targets concluida em 7.2s (vs ~14s sequencial).
+#> v Targets execution completed in 7.2s (vs ~14s sequential).
 ```
 
 ```{=html}

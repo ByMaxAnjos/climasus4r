@@ -78,19 +78,20 @@ sus_welcome <- function(
          )),
     list(num = 2, color = "blue",
          name = c(pt = "PREPARA\u00c7\u00c3O E LIMPEZA", en = "DATA PREPARATION",         es = "PREPARACI\u00d3N"),
-         fns  = c("sus_data_clean_encoding()", "sus_data_standardize()"),
+         fns  = c("sus_data_clean_encoding()", "sus_data_standardize()", "sus_data_check()"),
          desc = c(
-           pt = "Corrige encoding Latin1/UTF-8, padroniza 80+ nomes de colunas e valores categ\u00f3ricos",
-           en = "Fixes Latin1/UTF-8 encoding, standardises 80+ column names and categorical values",
-           es = "Corrige encoding Latin1/UTF-8, estandariza 80+ nombres de columnas y valores categ\u00f3ricos"
+           pt = "Corrige encoding Latin1/UTF-8, padroniza 80+ nomes de colunas e valores categ\u00f3ricos e verifica a consist\u00eancia dos registros",
+           en = "Fixes Latin1/UTF-8 encoding, standardises 80+ column names and categorical values and checks record consistency",
+           es = "Corrige encoding Latin1/UTF-8, estandariza 80+ nombres de columnas y valores categ\u00f3ricos y verifica la consistencia de los registros"
          )),
     list(num = 3, color = "blue",
          name = c(pt = "FILTRAGEM E DERIVA\u00c7\u00c3O",  en = "FILTERING & VARIABLES",  es = "FILTRADO Y DERIVACI\u00d3N"),
-         fns  = c("sus_data_filter_cid()", "sus_data_filter_demographics()", "sus_data_create_variables()"),
+         fns  = c("sus_data_filter_cid()", "sus_data_filter_demographics()", "sus_data_filter_classification()",
+                  "sus_data_create_variables()", "sus_data_cid_select()"),
          desc = c(
-           pt = "Filtra por CID-10, vari\u00e1veis demogr\u00e1ficas e cria vari\u00e1veis derivadas (idade, sazonalidade, faixas)",
-           en = "Filters by ICD-10, demographic variables and creates derived variables (age, seasonality, bands)",
-           es = "Filtra por CIE-10, variables demogr\u00e1ficas y crea variables derivadas (edad, estacionalidad, franjas)"
+           pt = "Filtra por CID-10, vari\u00e1veis demogr\u00e1ficas e classifica\u00e7\u00e3o final (SINAN), cria vari\u00e1veis derivadas e explora grupos de doen\u00e7as",
+           en = "Filters by ICD-10, demographics and final case classification (SINAN), creates derived variables and explores disease groups",
+           es = "Filtra por CIE-10, variables demogr\u00e1ficas y clasificaci\u00f3n final (SINAN), crea variables derivadas y explora grupos de enfermedades"
          )),
     list(num = 4, color = "blue",
          name = c(pt = "AGREGA\u00c7\u00c3O",              en = "AGGREGATION",             es = "AGREGACI\u00d3N"),
@@ -111,18 +112,25 @@ sus_welcome <- function(
     list(num = 6, color = "cyan",
          name = c(pt = "INTEGRA\u00c7\u00c3O CLIM\u00c1TICA",   en = "CLIMATE DATA",            es = "DATOS CLIM\u00c1TICOS"),
          fns  = c("sus_climate_inmet()", "sus_climate_fill_inmet()", "sus_climate_aggregate()",
-                  "sus_grid_era5()", "sus_grid_chirps()", "sus_grid_pollution_cams()",
-                  "sus_grid_fires()", "sus_grid_koppen()",
-                  "sus_climate_compute_heatwaves()", "sus_climate_compute_coldwaves()",
-                  "sus_climate_compute_spei()"),
+                  "sus_climate_uniplu()", "sus_climate_normals()", "sus_climate_normals_meta()",
+                  "sus_climate_anomaly()", "sus_climate_compute_indicators()", "sus_climate_compute_heatwaves()",
+                  "sus_climate_compute_coldwaves()", "sus_climate_compute_spi()", "sus_climate_compute_spei()",
+                  "hw_get_events()", "hw_count_by_year()", "hw_active_days()",
+                  "cw_get_events()", "cw_count_by_year()", "cw_active_days()",
+                  "sus_grid_era5()", "sus_grid_brdwgd()", "sus_grid_chirps()",
+                  "sus_grid_pdsi()", "sus_grid_smvi()", "sus_grid_pollution_cams()",
+                  "sus_grid_pollution_merra2()", "sus_grid_pollution_ghap()", "sus_grid_fires()",
+                  "sus_grid_prodes()", "sus_grid_meta_tree()", "sus_grid_koppen()",
+                  "sus_grid_join()"),
          desc = c(
-           pt = "Esta\u00e7\u00f5es INMET, ERA5, CHIRPS, qualidade do ar (CAMS, MERRA-2), inc\u00eandios, K\u00f6ppen, ondas de calor e frio, SPEI/SPI",
-           en = "INMET stations, ERA5, CHIRPS, air quality (CAMS, MERRA-2), fires, K\u00f6ppen classification, heat and cold waves, SPEI/SPI",
-           es = "Estaciones INMET, ERA5, CHIRPS, calidad del aire (CAMS, MERRA-2), incendios, clasificaci\u00f3n K\u00f6ppen, olas de calor y fr\u00edo, SPEI/SPI"
+           pt = "Esta\u00e7\u00f5es INMET, UNIPLU-BR, normais e anomalias, ERA5, BR-DWGD, CHIRPS, secas (PDSI, SMVI, SPI/SPEI), polui\u00e7\u00e3o do ar (CAMS, MERRA-2, GHAP), inc\u00eandios, desmatamento (PRODES), altura do dossel, K\u00f6ppen, \u00edndices bioclim\u00e1ticos e ondas de calor e frio",
+           en = "INMET stations, UNIPLU-BR, normals and anomalies, ERA5, BR-DWGD, CHIRPS, drought (PDSI, SMVI, SPI/SPEI), air pollution (CAMS, MERRA-2, GHAP), fires, deforestation (PRODES), canopy height, K\u00f6ppen, bioclimatic indices and heat and cold waves",
+           es = "Estaciones INMET, UNIPLU-BR, normales y anomal\u00edas, ERA5, BR-DWGD, CHIRPS, sequ\u00edas (PDSI, SMVI, SPI/SPEI), contaminaci\u00f3n del aire (CAMS, MERRA-2, GHAP), incendios, deforestaci\u00f3n (PRODES), altura del dosel, K\u00f6ppen, \u00edndices bioclim\u00e1ticos y olas de calor y fr\u00edo"
          )),
     list(num = 7, color = "cyan",
          name = c(pt = "SOCIOECON\u00d4MICO",          en = "SOCIOECONOMIC",           es = "SOCIOECON\u00d3MICO"),
-         fns  = c("sus_census_join()", "sus_socio_compute_indicators()"),
+         fns  = c("sus_census_join()", "sus_census_select()", "sus_socio_compute_indicators()",
+                  "sus_socio_list_indicators()"),
          desc = c(
            pt = "Adiciona indicadores do Censo IBGE e \u00edndices compostos de vulnerabilidade socioecon\u00f4mica",
            en = "Adds IBGE Census indicators and composite socioeconomic vulnerability indices",
@@ -133,11 +141,14 @@ sus_welcome <- function(
          fns  = c("sus_mod_dlnm()", "sus_mod_af()", "sus_mod_burden()",
                   "sus_mod_casecrossover()", "sus_mod_excess()", "sus_mod_its()",
                   "sus_mod_pool()", "sus_mod_metaregression()", "sus_mod_sensitivity()",
-                  "sus_mod_ml()", "sus_mod_spatial_bayes()", "sus_mod_spacetime_bayes()"),
+                  "sus_mod_ml()", "sus_mod_spatial_weights()", "sus_mod_spatial_moran()",
+                  "sus_mod_spatial_scan()", "sus_mod_spatial_reg()", "sus_mod_spatial_bayes()",
+                  "sus_mod_spacetime_bayes()", "sus_mod_spacetime_predict()", "sus_mod_spacetime_exceedance()",
+                  "sus_mod_vulnerability_index()", "sus_mod_swot()"),
          desc = c(
-           pt = "DLNM, fra\u00e7\u00e3o atribu\u00edvel, carga de doen\u00e7a, caso-cruzado, ITS, pooling, meta-regress\u00e3o, ML e an\u00e1lise espacial Bayesiana",
-           en = "DLNM, attributable fraction, disease burden, case-crossover, ITS, pooling, meta-regression, ML and Bayesian spatial analysis",
-           es = "DLNM, fracci\u00f3n atribuible, carga de enfermedad, caso-cruzado, ITS, pooling, meta-regresi\u00f3n, ML y an\u00e1lisis espacial Bayesiano"
+           pt = "DLNM, fra\u00e7\u00e3o atribu\u00edvel, carga de doen\u00e7a, caso-cruzado, ITS, meta-an\u00e1lise, ML, an\u00e1lise espacial e espa\u00e7o-temporal Bayesiana, vulnerabilidade e SWOT",
+           en = "DLNM, attributable fraction, disease burden, case-crossover, ITS, meta-analysis, ML, spatial and Bayesian space-time analysis, vulnerability and SWOT",
+           es = "DLNM, fracci\u00f3n atribuible, carga de enfermedad, caso-cruzado, ITS, meta-an\u00e1lisis, ML, an\u00e1lisis espacial y espacio-temporal Bayesiano, vulnerabilidad y SWOT"
          )),
     list(num = 9, color = "yellow",
          name = c(pt = "VISUALIZA\u00c7\u00c3O",            en = "VISUALIZATION",           es = "VISUALIZACI\u00d3N"),
@@ -146,7 +157,7 @@ sus_welcome <- function(
            "sus_data_plot_demographics()", "sus_data_plot_aggregate_ts()", "sus_data_plot_aggregate_map()",
            # Clima
            "sus_climate_plot_aggregate()", "sus_climate_plot_fill()",
-           "sus_climate_plot_heatwaves()", "sus_climate_plot_coldwaves()",
+           "sus_climate_plot_heatwaves()", "sus_climate_plot_coldwaves()", "sus_grid_plot()",
            # Modelos
            "sus_mod_plot_dlnm()", "sus_mod_plot_af()", "sus_mod_plot_burden()",
            "sus_mod_plot_pool()", "sus_mod_plot_sensitivity()", "sus_mod_plot_ml()",
@@ -160,7 +171,8 @@ sus_welcome <- function(
          )),
     list(num = 10, color = "yellow",
          name = c(pt = "EXPORTA\u00c7\u00c3O",              en = "EXPORT",                  es = "EXPORTACI\u00d3N"),
-         fns  = c("sus_data_export()", "write_parquet_climasus()", "write_duckdb_climasus()"),
+         fns  = c("sus_data_export()", "write_parquet_climasus()", "write_duckdb_climasus()",
+                  "sus_as_arrow()", "sus_as_duckdb()"),
          desc = c(
            pt = "Exporta para CSV, Parquet ou DuckDB preservando todos os metadados do pipeline (sus_meta)",
            en = "Exports to CSV, Parquet or DuckDB preserving all pipeline metadata (sus_meta)",
@@ -169,11 +181,12 @@ sus_welcome <- function(
     # num = 0 ? utility section (no stage number, no connecting arrow)
     list(num = 0, color = "slate",
          name = c(pt = "UTILIT\u00c1RIOS",             en = "UTILITIES",               es = "UTILIDADES"),
-         fns  = c("sus_meta()", "sus_chat()"),
+         fns  = c("sus_meta()", "sus_chat()", "sus_install_deps()",
+                  "sus_cache_info()", "sus_cache_clear()"),
          desc = c(
-           pt = "sus_meta() l\u00ea e escreve metadados do pipeline em qualquer backend \u00b7 sus_chat() abre o assistente de IA do climasus4r",
-           en = "sus_meta() reads and writes pipeline metadata across any backend \u00b7 sus_chat() opens the climasus4r AI assistant",
-           es = "sus_meta() lee y escribe metadatos del pipeline en cualquier backend \u00b7 sus_chat() abre el asistente de IA de climasus4r"
+           pt = "Metadados do pipeline, assistente de IA, instala\u00e7\u00e3o de depend\u00eancias opcionais e gest\u00e3o do cache",
+           en = "Pipeline metadata, AI assistant, optional dependency installation and cache management",
+           es = "Metadatos del pipeline, asistente de IA, instalaci\u00f3n de dependencias opcionales y gesti\u00f3n del cach\u00e9"
          )),
     list(num = 0, color = "slate",
          name = c(pt = "RAP (Pipelines Reprodut\u00edveis)", en = "RAP (Reproducible Pipelines)", es = "RAP (Pipelines Reproducibles)"),

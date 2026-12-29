@@ -58,17 +58,17 @@ th { background-color: var(--bg-light); font-weight: 600; color: var(--dark-gree
 
 
 ```{r setup, include=FALSE}
-# ATENÇÃO — estratégia de pré-renderização.
-# Este tutorial NÃO executa downloads do censo durante a renderização. Todas as
-# figuras e tabelas foram geradas UMA vez pelo script
-# scripts/tutorial_06_socioeconomico.R e são apenas carregadas aqui (PNG via
-# include_graphics; RDS via readRDS). Por isso, os chunks de ensino abaixo usam
-# eval = FALSE: o código é mostrado, mas não é executado no momento do knit.
+# NOTE — pre-rendering strategy.
+# This tutorial does NOT download census data while rendering. All
+# figures and tables were generated ONCE by the script
+# scripts/tutorial_06_socioeconomico.R and are only loaded here (PNG via
+# include_graphics; RDS via readRDS). For this reason, the teaching chunks below use
+# eval = FALSE: the code is shown, but not executed at knit time.
 knitr::opts_chunk$set(echo = TRUE, eval = FALSE, message = FALSE, warning = FALSE)
 
-# Helpers para exibir artefatos de forma robusta: se o arquivo ainda não foi
-# gerado (script de geração não executado), mostram uma nota em vez de quebrar
-# o knit. Assim a vignette renderiza a qualquer momento.
+# Helpers to display artifacts robustly: if the file has not been generated
+# yet (generation script not run), they show a note instead of breaking
+# the knit. This way the vignette renders at any time.
 fig_ou_nota <- function(path, nota) {
   if (file.exists(path)) knitr::include_graphics(path)
   else knitr::asis_output(paste0("> *", nota, "*"))
@@ -162,8 +162,8 @@ and the chained input:
 ```{r carregar}
 library(climasus4r)
 
-# Saída do Tutorial 5: óbitos espacializados por município (stage "spatial",
-# com a coluna code_muni_7 — chave do vínculo).
+# Output of Tutorial 5: deaths mapped by municipality (stage "spatial",
+# with the column code_muni_7 — the linkage key).
 caso_espacial <- readRDS("dados/caso_espacial.rds")
 ```
 
@@ -175,11 +175,11 @@ interface; in scripts, prefer `output = "codes"`, which **returns a vector of
 codes** without opening the browser:
 
 ```{r select}
-# Códigos das variáveis de população do Censo 2010 (uso programático):
+# Codes of the 2010 Census population variables (programmatic use):
 vars_pop <- sus_census_select(
   dataset = "population",  # "all", "population", "households", "families", ...
-  year    = 2010,           # 2010 (padrão) ou 2000
-  output  = "codes",        # "browser" (padrão), "console" ou "codes"
+  year    = 2010,           # 2010 (default) or 2000
+  output  = "codes",        # "browser" (default), "console" or "codes"
   lang    = "pt",
   verbose = FALSE
 )
@@ -198,11 +198,11 @@ caso_enriquecido <- sus_census_join(
   df              = caso_espacial,
   dataset         = "population",     # "population"/"households"/"families"/
                                        # "mortality"/"emigration"/"tracts"
-  year            = 2010,             # 2010 (padrão) ou 2000
-  census_vars     = head(vars_pop, 6),# NULL = todas (não recomendado)
+  year            = 2010,             # 2010 (default) or 2000
+  census_vars     = head(vars_pop, 6),# NULL = all (not recommended)
   aggregation_fun = "sum",            # "sum","mean","median","min","max","sd",
                                        # "q25","q75","q95","q99"
-  use_cache       = TRUE,             # cache local do censobr
+  use_cache       = TRUE,             # local censobr cache
   cache_dir       = "~/.climasus4r_cache/census",
   lang            = "pt",
   verbose         = TRUE
@@ -237,7 +237,7 @@ Before computing, inspect what is available. Without a network, it returns a
 ```{r list}
 catalogo <- sus_socio_list_indicators(lang = "pt")
 
-# Filtrar por categoria, se desejar:
+# Filter by category, if desired:
 sus_socio_list_indicators(lang = "pt", category = "mortality")
 ```
 
@@ -254,7 +254,7 @@ caso_socio <- sus_socio_compute_indicators(
   indicators       = c("aging_index", "dependency_ratio",
                        "sewage_connection_rate", "water_connection_rate"),
   col_mapping = list(
-    pop_elderly = "pop_65_plus_sum",  # aponte para as colunas agregadas reais
+    pop_elderly = "pop_65_plus_sum",  # point to the actual aggregated columns
     pop_young   = "pop_0_14_sum",
     pop_working = "pop_15_64_sum",
     pop_total   = "V0001_sum",
@@ -262,8 +262,8 @@ caso_socio <- sus_socio_compute_indicators(
     hh_sewage   = "V0207_sum",
     hh_water    = "V0208_sum"
   ),
-  confidence_level = 0.95,   # IC de Poisson (taxas) / Wilson (proporções)
-  add_ci           = TRUE,   # adiciona colunas ind_<id>_low / ind_<id>_high
+  confidence_level = 0.95,   # Poisson CI (rates) / Wilson (proportions)
+  add_ci           = TRUE,   # adds columns ind_<id>_low / ind_<id>_high
   lang             = "pt",
   verbose          = TRUE
 )
