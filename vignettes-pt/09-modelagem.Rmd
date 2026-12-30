@@ -415,7 +415,7 @@ BLUPs por cidade (Gasparrini et al., 2012; Gasparrini & Armstrong, 2013).
 
 | Argumento | Descrição |
 |-----------|-----------|
-| `fits` | Lista **nomeada** de objetos `climasus_dlnm` com a mesma `climate_col`, `argvar`, `arglag` e `lag_max` (nomes ausentes viram `city_1`, `city_2`, …) |
+| `fits` | Lista **nomeada** de objetos `climasus_dlnm` com a mesma `climate_col`, `lag_max` e base (`argvar`/`arglag` com os mesmos nós) (nomes ausentes viram `city_1`, `city_2`, …) |
 | `exposure_range` / `n_grid` | Faixa (em unidades da exposição) e número de pontos da grade de predição combinada (padrão: faixa observada combinada, 100 pontos) |
 | `method` | `"reml"` (padrão), `"ml"` ou `"fixed"` (sem heterogeneidade entre cidades) |
 | `blup` | Calcula predições BLUP por cidade (padrão `TRUE`, requer ≥ 2 cidades) |

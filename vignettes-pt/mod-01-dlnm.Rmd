@@ -507,7 +507,7 @@ padrão em epidemiologia de DLNM.
 | `"overall"` | Curva exposição-resposta cumulativa (RR + IC 95%) com histograma da exposição no painel inferior | Gasparrini et al. (2010) |
 | `"lag"` | RR lag-específico e cumulativo em um dado nível de exposição (padrão P75) | Gasparrini et al. (2010) |
 | `"surface"` | Superfície 3-D bidimensional exposição × lag; **sempre** retorna widget `plotly` 3-D, qualquer que seja `interactive` (exige `plotly`; não há versão estática) | Gasparrini (2011) |
-| `"contour"` | Mapa de contorno 2-D (log(RR), escala divergente) para publicação | Gasparrini et al. (2014) |
+| `"contour"` | Mapa de contorno 2-D (log(RR), escala divergente) para publicação | Gasparrini & Armstrong (2013) |
 | `"slice"` | Curvas de resposta para lags específicos sobrepostas (perfis dose-resposta por tempo de lag) | Armstrong (2006) |
 | `"distribution"` | Histograma + kernel density da exposição com marcadores nos percentis-chave | Bhaskaran et al. (2013) |
 | `"series"` | Série temporal diária do desfecho (barras) e exposição (linha, eixo secundário) | Bhaskaran et al. (2013) |
@@ -705,10 +705,10 @@ local, mas dificulta a comparação direta das curvas entre cidades.
   R: the package dlnm. *Journal of Statistical Software*, 43(8), 1–20.
   <https://doi.org/10.18637/jss.v043.i08>
 
-- Gasparrini, A., Armstrong, B., & Kenward, M. G. (2014). Reducing and
+- Gasparrini, A., & Armstrong, B. (2013). Reducing and
   meta-analysing estimates from distributed lag non-linear models.
-  *BMC Medical Research Methodology*, 14, 70.
-  <https://doi.org/10.1186/1471-2288-14-70>
+  *BMC Medical Research Methodology*, 13, 1.
+  <https://doi.org/10.1186/1471-2288-13-1>
 
 - Gasparrini, A., Guo, Y., Hashizume, M., et al. (2015). Mortality risk
   attributable to high and low ambient temperature: a multicountry

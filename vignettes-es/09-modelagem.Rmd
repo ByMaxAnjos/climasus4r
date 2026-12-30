@@ -309,7 +309,7 @@ heterogeneidad (Q, I²) y BLUPs por ciudad (Gasparrini et al., 2012).
 
 | Argumento | Descripción |
 |-----------|-----------|
-| `fits` | Lista **nombrada** de objetos `climasus_dlnm` (misma cross-basis) |
+| `fits` | Lista **nombrada** de objetos `climasus_dlnm` (misma cross-basis, con los mismos nodos) |
 | `method` | `"reml"` (predeterminado), `"ml"` o `"fixed"` |
 | `blup` | Calcula predicciones BLUP por ciudad (predeterminado `TRUE`) |
 | `pred_at` | Percentiles de la tabla combinada |
@@ -442,7 +442,7 @@ tbl_ou_nota("dados/mod_af_resumo.rds", .nota_gerar,
   <https://doi.org/10.1002/sim.3940>
 - Gasparrini, A., & Armstrong, B. (2013). Reducing and meta-analysing estimates
   from distributed lag non-linear models. *BMC Medical Research Methodology*,
-  14, 70. <https://doi.org/10.1186/1471-2288-14-70>
+  13, 1. <https://doi.org/10.1186/1471-2288-13-1>
 - Maclure, M. (1991). The case-crossover design: a method for studying transient
   effects on the risk of acute events. *American Journal of Epidemiology*,
   133(2), 144–153.

@@ -439,7 +439,7 @@ estándar en epidemiología de DLNM.
 | `"overall"` | Curva exposición-respuesta acumulativa (RR + IC 95%) con histograma de la exposición en el panel inferior | Gasparrini et al. (2010) |
 | `"lag"` | RR específico por rezago y acumulativo en un nivel de exposición dado (predeterminado P75) | Gasparrini et al. (2010) |
 | `"surface"` | Superficie 3-D bidimensional exposición × rezago (`interactive = TRUE` → plotly 3-D; estático → contorno) | Gasparrini (2011) |
-| `"contour"` | Mapa de contorno 2-D (log(RR), escala divergente) para publicación | Gasparrini et al. (2014) |
+| `"contour"` | Mapa de contorno 2-D (log(RR), escala divergente) para publicación | Gasparrini & Armstrong (2013) |
 | `"slice"` | Curvas de respuesta para rezagos específicos superpuestas (perfiles dosis-respuesta por tiempo de rezago) | Armstrong (2006) |
 | `"distribution"` | Histograma + densidad kernel de la exposición con marcadores en los percentiles clave | Bhaskaran et al. (2013) |
 | `"series"` | Serie temporal diaria del desenlace (barras) y exposición (línea, eje dual) | Bhaskaran et al. (2013) |
@@ -606,10 +606,10 @@ comparabilidad en las curvas exposición-respuesta.
   R: the package dlnm. *Journal of Statistical Software*, 43(8), 1–20.
   <https://doi.org/10.18637/jss.v043.i08>
 
-- Gasparrini, A., Armstrong, B., & Kenward, M. G. (2014). Reducing and
+- Gasparrini, A., & Armstrong, B. (2013). Reducing and
   meta-analysing estimates from distributed lag non-linear models.
-  *BMC Medical Research Methodology*, 14, 70.
-  <https://doi.org/10.1186/1471-2288-14-70>
+  *BMC Medical Research Methodology*, 13, 1.
+  <https://doi.org/10.1186/1471-2288-13-1>
 
 - Saldanha, R. F., Bastos, R. R., & Barcellos, C. (2019). Microdatasus:
   pacote para download e pré-processamento de microdados do DATASUS.

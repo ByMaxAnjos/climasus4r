@@ -435,7 +435,7 @@ types used in DLNM epidemiology.
 | `"overall"` | Cumulative exposure-response curve (RR + 95% CI) with the exposure histogram in the bottom panel | Gasparrini et al. (2010) |
 | `"lag"` | Lag-specific and cumulative RR at a given exposure level (default P75) | Gasparrini et al. (2010) |
 | `"surface"` | Two-dimensional 3-D exposure × lag surface (`interactive = TRUE` → 3-D plotly; static → contour) | Gasparrini (2011) |
-| `"contour"` | 2-D contour map (log(RR), divergent scale) for publication | Gasparrini et al. (2014) |
+| `"contour"` | 2-D contour map (log(RR), divergent scale) for publication | Gasparrini & Armstrong (2013) |
 | `"slice"` | Overlaid response curves for specific lags (dose-response profiles by lag time) | Armstrong (2006) |
 | `"distribution"` | Histogram + kernel density of exposure with markers at key percentiles | Bhaskaran et al. (2013) |
 | `"series"` | Daily time series of the outcome (bars) and exposure (line, dual axis) | Bhaskaran et al. (2013) |
@@ -599,10 +599,10 @@ component) is the **input** for the tutorials:
   R: the package dlnm. *Journal of Statistical Software*, 43(8), 1–20.
   <https://doi.org/10.18637/jss.v043.i08>
 
-- Gasparrini, A., Armstrong, B., & Kenward, M. G. (2014). Reducing and
+- Gasparrini, A., & Armstrong, B. (2013). Reducing and
   meta-analysing estimates from distributed lag non-linear models.
-  *BMC Medical Research Methodology*, 14, 70.
-  <https://doi.org/10.1186/1471-2288-14-70>
+  *BMC Medical Research Methodology*, 13, 1.
+  <https://doi.org/10.1186/1471-2288-13-1>
 
 - Saldanha, R. F., Bastos, R. R., & Barcellos, C. (2019). Microdatasus:
   pacote para download e pré-processamento de microdados do DATASUS.
