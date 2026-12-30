@@ -115,9 +115,13 @@
 #'     \item{`"offset_window"`}{Aggregates historical interval (t-W2, t-W1), ignoring recent days.}
 #'     \item{`"distributed_lag"`}{Creates lag matrix 0 to L for DLNM modeling.}
 #'     \item{`"degree_days"`}{Calculates Growing Degree Days (GDD) for thermal stress.}
-#'     \item{`"seasonal"`}{Aggregates by climate season (DJF, MAM, JJA, SON).}
+#'     \item{`"seasonal"`}{`season_<var>`: the last climate season (DJF, MAM, JJA, SON)
+#'       that had ended before the event, so no later day is read. December
+#'       belongs to the following summer. Total for rainfall and radiation,
+#'       mean otherwise; `NA` below `min_obs`.}
 #'     \item{`"threshold_exceedance"`}{Counts days exceeding threshold (e.g., heatwaves).}
-#'     \item{`"cold_wave_exceedance"`}{Counts days below threshold (e.g., cold extremes in southern regions).}
+#'     \item{`"cold_wave_exceedance"`}{Counts days below `threshold_value` (required)
+#'       in the window `window_days` (required).}
 #'     \item{`"weighted_window"`}{Weighted mean with decay function.}
 #'   }
 #' @param climate_region Single character string, climate classification used to
@@ -127,8 +131,8 @@
 #'   `"temperate"` (South); anything else errors.
 #' @param window_days Single positive integer (e.g. `7`, `14`): window length
 #'   in days, covering `t-window_days` to `t`. Required for `moving_window`,
-#'   `degree_days`, `threshold_exceedance`, `weighted_window` (and
-#'   `cold_wave_exceedance`, see note below); ignored by the other strategies.
+#'   `degree_days`, `threshold_exceedance`, `cold_wave_exceedance` and
+#'   `weighted_window`; ignored by the other strategies.
 #' @param lag_days Non-negative integer vector. For `discrete_lag`: the lags in
 #'   days, e.g. `7` or `c(0, 7, 14)` (sorted, duplicates dropped; each lag
 #'   creates its own column). For `distributed_lag`: the maximum lag `L`; a
@@ -149,9 +153,9 @@
 #'   (non-NA) daily observations required within a window for the result to be
 #'   computed (otherwise `NA`). Used by the window strategies. Default `0.7`.
 #' @param threshold_value Single number (degC) used by `threshold_exceedance`
-#'   and `cold_wave_exceedance`. If `NULL`, uses the regional heat-wave
-#'   threshold (tropical 35, subtropical 32, temperate 30) for both strategies,
-#'   so supply an explicit value (e.g. `5`) for `cold_wave_exceedance`.
+#'   and `cold_wave_exceedance`. If `NULL`, `threshold_exceedance` uses the
+#'   regional heat-wave threshold (tropical 35, subtropical 32, temperate 30);
+#'   `cold_wave_exceedance` has no default and requires a value (e.g. `5`).
 #' @param threshold_direction Single character string, `"above"` (default,
 #'   value > threshold) or `"below"` (value < threshold). Only used by
 #'   `threshold_exceedance`; `cold_wave_exceedance` always counts days below
@@ -163,6 +167,10 @@
 #' @param lang Single character string. Message language: `"pt"`
 #'   (Portuguese, default), `"en"` (English), or `"es"` (Spanish).
 #' @param verbose Logical scalar. If `TRUE` (default), displays progress messages.
+#'
+#' @param max_fallback_km Station input only. When the nearest station has no
+#'   value on a day, the 2nd or 3rd nearest supplies it if it is within this
+#'   distance of the municipality. Default `100`; `0` never substitutes.
 #'
 #' @return A `climasus_df` (tibble) with the original health data and the
 #'   integrated climate variables as new columns (names depend on the strategy,
@@ -208,15 +216,25 @@
 #' heatwave threshold Tmax > 30degC, **coldwave threshold Tmin < 5degC** (critical),
 #' low autocorrelation.
 #'
-#' ## Caveats
+#' ## Data quality rules
 #'
-#' - `cold_wave_exceedance` needs `window_days` internally, but the argument
-#'   validation currently only enforces/returns it for the four strategies
-#'   listed under `window_days`; check the result when using this strategy.
-#' - Variables are collapsed to one value per municipality and day using
-#'   variable-specific rules (sum for rainfall/radiation/degree-days, max for
-#'   Tmax and heat indices, min for Tmin and cold indices, circular mean for
-#'   wind direction, mean otherwise).
+#' - Missing is never zero: a day without data is `NA`. A window, season or
+#'   period with less than `min_obs` of its days is `NA`. Totals that pass use
+#'   the days available, so they can be below the true total.
+#' - Repeated records for the same place and date are an error.
+#' - Station input: each value comes from the nearest station; its gaps are
+#'   filled by the 2nd or 3rd nearest only within `max_fallback_km`.
+#'   `station_code` and `station_distance_km` report the nearest one;
+#'   `sus_meta(x, "history")` says how much came from the others.
+#' - Sub-daily data are reduced to days (UTC) first: totals for rainfall and
+#'   radiation, maximum or minimum for the max/min variables, circular mean for
+#'   wind direction, mean otherwise.
+#' - Climate data by week, month, etc. (from `time_unit` or already summarised)
+#'   only work with `"exact"`, as the other strategies count days;
+#'   `"discrete_lag"` also takes weeks, with lags multiple of 7.
+#' - Municipalities without geometry get `NA` with station input.
+#' - With `climate_var = "all"`, the exceedance strategies use temperatures only.
+#' - Columns already in `health_data` are kept; the new ones get `.clim1`, etc.
 #'
 #' ## Causal Inference & Look-Ahead Bias
 #'
@@ -300,7 +318,8 @@ sus_climate_aggregate <- function(
     threshold_direction = "above",
     weights           = NULL,
     lang              = "pt",
-    verbose           = TRUE
+    verbose           = TRUE,
+    max_fallback_km   = 100
 ) {
 
   if (verbose) {
@@ -314,6 +333,18 @@ sus_climate_aggregate <- function(
   
   msg <- .get_messages(lang)
   .check_time_unit(time_unit, "day", lang)
+  temporal_strategy <- match.arg(
+    temporal_strategy,
+    choices = c(
+      "exact", "discrete_lag", "moving_window",
+      "offset_window", "distributed_lag", "degree_days", "seasonal",
+      "threshold_exceedance", "weighted_window", "cold_wave_exceedance"
+    )
+  )
+  if (!is.numeric(max_fallback_km) || length(max_fallback_km) != 1 || is.na(max_fallback_km) ||
+      max_fallback_km < 0) {
+    cli::cli_abort("{.arg max_fallback_km} must be a single non-negative number.")
+  }
 
   # ===========================================================================
   # 1. HEALTH DATA VALIDATION
@@ -344,6 +375,7 @@ sus_climate_aggregate <- function(
   # ---------------------------------------------------------------------------
   # 4. TARGET CLIMATE VARIABLES VALIDATION
   # ---------------------------------------------------------------------------
+  all_vars <- is.null(climate_var) || identical(climate_var, "all")
   climate_var <- .validate_climate_var(
     climate_data, climate_var, lang,
     extra = if (is_grid) names(climate_data)[vapply(climate_data, is.numeric, logical(1))]
@@ -374,7 +406,8 @@ sus_climate_aggregate <- function(
     }
   }
   
-  if (is.null(threshold_value) && temporal_strategy %in% c("threshold_exceedance", "cold_wave_exceedance")) {
+  # cold waves have no default: the heat-wave threshold would be meaningless
+  if (is.null(threshold_value) && identical(temporal_strategy, "threshold_exceedance")) {
     threshold_value <- region_defaults$heatwave_threshold
     if (verbose && temporal_strategy == "threshold_exceedance") {
       cli::cli_alert_info("Using region-specific heatwave threshold = {threshold_value}degC")
@@ -391,116 +424,131 @@ sus_climate_aggregate <- function(
   # ---------------------------------------------------------------------------
   # 5. STRATEGY AND PARAMETER VALIDATION
   # ---------------------------------------------------------------------------
-  temporal_strategy <- match.arg(
-    temporal_strategy,
-    choices = c(
-      "exact", "discrete_lag", "moving_window",
-      "offset_window", "distributed_lag", "degree_days", "seasonal",
-      "threshold_exceedance", "weighted_window", "cold_wave_exceedance"
-    )
-  )
-
   window_days  <- .validate_window_days(temporal_strategy, window_days, lang)
   lag_days     <- .validate_lag_days(temporal_strategy, lag_days, lang)
   offset_days  <- .validate_offset_days(temporal_strategy, offset_days, lang)
   .validate_degree_days_params(temporal_strategy, climate_var, gdd_temp_var, temp_base)
   .validate_threshold_params(temporal_strategy, threshold_value, threshold_direction, lang)
   weights <- .validate_weights(temporal_strategy, window_days, weights, lang)
+  if (!is.numeric(min_obs) || length(min_obs) != 1 || is.na(min_obs) || min_obs < 0 || min_obs > 1) {
+    cli::cli_abort("{.arg min_obs} must be a number between 0 and 1.")
+  }
+  # a temperature threshold applied to rain or pressure means nothing
+  if (temporal_strategy %in% c("threshold_exceedance", "cold_wave_exceedance") && all_vars) {
+    climate_var <- grep("^(?!cdd|hdd|gdd|diurnal|dew).*_c$", climate_var, value = TRUE, perl = TRUE)
+    if (length(climate_var) == 0) cli::cli_abort("No temperature variable: give {.arg climate_var}.")
+  }
 
 
   # ---------------------------------------------------------------------------
-  # 6. TEMPORAL PRE-AGGREGATION (hour -> day, if needed)
+  # 6. TEMPORAL PRE-AGGREGATION (sub-daily -> day -> time_unit)
   # ---------------------------------------------------------------------------
-  # Hourly resolution detection occurs at two levels:
-  #   (a) temporal$unit == "hour" metadata  primary source.
-  #   (b) structural inspection  fallback when metadata is missing.
-  #       Criteria: if (n_rows / n_unique_dates / n_stations) > 2, the data
-  #       is sub-daily. Without this fallback, hourly data would pass directly
-  #       to the join and produce ~24x inflated values.
   if (verbose) cli::cli_progress_step(msg$aggregating)
 
-  climate_temporal_meta <- sus_meta(climate_data, "temporal")
-  is_hourly_meta <- !is.null(climate_temporal_meta$unit) && climate_temporal_meta$unit == "hour"
-
-  is_hourly_structural <- FALSE
-  if (!is_hourly_meta) {
-    n_rows                <- nrow(climate_data)
-    n_unique_dates        <- dplyr::n_distinct(as.Date(climate_data$date))
-    n_stations            <- dplyr::n_distinct(climate_data$station_code)
-    rows_per_station_day  <- n_rows / max(n_unique_dates * n_stations, 1)
-    is_hourly_structural  <- rows_per_station_day > 2
-    if (is_hourly_structural && verbose) {
-      cli::cli_alert_info(paste0(
-        "Temporal metadata missing. Sub-daily resolution detected ",
-        "(~", round(rows_per_station_day, 1), " obs/station/day). ",
-        "Aggregating to daily resolution before join."
-      ))
-    }
+  # repeated records would be counted twice in every total: refuse them
+  repeated <- sum(duplicated(data.table::data.table(
+    place = climate_data$station_code, date = as.numeric(climate_data$date)
+  )))
+  if (repeated > 0) {
+    cli::cli_abort(c(
+      "{.arg climate_data} has {repeated} repeated record(s) for the same place and date.",
+      "i" = "Remove the duplicates (e.g. the same municipality with 6- and 7-digit codes)."
+    ))
   }
 
-  if (is_hourly_meta || is_hourly_structural) {
-    climate_data <- .aggregate_meteo_data(climate_data, time_unit = "day")
+  native <- sus_meta(climate_data, "temporal")$unit
+  subdaily <- identical(native, "hour") ||
+    (inherits(climate_data$date, "POSIXt") && any(format(climate_data$date, "%H%M%S") != "000000"))
+  if (subdaily) {
+    climate_data <- .aggregate_meteo_data(climate_data, time_unit = "day", min_obs = min_obs)
+    native <- "day"
   }
-  if (!identical(time_unit, "day")) {
-    climate_data <- .aggregate_meteo_data(climate_data, time_unit = time_unit)
+  climate_data$date <- as.Date(climate_data$date)
+  known <- !is.null(native) &&
+    !inherits(try(.check_time_unit(native, "day", lang), silent = TRUE), "try-error")
+  if (!known) native <- "day"
+
+  # lags and windows count days: weekly or monthly values cannot fill them
+  resolution <- if (identical(time_unit, "day")) native else time_unit
+  weekly_lags <- temporal_strategy == "discrete_lag" && resolution %in% c("week", "epiweek") &&
+    all(lag_days %% 7 == 0)
+  if (resolution != "day" && temporal_strategy != "exact" && !weekly_lags) {
+    cli::cli_abort(c(
+      "{.arg temporal_strategy} = {.val {temporal_strategy}} counts days, but the climate data would be by {.val {resolution}} ({.arg time_unit}).",
+      "i" = "Use daily climate data, or {.val exact}. {.val discrete_lag} also takes weeks, with lags multiple of 7."
+    ))
   }
-  
+  # data already summarised to `time_unit` are used as they are
+  if (!identical(time_unit, "day") && !identical(time_unit, native)) {
+    climate_data <- .aggregate_meteo_data(climate_data, time_unit = time_unit,
+                                          min_obs = min_obs, native = native)
+    climate_data$date <- as.Date(climate_data$date)
+  }
+
   if (verbose) cli::cli_progress_done()
+
+  # days read before the first event: at least a year, so that a station is not
+  # discarded because of a few days without data
+  lookback <- max(365, window_days, lag_days, offset_days)
+  if (all(is.na(health_data$date))) cli::cli_abort("{.arg health_data} has no valid {.field date}.")
+  period <- range(as.Date(health_data$date), na.rm = TRUE)
+  climate_data <- climate_data[climate_data$date >= period[1] - lookback &
+                                 climate_data$date <= period[2], ]
 
   # ---------------------------------------------------------------------------
   # 7. SPATIAL MATCHING (stations -> municipalities)
   # ---------------------------------------------------------------------------
   if (verbose) cli::cli_progress_step(msg$spatial_match)
 
-  climate_matched <- if (is_grid) {
-    dplyr::mutate(climate_data, code_muni = .data$station_code)
+  needed <- if (temporal_strategy == "degree_days") gdd_temp_var else climate_var
+  join_vars <- union(climate_var, needed)
+  map <- NULL
+  filled_share <- 0
+  if (is_grid) {
+    series <- dplyr::mutate(climate_data, code_muni = .data$station_code)
   } else {
-    .match_spatial(
-      df          = .usable_stations(
-        climate_data,
-        if (temporal_strategy == "degree_days") gdd_temp_var else climate_var,
-        verbose = verbose
-      ),
-      spatial_obj = health_data,
-      verbose     = verbose
-    )
+    # stations with no value at all in the period cannot represent a municipality
+    has_data <- rowSums(!is.na(as.data.frame(climate_data)[needed])) > 0
+    stations <- climate_data[climate_data$station_code %in%
+                               unique(climate_data$station_code[has_data]), ]
+    map <- .match_stations(stations, health_data, verbose = verbose)
+    # the nearest station always counts; the others only replace its gaps if close
+    map <- map[map$rank == 1 | map$distance_km <= max_fallback_km, ]
+    series <- .municipal_series(stations, map, join_vars)
+    filled_share <- attr(series, "filled_share")
+    far <- sum(map$rank == 1 & map$distance_km > 100)
+    if (far > 0) {
+      cli::cli_warn("{far} municipality(ies) more than 100 km from the nearest station: see {.field station_distance_km}.")
+    }
   }
   if (verbose) cli::cli_progress_done()
 
   # ---------------------------------------------------------------------------
-  # 8. TEMPORAL JOIN
+  # 8. TEMPORAL STRATEGY
   # ---------------------------------------------------------------------------
   if (verbose) cli::cli_progress_step(msg$temporal_join)
 
-  # these strategies cannot join sf tables (sus_spatial_join(sf_object = TRUE));
-  # the result is a plain table with the `geom` column, as for the other strategies
-  if (temporal_strategy %in% c("discrete_lag", "distributed_lag", "threshold_exceedance")) {
-    class(health_data) <- setdiff(class(health_data), "sf")
-  }
-
-  df_agg <- switch(
-    temporal_strategy,
-    "exact"          = .join_exact(health_data, climate_matched, climate_var),
-    "discrete_lag"   = .join_discrete_lag(health_data, climate_matched, climate_var, lag_days),
-    "moving_window"  = .join_moving_window(health_data, climate_matched, climate_var, window_days, min_obs),
-    "offset_window"  = .join_offset_window(health_data, climate_matched, climate_var, offset_days, min_obs),
-    "distributed_lag"= .join_distributed_lag(health_data, climate_matched, climate_var, lag_days),
-    "degree_days"    = .join_degree_days(health_data, climate_matched, window_days, gdd_temp_var, temp_base, min_obs),
-    "seasonal"            = .join_seasonal(health_data, climate_matched, climate_var),
-    "threshold_exceedance" = .join_threshold_exceedance(
-                               health_data, climate_matched, climate_var,
-                               window_days, threshold_value, threshold_direction, min_obs),
-    "cold_wave_exceedance" = .join_cold_wave_exceedance(
-                               health_data, climate_matched, climate_var,
-                               window_days, threshold_value, min_obs),
-    "weighted_window"      = .join_weighted_window(
-                               health_data, climate_matched, climate_var,
-                               window_days, weights, min_obs)
+  new_cols <- .climate_strategy(
+    health_data, series, climate_var, temporal_strategy, window_days, lag_days, offset_days,
+    temp_base, gdd_temp_var, threshold_value, threshold_direction, weights, min_obs
   )
-
-  if(temporal_strategy != "exact"){
-     df_agg <- suppressMessages(.join_exact(df_agg, climate_matched, climate_var)) 
+  if (!is.null(map)) {
+    nearest <- map[map$rank == 1, ]
+    i <- match(as.character(health_data$code_muni), nearest$code_muni)
+    new_cols$station_code <- nearest$station_code[i]
+    new_cols$station_distance_km <- round(nearest$distance_km[i], 1)
   }
+
+  # columns already in health_data are kept: the new ones get .clim1, .clim2...
+  wanted <- names(new_cols)
+  names(new_cols) <- utils::tail(make.unique(c(names(health_data), wanted), sep = ".clim"),
+                                 length(wanted))
+  renamed <- names(new_cols)[names(new_cols) != wanted]
+  if (length(renamed) > 0) {
+    cli::cli_warn("Column(s) already in {.arg health_data}; new ones named {.field {renamed}}.")
+  }
+  df_agg <- health_data
+  for (col in names(new_cols)) df_agg[[col]] <- new_cols[[col]]
 
   if (verbose) cli::cli_progress_done()
   
@@ -610,8 +658,13 @@ sus_climate_aggregate <- function(
     agg_details <- c(agg_details, sprintf("Min obs: %.0f%%", min_obs * 100))
   }
   
-  # Hourly aggregation note
-  if (is_hourly_meta || is_hourly_structural) {
+  if (filled_share > 0) {
+    agg_details <- c(agg_details, sprintf("%.1f%% of station values from the 2nd or 3rd nearest",
+                                          100 * filled_share))
+  }
+
+  # Sub-daily aggregation note
+  if (subdaily) {
     agg_details <- c(agg_details, "Hourly data aggregated to daily")
   }
   
@@ -926,8 +979,8 @@ sus_climate_aggregate <- function(
 #' @keywords internal
 #' @noRd
 .validate_window_days <- function(temporal_strategy, window_days, lang) {
-  if (!temporal_strategy %in% c("moving_window", "degree_days",
-                               "threshold_exceedance", "weighted_window")) return(NULL)
+  if (!temporal_strategy %in% c("moving_window", "degree_days", "threshold_exceedance",
+                               "weighted_window", "cold_wave_exceedance")) return(NULL)
   if (is.null(window_days)) {
     cli::cli_abort("{.arg window_days} must be provided for strategy '{temporal_strategy}'.")
   }
@@ -993,9 +1046,11 @@ sus_climate_aggregate <- function(
 #' @keywords internal
 #' @noRd
 .validate_threshold_params <- function(temporal_strategy, threshold_value, threshold_direction, lang) {
-  if (temporal_strategy != "threshold_exceedance") return(invisible(NULL))
+  if (!temporal_strategy %in% c("threshold_exceedance", "cold_wave_exceedance")) {
+    return(invisible(NULL))
+  }
   if (is.null(threshold_value) || !is.numeric(threshold_value) || length(threshold_value) != 1) {
-    cli::cli_abort("{.arg threshold_value} must be a scalar number for strategy 'threshold_exceedance'.")
+    cli::cli_abort("{.arg threshold_value} must be a scalar number for strategy '{temporal_strategy}'.")
   }
   if (!threshold_direction %in% c("above", "below")) {
     cli::cli_abort("{.arg threshold_direction} must be 'above' or 'below'.")
@@ -1038,1065 +1093,218 @@ sus_climate_aggregate <- function(
 # SPATIAL MATCHING
 # =============================================================================
 
-#' Stations that can be matched to a municipality
+#' The `k` nearest stations of each municipality
 #'
-#' sus_climate_fill_inmet() keeps the stations it cannot impute, so a station more
-#' than 40% missing in the air temperature being joined is left out here. Without
-#' temperature, only stations missing every joined variable are. Requiring all
-#' variables would leave almost none, as solar radiation is rarely complete.
+#' @return A tibble `code_muni`, `station_code`, `distance_km`, `rank`.
 #' @keywords internal
 #' @noRd
-.usable_stations <- function(df, climate_var, max_missing = 0.4, verbose = FALSE) {
-  vars <- intersect(climate_var, names(df))
-  if (!"station_code" %in% names(df) || length(vars) == 0) return(df)
-  usable <- lapply(vars, function(v) {
-    share <- tapply(is.na(df[[v]]), df$station_code, mean)
-    names(share)[share <= max_missing]
-  })
-  # air temperature, when joined, is the exposure: it is required; otherwise any variable does
-  core <- vars %in% c("tair_dry_bulb_c", "tair_max_c", "tair_min_c")
-  usable <- if (any(core)) Reduce(intersect, usable[core]) else unlist(usable)
-  keep <- df$station_code %in% usable
-  if (all(keep) || !any(keep)) return(df)
-  if (verbose) cli::cli_alert_warning(
-    "{dplyr::n_distinct(df$station_code[!keep])} station(s) without usable data not matched.")
-  dplyr::filter(df, keep)
-}
-
-#' Spatial Matching: Assigns climate data to geographic units
-#'
-#' @description
-#' For each municipality in `spatial_obj`, identifies the nearest climate station
-#' (shortest distance between municipal centroid and station coordinates) and
-#' replicates climate data from that station to the municipality. The result is
-#' a climate data frame where each row already has the corresponding `code_muni`
-#' column, ready for temporal join.
-#'
-#' @keywords internal
-#' @noRd
-.match_spatial <- function(df, spatial_obj, verbose = FALSE) {
-  # Colunas obrigatorias para o matching espacial.
-  # sus_climate_compute_indicators() pode nao incluir latitude/longitude
-  # diretamente nesse caso tentamos recupera-las de um atributo salvo
-  # ou de uma tabela de estacoes armazenada no objeto.
-  required_core   <- c("station_code")
-  required_coords <- c("latitude", "longitude")
-  required_name   <- c("station_name")
-
-  if (!all(required_core %in% names(df))) {
-    cli::cli_abort(
-      "climate_data must contain 'station_code'. ",
-      "Received columns: {paste(names(df), collapse = ', ')}"
-    )
+.match_stations <- function(df, spatial_obj, k = 3L, verbose = FALSE) {
+  cols <- c("station_code", "latitude", "longitude")
+  if (!"station_code" %in% names(df)) {
+    cli::cli_abort("{.arg climate_data} must contain {.field station_code}.")
   }
-
-  # Se latitude/longitude ou station_name estao ausentes, tenta recuperar
-  # de atributos do objeto (padrao de sus_climate_compute_indicators)
-  if (!all(c(required_coords, required_name) %in% names(df))) {
-    station_meta <- attr(df, "station_metadata")
-    if (!is.null(station_meta) &&
-        all(c("station_code", "latitude", "longitude") %in% names(station_meta))) {
-      df <- dplyr::left_join(
-        df,
-        dplyr::select(station_meta, dplyr::any_of(
-          c("station_code", "station_name", "latitude", "longitude", "altitude")
-        )),
-        by = "station_code"
-      )
-      if (verbose)
-        cli::cli_alert_info(
-          "Recovered station coordinates from 'station_metadata' attribute."
-        )
+  # sus_climate_compute_indicators() may drop the coordinates
+  if (!all(cols %in% names(df))) {
+    meta <- attr(df, "station_metadata")
+    if (!is.null(meta) && all(cols %in% names(meta))) {
+      df <- dplyr::left_join(df, dplyr::select(meta, dplyr::all_of(cols)), by = "station_code")
     }
   }
-
-  # Se ainda faltam lat/lon, nao e possível fazer o matching — aborta com
-  # mensagem informativa sobre como fornecer os metadados de estacao.
-  missing_cols <- setdiff(c("station_code", "latitude", "longitude"), names(df))
+  missing_cols <- setdiff(cols, names(df))
   if (length(missing_cols) > 0) {
-    cli::cli_abort(paste0(
-      "climate_data is missing required columns for spatial matching: ",
-      paste(missing_cols, collapse = ", "), ". \n",
-      "If using sus_climate_compute_indicators(), ensure the output retains \n",
-      "latitude, longitude, and station_name columns from the original INMET data, \n",
-      "or attach them via: \n",
-      "  attr(indicators_data, 'station_metadata') <- station_coords_df"
-    ))
-  }
-
-  # station_name pode ser missing-usa station_code como fallback
-  if (!"station_name" %in% names(df)) {
-    df <- dplyr::mutate(df, station_name = .data$station_code)
-    if (verbose)
-      cli::cli_alert_info(
-        "station_name not found. Using station_code as station name."
-      )
+    cli::cli_abort("{.arg climate_data} is missing {.field {missing_cols}}, needed to match stations.")
   }
   if (!"code_muni" %in% names(spatial_obj)) {
-    cli::cli_abort("spatial_obj deve conter a coluna 'code_muni'. Execute sus_spatial_join() antes.")
+    cli::cli_abort("{.arg health_data} needs {.field code_muni}: run {.fn sus_spatial_join} first.")
   }
-  if (verbose) cli::cli_inform("Performing spatial matching of climate stations to municipalities")
- 
-  # ------------------------------------------------------------------
-  # Estacoes unicas como sf
-  # ------------------------------------------------------------------
-  stations <- df %>%
-    dplyr::distinct(.data$station_code, .data$station_name,
-                    .data$latitude, .data$longitude) %>%
-    sf::st_as_sf(coords = c("longitude", "latitude"), crs = 4674, remove = FALSE)
- 
-  # ------------------------------------------------------------------
-  # MUNICIPIOS UNICOS
-  # ------------------------------------------------------------------
-  # health_data tem UMA LINHA POR EVENTO (obito/caso), nao por municipio.
-  # Porto Velho com 120 obitos em 2023 gera 120 linhas com o mesmo
-  # code_muni e a mesma geometria.
-  #
-  # Se usarmos spatial_obj diretamente no st_nearest_feature, o
-  # mun_station_map tera 2 024 linhas (= nrow(health_data)) em vez de
-  # N_municipios_unicos linhas.  O left_join subsequente
-  #   climate_data (365 dias x 14 estacoes = 5 110 linhas)
-  #   x mun_station_map (2 024 linhas, com code_muni repetidos)
-  # explode para 365 x 2 024 x (eventos_por_municipio) linhas - o
-  # exato bug observado (2 024 -> 212 298 no exact).
-  #
-  # Solucao: deduplica por code_muni ANTES do calculo espacial.
-  # A geometria de um municipio e identica em todas as linhas (e o
-  # poligono do municipio, nao do evento), entao st_union ou first
-  # produzem o mesmo resultado.  Usamos dplyr::slice(1) apos
-  # distinct(code_muni) para preservar o sfc sem acionar
-  # summarise() que exigiria sf::st_union (mais lento).
-  spatial_sf <- sf::st_as_sf(spatial_obj)
-  if (!identical(sf::st_crs(spatial_sf), sf::st_crs(stations))) {
-    spatial_sf <- sf::st_transform(spatial_sf, sf::st_crs(stations))
+  stations <- dplyr::distinct(tibble::as_tibble(df), .data$station_code, .data$latitude,
+                              .data$longitude)
+  stations <- stations[stats::complete.cases(stations) & !duplicated(stations$station_code), ]
+  if (nrow(stations) == 0) cli::cli_abort("No station has coordinates in {.arg climate_data}.")
+  stations <- sf::st_as_sf(stations, coords = c("longitude", "latitude"), crs = 4674)
+
+  # one geometry per municipality: health_data has one row per event
+  first <- which(!duplicated(spatial_obj$code_muni) & !is.na(spatial_obj$code_muni))
+  codes <- as.character(spatial_obj$code_muni)[first]
+  shapes <- sf::st_geometry(sf::st_as_sf(spatial_obj))[first]
+  empty <- sf::st_is_empty(shapes)
+  if (any(empty)) {
+    cli::cli_warn("{sum(empty)} municipality(ies) without geometry get no climate data: {.val {codes[empty]}}.")
+    codes <- codes[!empty]
+    shapes <- shapes[!empty]
   }
- 
-  # Um poligono por code_muni - descarta linhas de eventos duplicados
-  geom_col   <- attr(spatial_sf, "sf_column") %||% "geom"
-  munic_unique <- spatial_sf |>
-    dplyr::group_by(.data$code_muni) |>
-    dplyr::slice(1L) |>
-    dplyr::ungroup() |>
-    dplyr::select(
-      "code_muni",
-      dplyr::any_of("name_muni"),
-      dplyr::all_of(geom_col)
-    )
- 
-  # ------------------------------------------------------------------
-  # Centroide de cada municipio unico
-  # ------------------------------------------------------------------
-  mun_points <- tryCatch(
-    suppressWarnings(sf::st_point_on_surface(munic_unique)),
-    error = function(e) suppressWarnings(sf::st_centroid(munic_unique))
-  )
- 
-  # Indice da estacao mais proxima para cada municipio unico
-  nearest_idx <- sf::st_nearest_feature(mun_points, stations)
-  distances   <- sf::st_distance(mun_points, stations[nearest_idx, ], by_element = TRUE)
- 
-  # ------------------------------------------------------------------
-  # Mapa 1-para-1: code_muni -> station_code  (N_municipios linhas)
-  # ------------------------------------------------------------------
-  mun_station_map <- dplyr::tibble(
-    code_muni    = munic_unique$code_muni,
-    station_code = stations$station_code[nearest_idx],
-    distance_km  = as.numeric(distances) / 1000
-  )
-  if ("name_muni" %in% names(munic_unique)) {
-    mun_station_map$name_muni <- munic_unique$name_muni
+  if (length(codes) == 0) cli::cli_abort("No municipality in {.arg health_data} has a geometry.")
+  if (!identical(sf::st_crs(shapes), sf::st_crs(stations))) {
+    shapes <- sf::st_transform(shapes, sf::st_crs(stations))
   }
- 
+  points <- suppressWarnings(sf::st_point_on_surface(shapes))
+  distance <- matrix(as.numeric(sf::st_distance(points, stations)) / 1000, nrow = length(codes))
+
+  k <- min(k, nrow(stations))
+  map <- do.call(rbind, lapply(seq_along(codes), function(i) {
+    o <- order(distance[i, ])[seq_len(k)]
+    tibble::tibble(code_muni = codes[i],
+                   station_code = stations$station_code[o],
+                   distance_km = distance[i, o], rank = seq_len(k))
+  }))
   if (verbose) {
-    d <- mun_station_map$distance_km
-    n_munic   <- nrow(mun_station_map)
-    n_station <- dplyr::n_distinct(stations$station_code)
-    cli::cli_inform(c(
-      "v" = "Spatial matching completed:",
-      "i" = "{n_munic} municipio(s) unico(s) vinculados a {n_station} estacao(oes).",
-      " " = "Distancia (km): Min={round(min(d),1)} | Mediana={round(stats::median(d),1)} | Max={round(max(d),1)}"
-    ))
+    d <- map$distance_km[map$rank == 1]
+    cli::cli_inform(c("v" = "Spatial matching completed:",
+      "i" = "{length(d)} municipality(ies); distance to the nearest station (km): median {round(stats::median(d), 1)}, max {round(max(d), 1)}."))
   }
- 
-  # ------------------------------------------------------------------
-  # Expande o clima: cada dia de cada estacao recebe todos os municipios
-  # que apontam para ela.
-  #
-  # Cardinalidade esperada:
-  #   climate_matched = N_dias x N_municipios_unicos
-  #   (ex.: 365 dias x 2 024 municipios unicos -> 5 110 linhas se 14
-  #   estacoes cobrindo 2 024 municipios diferentes)
-  #
-  # A relacao e many-to-many CONTROLADA:
-  #   - climate_data: muitos dias por station_code  (m linhas/estacao)
-  #   - mun_station_map: muitos municipios por station_code  (k mun/estacao)
-  # Resultado: m x k linhas por estacao - correto e esperado.
-  # ------------------------------------------------------------------
-  matched <- df %>%
-    dplyr::left_join(mun_station_map, by = "station_code",
-                     relationship = "many-to-many")
- 
-  # Reordena colunas de identificacao para facilitar inspecao
-  id_cols <- intersect(
-    c("code_muni", "name_muni", "station_code", "station_name", "distance_km"),
-    names(matched)
-  )
-  matched <- dplyr::select(matched, dplyr::all_of(id_cols), dplyr::everything())
- 
-  return(matched)
+  map
+}
+
+# One row per municipality and date: each value comes from the nearest of the
+# matched stations that has it
+#' @noRd
+.municipal_series <- function(climate_data, map, vars) {
+  climate <- tibble::as_tibble(as.data.frame(climate_data))
+  series <- expand.grid(code_muni = unique(map$code_muni), date = sort(unique(climate$date)),
+                        stringsAsFactors = FALSE)
+  for (v in vars) series[[v]] <- NA_real_
+  source_key <- paste(climate$station_code, as.integer(climate$date))
+  filled <- 0
+  total <- 0
+  for (r in sort(unique(map$rank))) {
+    station <- map$station_code[map$rank == r][match(series$code_muni, map$code_muni[map$rank == r])]
+    i <- match(paste(station, as.integer(series$date)), source_key)
+    for (v in vars) {
+      use <- is.na(series[[v]]) & !is.na(climate[[v]][i])
+      series[[v]][use] <- climate[[v]][i][use]
+      total <- total + sum(use)
+      if (r > 1) filled <- filled + sum(use)
+    }
+  }
+  attr(series, "filled_share") <- if (total > 0) filled / total else 0
+  series
 }
 
 # =============================================================================
-# TEMPORAL STRATEGY IMPLEMENTATIONS
+# TEMPORAL STRATEGIES
 # =============================================================================
+# Every strategy reads the same matrix: one row per health record, one column per
+# day before it. Health rows are never joined, so none is lost, repeated or
+# reordered, and only days up to the event are read.
 
-#' Exact: exact date matching
-#' @keywords internal
 #' @noRd
-.join_exact <- function(health_data, climate_data, target_vars) {
-  agg_rule <- .build_agg_rules(target_vars)
-  # Agrega climate_matched para 1 linha por (date, code_muni),
-  # aplicando a regra correta por tipo de variavel.
-  climate_sel <- climate_data |>
-    dplyr::select("date", "code_muni", dplyr::all_of(target_vars)) |>
-    dplyr::group_by(.data$date, .data$code_muni) |>
-    dplyr::summarise(
-      dplyr::across(
-        dplyr::all_of(target_vars),
-        .fns = function(x) {
-          # Identifica a regra para esta variavel pelo nome da coluna
-          # (dplyr::across passa o nome via cur_column())
-          rule <- agg_rule$agg_type[agg_rule$climate_var == dplyr::cur_column()]
-          if (length(rule) == 0L) rule <- "mean"
-          switch(
-            rule,
-            sum           = sum(x, na.rm = TRUE),
-            mean_circular = .circular_mean(x),
-            mean(x, na.rm = TRUE)   # "mean" e qualquer outro
-          )
-        }
-      ),
-      .groups = "drop"
-    )
-  health_data |>
-    dplyr::left_join(climate_sel, by = c("date", "code_muni")) |>
-    dplyr::relocate(dplyr::any_of(c("date", "code_muni")))
+.lag_matrix <- function(health_key, series_key, x, lags) {
+  matrix(x[unlist(lapply(lags, function(l) match(health_key - l, series_key)))],
+         nrow = length(health_key), ncol = length(lags))
 }
 
-
-#' Discrete Lag: climate values exactly L days before event
-#'
-#' @description
-#' For each `lag` in `lag_days`, shifts the event date `t` to `t - lag` and
-#' looks up the corresponding climate value. This is equivalent to
-#' "what was the climate L days before this death?" There is no look-ahead bias
-#' because only past dates are queried.
-#'
-#' Critical fix from previous version: the final join was done by
-#' `health_id_vars` (all columns of health_data), which created an explosive
-#' cartesian product. Now the join is done via surrogate key `.row_id` injected
-#' and removed after each iteration.
-#'
-#' @keywords internal
+# NA where fewer than `min_obs` of the days have data: missing is never zero
 #' @noRd
-.join_discrete_lag <- function(health_data, climate_data, target_vars, lag_days) {
-  # Chave surrogate para identificar cada linha do health_data univocamente
-  health_keyed <- dplyr::mutate(health_data, .row_id = dplyr::row_number())
-  result <- health_keyed
- 
-  # Agrega para 1 linha por (date, code_muni) usando as regras de tipo de
-  # variavel - mesma logica de .join_exact() para evitar selecao arbitraria
-  # de estacap quando um municipio esta equidistante de duas estacoes.
-  agg_rule_lag <- .build_agg_rules(target_vars)
-  climate_sel <- climate_data |>
-    dplyr::select("date", "code_muni", dplyr::all_of(target_vars)) |>
-    dplyr::group_by(.data$date, .data$code_muni) |>
-    dplyr::summarise(
-      dplyr::across(
-        dplyr::all_of(target_vars),
-        .fns = function(x) {
-          rule <- agg_rule_lag$agg_type[agg_rule_lag$climate_var == dplyr::cur_column()]
-          if (length(rule) == 0L) rule <- "mean"
-          switch(rule,
-            sum           = sum(x, na.rm = TRUE),
-            mean_circular = .circular_mean(x),
-            mean(x, na.rm = TRUE)
-          )
-        }
-      ),
-      .groups = "drop"
-    )
- 
-  for (lag in lag_days) {
-    # Cria tabela de lookup: .row_id + date historica + code_muni
-    lookup <- health_keyed %>%
-      dplyr::select(".row_id", "date", "code_muni") %>%
-      dplyr::mutate(.hist_date = .data$date - lag)
- 
-    # Join pelo par (code_muni, .hist_date)
-    joined <- lookup %>%
-      dplyr::left_join(
-        dplyr::rename(climate_sel, .hist_date = "date"),
-        by = c("code_muni", ".hist_date")
-      ) %>%
-      dplyr::select(".row_id", dplyr::all_of(target_vars))
- 
-    # Renomeia colunas com prefixo de lag
-    new_names <- stats::setNames(target_vars, paste0("lag", lag, "_", target_vars))
-    joined <- dplyr::rename(joined, !!!new_names)
- 
-    # Join por chave surrogate (1-para-1)
-    result <- dplyr::left_join(result, joined, by = ".row_id")
-  }
- 
-  # Remove chave surrogate
-  dplyr::select(result, -".row_id")
-}
-
-
-#' Distributed Lag: lag matrix 0 ... L for DLNM
-#'
-#' @description
-#' Generates columns `{var}_lag0`, `{var}_lag1`, `{var}_lag{L}` for direct
-#' use in `dlnm::crossbasis()`. The logic is: for lag `l`, look up the
-#' climate value at `t - l` (i.e., *l* days before the event). This is
-#' implemented by adding `l` days to the climate date column, so that
-#' the climate date `t_clim` aligns with the event date `t` when
-#' `t_clim = t - l <-> t_clim + l = t`.
-#'
-#' Fix from previous version: the sign was correct (+ days(l)),
-#' but `bind_cols` accumulated duplicate columns. Now uses `.row_id`.
-#'
-#' @keywords internal
-#' @noRd
-.join_distributed_lag <- function(health_data, climate_data, target_vars, max_lag) {
-  health_keyed <- dplyr::mutate(health_data, .row_id = dplyr::row_number())
- 
-  # Agrega para 1 linha por (date, code_muni)-mesma regra usada em
-  # .join_exact() e .join_discrete_lag() para consistencia de pipeline.
-  agg_rule_dl <- .build_agg_rules(target_vars)
-  climate_sel <- climate_data |>
-    dplyr::select("date", "code_muni", dplyr::all_of(target_vars)) |>
-    dplyr::group_by(.data$date, .data$code_muni) |>
-    dplyr::summarise(
-      dplyr::across(
-        dplyr::all_of(target_vars),
-        .fns = function(x) {
-          rule <- agg_rule_dl$agg_type[agg_rule_dl$climate_var == dplyr::cur_column()]
-          if (length(rule) == 0L) rule <- "mean"
-          switch(rule,
-            sum           = sum(x, na.rm = TRUE),
-            mean_circular = .circular_mean(x),
-            mean(x, na.rm = TRUE)
-          )
-        }
-      ),
-      .groups = "drop"
-    )
- 
-  result <- health_keyed
- 
-  for (l in seq(0L, as.integer(max_lag))) {
-    # Desloca o calendario climatico +l dias -> alinha com o evento
-    climate_shifted <- climate_sel %>%
-      dplyr::mutate(date = .data$date + l)
- 
-    joined <- health_keyed %>%
-      dplyr::select(".row_id", "date", "code_muni") %>%
-      dplyr::left_join(climate_shifted, by = c("date", "code_muni")) %>%
-      dplyr::select(".row_id", dplyr::all_of(target_vars))
- 
-    new_names <- stats::setNames(target_vars, paste0(target_vars, "_lag", l))
-    joined <- dplyr::rename(joined, !!!new_names)
-    result <- dplyr::left_join(result, joined, by = ".row_id")
-  }
- 
-  dplyr::select(result, -".row_id")
-}
- 
-
-#' Seasonal: matching by climatological season (DJF/MAM/JJA/SON)
-#'
-#' @description
-#' Associates each health record with seasonal climatological means/sums of the
-#' corresponding season. Seasons follow Southern Hemisphere meteorological
-#' convention: DJF (summer), MAM (autumn), JJA (winter), SON (spring).
-#' Requires at least 60 valid daily observations per season-year-variable to
-#' include the value.
-#'
-#' @keywords internal
-#' @noRd
-.join_seasonal <- function(health_data, climate_data, target_vars) {
-  get_season <- function(date) {
-    m <- lubridate::month(date)
-    dplyr::case_when(
-      m %in% c(12L, 1L, 2L) ~ "DJF",
-      m %in% c(3L, 4L, 5L)  ~ "MAM",
-      m %in% c(6L, 7L, 8L)  ~ "JJA",
-      TRUE                   ~ "SON"
-    )
-  }
-
-  agg_rule <- .build_agg_rules(target_vars)
-
-  climate_seasonal <- climate_data %>%
-    dplyr::mutate(
-      year   = lubridate::year(.data$date),
-      season = get_season(.data$date)
-    ) %>%
-    tidyr::pivot_longer(
-      cols      = dplyr::all_of(target_vars),
-      names_to  = "climate_var",
-      values_to = "value"
-    ) %>%
-    dplyr::left_join(agg_rule, by = "climate_var") %>%
-    dplyr::group_by(code_muni, .data$station_name,
-                    .data$year, .data$season,
-                    .data$climate_var, .data$agg_type) %>%
-    dplyr::summarise(
-      n_valid = sum(!is.na(.data$value)),
-      value   = dplyr::case_when(
-        dplyr::first(.data$agg_type) == "sum"           ~ sum(.data$value, na.rm = TRUE),
-        dplyr::first(.data$agg_type) == "mean_circular" ~ .circular_mean(.data$value),
-        TRUE                                             ~ mean(.data$value, na.rm = TRUE)
-      ),
-      .groups = "drop"
-    ) %>%
-    dplyr::filter(.data$n_valid >= 60L) %>%
-    dplyr::select(-"n_valid", -"agg_type") %>%
-    tidyr::pivot_wider(
-      names_from   = "climate_var",
-      values_from  = "value",
-      names_prefix = "season_"
-    )
-
-  health_data %>%
-    dplyr::mutate(
-      year   = lubridate::year(.data$date),
-      season = get_season(.data$date)
-    ) %>%
-    dplyr::left_join(
-      climate_seasonal,
-      by = c("code_muni",  "year", "season")
-    ) %>%
-    dplyr::select(-"year", -"season")
-}
-
-
-#' Overlap join via data.table::foverlaps (internal use)
-#'
-#' @description
-#' Performance core shared by `moving_window`, `offset_window` and `degree_days`.
-#' Uses `data.table::foverlaps` to perform conditional interval join **without
-#' materializing the cartesian product** between municipalities and climate dates.
-#'
-#' Standard dplyr (`left_join` by `code_muni` + subsequent filter) would need to
-#' allocate the full table before filtering:
-#'   2024 municipalities x 122,640 climate rows aprox. 248 M rows -> OOM crash.
-#'
-#' `foverlaps` uses a binary index on climate intervals, running in O(n log n)
-#' and allocating only rows that satisfy the temporal filter.
-#'
-#' @param health_dt   `data.table` with columns `.row_id`, `code_muni`,
-#'   `.win_start` (Date/integer), `.win_end` (Date/integer).
-#' @param climate_dt  `data.table` with columns `code_muni`, `date_int`
-#'   (integer), and climate variables.
-#' @param target_vars Vector of climate variable names to include.
-#'
-#' @return `data.table` with rows satisfying
-#'   `.win_start <= date_int <= .win_end`, by `code_muni`.
-#'
-#' @keywords internal
-#' @noRd
-.foverlaps_window <- function(health_dt, climate_dt, target_vars) {
-  # foverlaps requires both tables to have the SAME interval key.
-  # We represent dates as integers (days since origin) to avoid
-  # Date vs integer type issues in data.table.
-  # health_dt must have: code_muni, .win_start_int, .win_end_int
-  # climate_dt must have: code_muni, date_int, date_int (duplicated column
-  #   = degenerate interval [date, date])
-
-  data.table::setkeyv(climate_dt, c("code_muni", "date_int", "date_int2"))
-  data.table::setkeyv(health_dt,  c("code_muni", ".win_start_int", ".win_end_int"))
-
-  joined <- data.table::foverlaps(
-    health_dt,
-    climate_dt,
-    by.x = c("code_muni", ".win_start_int", ".win_end_int"),
-    by.y = c("code_muni", "date_int",        "date_int2"),
-    type = "any",
-    mult = "all",
-    nomatch = NA   # preserves health rows without match (left join)
+.window_value <- function(m, rule, min_obs, weights = rep(1, ncol(m))) {
+  n <- rowSums(!is.na(m))
+  w <- matrix(weights, nrow(m), ncol(m), byrow = TRUE)
+  den <- rowSums(w * !is.na(m))
+  out <- switch(rule,
+    sum = rowSums(m * w, na.rm = TRUE),
+    mean_circular = atan2(rowSums(w * sin(m * pi / 180), na.rm = TRUE),
+                          rowSums(w * cos(m * pi / 180), na.rm = TRUE)) * 180 / pi,
+    rowSums(m * w, na.rm = TRUE) / den
   )
-  joined
+  if (rule == "mean_circular") out <- round(out, 6) %% 360
+  out[n == 0 | den == 0 | n / ncol(m) < min_obs] <- NA_real_
+  out
 }
 
-
-#' Moving Window: right sliding window (t - W, t)
+#' New columns of a temporal strategy
 #'
-#' @description
-#' Aggregates the `W + 1` immediately preceding days (inclusive) to the event,
-#' using `data.table::foverlaps` for interval overlap join.
-#' This avoids materializing the cartesian product that caused memory overflow
-#' in the original dplyr `many-to-many` implementation.
-#'
-#' Complexity: O(n log n) instead of O(n x m).
-#'
+#' @param health `code_muni` and `date` of the health records.
+#' @param series One row per `code_muni` and `date` (a `Date`) with the variables.
+#' @return A named list of columns, aligned with `health`.
 #' @keywords internal
 #' @noRd
-.join_moving_window <- function(health_data, climate_data, climate_var, window_days, min_obs) {
-  window_size <- window_days + 1L
-  health_work <- health_data %>% dplyr::mutate(.row_id = dplyr::row_number())
-  health_valid <- health_work[!is.na(health_work$date), ]
-  
-  agg_rule <- .build_agg_rules(climate_var)
+.climate_strategy <- function(health, series, vars, strategy, window_days, lag_days,
+                              offset_days, temp_base, gdd_temp_var, threshold_value,
+                              threshold_direction, weights, min_obs) {
+  munis <- unique(c(as.character(series$code_muni), as.character(health$code_muni)))
+  key <- function(muni, date) match(as.character(muni), munis) * 1e6 + as.integer(date)
+  h <- key(health$code_muni, as.Date(health$date))
+  h[is.na(health$date)] <- NA
+  s <- key(series$code_muni, series$date)
+  rules <- .build_agg_rules(vars)
+  rule <- stats::setNames(rules$agg_type, rules$climate_var)
+  lagged <- function(v, lags) .lag_matrix(h, s, series[[v]], lags)
+  out <- list()
+  # the value on the event day accompanies every strategy
+  same_day <- stats::setNames(lapply(vars, function(v) series[[v]][match(h, s)]), vars)
 
-  result_list <- list()
-  for (var in climate_var) {
-    # totals (rain, radiation) are summed over the window, not averaged
-    rule <- agg_rule$agg_type[agg_rule$climate_var == var]
-    fun <- switch(rule, sum = sum, mean_circular = function(x, na.rm) .circular_mean(x), mean)
-    suffix <- if (rule == "sum") "_sum_w" else "_mean_w"
-    climate_dt <- data.table::as.data.table(climate_data[, c("code_muni", "date", var)])
-    data.table::setnames(climate_dt, var, "value")
-    climate_dt[, `:=`(d1 = as.integer(date), d2 = as.integer(date))]
-    
-    health_dt <- data.table::as.data.table(sf::st_drop_geometry(health_valid[, c("code_muni", "date", ".row_id")]))
-    health_dt[, `:=`(start = as.integer(date) - window_days, end = as.integer(date))]
-    
-    # Prevent NA error in foverlaps
-    health_dt <- health_dt[!is.na(start)]
-    
-    data.table::setkey(climate_dt, code_muni, d1, d2)
-    joined <- data.table::foverlaps(health_dt, climate_dt, by.x=c("code_muni", "start", "end"), by.y=c("code_muni", "d1", "d2"))
-    
-    res <- joined[, .(
-      avg = if(sum(!is.na(value))/window_size >= min_obs) fun(value, na.rm=TRUE) else NA_real_
-    ), by = .row_id]
-    
-    data.table::setnames(res, "avg", paste0(var, suffix, window_days))
-    result_list[[var]] <- res
-  }
-  
-  all_res <- Reduce(function(x,y) merge(x,y, by=".row_id", all=TRUE), result_list)
-  final <- health_work %>% dplyr::left_join(all_res, by=".row_id") %>% dplyr::select(-.row_id)
-  return(dplyr::as_tibble(final))
-}
+  if (strategy == "exact") return(same_day)
 
-#' Offset Window: aggregates historical interval (t - W2, t - W1)
-#'
-#' @description
-#' Ignores the most recent `W1` days and aggregates the `(W2 - W1 + 1)` days
-#' preceding them. Useful for modeling incubation periods or biological latency.
-#' Uses `data.table::foverlaps` for memory efficiency.
-#'
-#' Example: `offset_days = c(7, 14)` captures exposure from `t-14` to `t-7`,
-#' ignoring the week immediately before the event.
-#'
-#' @keywords internal
-#' @noRd
-.join_offset_window <- function(health_data, climate_data, target_vars, offset_days, min_obs) {
-  # 1. Window parameters
-  w1          <- offset_days[1]         # closest to event (e.g., 2)
-  w2          <- offset_days[2]         # furthest (e.g., 5)
-  window_size <- (w2 - w1) + 1L
-  agg_rule    <- .build_agg_rules(target_vars)
-  
-  # 2. Unique Identification and Backup
-  # Create .row_id to guarantee original order even with NAs or duplicates
-  health_work <- health_data %>% 
-    dplyr::mutate(.row_id = dplyr::row_number())
-  
-  # 3. Filter Valid Dates (Essential for foverlaps)
-  health_valid <- health_work[!is.na(health_work$date), ]
-  
-  if (nrow(health_valid) == 0) {
-    # Return original dataframe with result columns filled with NA
-    new_cols <- paste0("off", w1, "to", w2, "_", target_vars)
-    for(nc in new_cols) health_work[[nc]] <- NA_real_
-    return(dplyr::as_tibble(health_work) %>% dplyr::select(-.row_id))
-  }
-
-  # --- Prepare climate data.table -------------------------------------------
-  climate_dt <- data.table::as.data.table(
-    dplyr::select(climate_data, "code_muni", "date", dplyr::all_of(target_vars))
-  )
-  climate_dt[, `:=`(
-    date_int  = as.integer(date),
-    date_int2 = as.integer(date),
-    date = NULL
-  )]
-  data.table::setkey(climate_dt, code_muni, date_int, date_int2)
-
-  # Prepare health data.table (only valid rows)
-  health_dt <- data.table::as.data.table(
-    sf::st_drop_geometry(health_valid)
-  )
-  
-  # Calculate intervals (t-w2 to t-w1)
-  health_dt[, `:=`(
-    .win_start_int = as.integer(date) - w2,
-    .win_end_int   = as.integer(date) - w1
-  )]
-  
-  # Final guarantee against NAs in foverlaps search columns
-  health_dt <- health_dt[!is.na(.win_start_int) & !is.na(.win_end_int)]
-
-  # Overlap join 
-  # Using internal helper if it exists, or foverlaps directly
-  joined <- data.table::foverlaps(
-    health_dt, climate_dt,
-    by.x = c("code_muni", ".win_start_int", ".win_end_int"),
-    by.y = c("code_muni", "date_int", "date_int2"),
-    type = "any", mult = "all", nomatch = NA
-  )
-
-  # Aggregate by .row_id 
-  result_dt <- joined[, lapply(
-    stats::setNames(target_vars, target_vars),
-    function(v) {
-      vals    <- get(v)
-      n_valid <- sum(!is.na(vals))
-      prop    <- n_valid / window_size
-      
-      if (prop < min_obs) return(NA_real_)
-      
-      rule <- agg_rule$agg_type[agg_rule$climate_var == v]
-      if (length(rule) > 0 && identical(rule, "sum")) return(sum(vals, na.rm = TRUE))
-      if (length(rule) > 0 && identical(rule, "mean_circular")) return(.circular_mean(vals))
-      
-      mean(vals, na.rm = TRUE)
+  if (strategy == "discrete_lag") {
+    for (l in sort(unique(lag_days))) {
+      for (v in vars) out[[paste0("lag", l, "_", v)]] <- series[[v]][match(h - l, s)]
     }
-  ), by = .(.row_id)]
-
-  #  Final Formatting 
-  new_nms <- paste0("off", w1, "to", w2, "_", target_vars)
-  data.table::setnames(result_dt, target_vars, new_nms)
-
-  # Final join with health_work to reintegrate everything (including geometry and NAs)
-  final_df <- health_work %>%
-    dplyr::left_join(as.data.frame(result_dt), by = ".row_id") %>%
-    dplyr::select(-.row_id)
-
-  # Set metadata (if function exists in environment)
-  if(exists(".set_climate_agg_meta")) {
-    final_df <- .set_climate_agg_meta(final_df, type=NULL, system = NULL, history_msg = NULL)
-  }
-
-  return(dplyr::as_tibble(final_df))
-}
-
-#' Degree Days: Accumulated Growing Degree Days
-#'
-#' @description
-#' Calculates \eqn{GDD = \sum_{d=t-W}^{t} \max(0, T_d - T_{base})} for each
-#' health record, using `data.table::foverlaps` for memory efficiency.
-#' Used to model thermal development of arthropod vectors (e.g., *Aedes aegypti*):
-#' GDD above `temp_base` accumulates over `window_days` days before the event.
-#'
-#' @keywords internal
-#' @noRd
-.join_degree_days <- function(health_data, climate_data, window_days, gdd_temp_var, temp_base, min_obs) {
-  window_size <- window_days + 1L
-  health_work <- health_data %>% dplyr::mutate(.row_id = dplyr::row_number())
-  health_valid <- health_work[!is.na(health_work$date), ]
-  
-  climate_dt <- data.table::as.data.table(climate_data[, c("code_muni", "date", gdd_temp_var)])
-  data.table::setnames(climate_dt, gdd_temp_var, "temp")
-  climate_dt[, `:=`(d1 = as.integer(date), d2 = as.integer(date))]
-  
-  health_dt <- data.table::as.data.table(sf::st_drop_geometry(health_valid[, c("code_muni", "date", ".row_id")]))
-  health_dt[, `:=`(start = as.integer(date) - window_days, end = as.integer(date))]
-  health_dt <- health_dt[!is.na(start)]
-  
-  data.table::setkey(climate_dt, code_muni, d1, d2)
-  joined <- data.table::foverlaps(health_dt, climate_dt, by.x=c("code_muni", "start", "end"), by.y=c("code_muni", "d1", "d2"))
-  
-  res <- joined[, .(
-    gdd = if(sum(!is.na(temp))/window_size >= min_obs) sum(pmax(temp - temp_base, 0), na.rm=TRUE) else NA_real_
-  ), by = .row_id]
-  
-  data.table::setnames(res, "gdd", paste0("gdd_w", window_days, "tbase", temp_base))
-  
-  final <- health_work %>% dplyr::left_join(res, by=".row_id") %>% dplyr::select(-.row_id)
-  return(dplyr::as_tibble(final))
-}
-
-#' Threshold Exceedance: counts days of extreme events in window (t - W, t)
-#'
-#' @description
-#' For each health record, counts the number of days within the window
-#' \eqn{(t - W, t)} in which the climate variable exceeded the threshold
-#' \code{threshold_value} in the specified direction.
-#'
-#' This metric captures the frequency of extreme exposure, which often
-#' predicts health outcomes better than the window average:
-#' \itemize{
-#'   \item Heat waves: the human body fails after X consecutive days of
-#'     extreme heat, not by the weekly average temperature.
-#'   \item Floods/Leptospirosis: risk increases with number of days of
-#'     intense precipitation above 50mm, not with the average.
-#' }
-#'
-#' Uses `data.table::foverlaps` for memory efficiency.
-#' Output columns: `nexc{W}_{dir}{thr}_{var}` (number of exceedance days) and
-#' `prop{W}_{dir}{thr}_{var}` (proportion within window).
-#'
-#' @keywords internal
-#' @noRd
-.join_threshold_exceedance <- function(health_data, climate_data, target_vars,
-                                       window_days, threshold_value,
-                                       threshold_direction, min_obs) 
-                                       {
-  window_size    <- window_days + 1L
-  health_id_vars <- setdiff(names(health_data), "geom")
-  dir_label      <- if (threshold_direction == "above") "gt" else "lt"
-  thr_label      <- gsub("\\.", "p", as.character(threshold_value))
- 
-  # Prepara data.table do clima 
-  climate_dt <- data.table::as.data.table(
-    dplyr::select(climate_data, "code_muni", "date", dplyr::all_of(target_vars))
-  )
-  climate_dt[, date_int  := as.integer(date)]
-  climate_dt[, date_int2 := date_int]
-  climate_dt[, date := NULL]
- 
-  # Prepara data.table de saude com janela [t-W, t] 
-  health_dt <- data.table::as.data.table(
-    dplyr::select(sf::st_drop_geometry(health_data), dplyr::all_of(health_id_vars))
-  )
-  health_dt[, .row_id        := .I]
-  health_dt[, .win_start_int := as.integer(date) - window_days]
-  health_dt[, .win_end_int   := as.integer(date)]
- 
-  #  Overlap join 
-  joined <- .foverlaps_window(health_dt, climate_dt, target_vars)
- 
-  # Conta excedencias por variavel
-  id_plus_row <- c(health_id_vars, ".row_id")
- 
-  result <- joined[
-    ,
-    {
-      out_list <- list()
-      for (v in target_vars) {
-        vals         <- get(v)
-        n_obs        <- sum(!is.na(vals))
-        prop_obs_val <- n_obs / window_size
- 
-        # All output values are forced to double to guarantee type consistency
-        # across groups in data.table. sum(logical) returns integer in R, which
-        # conflicts with NA_real_ used for the below-min_obs branch, causing:
-        #   "Column N of result for group K is type double but expecting integer"
-        # Casting explicitly to double eliminates all type ambiguity.
-        if (prop_obs_val < min_obs) {
-          n_exc <- NA_real_
-          p_exc <- NA_real_
-        } else {
-          exc   <- if (threshold_direction == "above") vals > threshold_value
-                   else vals < threshold_value
-          n_exc <- as.double(sum(exc, na.rm = TRUE))
-          p_exc <- n_exc / n_obs
-        }
- 
-        exc_col  <- paste0("nexc",  window_days, "_", dir_label, thr_label, "_", v)
-        prop_col <- paste0("pexc",  window_days, "_", dir_label, thr_label, "_", v)
-        out_list[[exc_col]]  <- n_exc
-        out_list[[prop_col]] <- round(p_exc, 4L)
-      }
-      out_list
-    },
-    by = id_plus_row
-  ]
- 
-  result[, .row_id := NULL]
-  .set_climate_agg_meta(result, type = NULL, system = NULL, history_msg = NULL)
-}
- 
-#' Weighted Window: weighted mean with temporal decay
-#'
-#' @description
-#' Applies a weight vector \code{weights} to the days of the window
-#' \eqn{[t - W, t]}, giving more importance to recent days (biologically more
-#' relevant) and less to more distant days. The weighted mean is:
-#'
-#' \deqn{\bar{X}_w = \frac{\sum_{d=0}^{W} w_d \cdot X_{t-d}}{\sum_{d=0}^{W} w_d \cdot \mathbb{1}[X_{t-d} \text{ is not NA}]}}
-#'
-#' Where \eqn{w_0} is the weight of the event day (position 1 in vector
-#' \code{weights}) and \eqn{w_W} is the weight of the oldest day (position W+1).
-#'
-#' Clinical applications:
-#' \itemize{
-#'   \item PM2.5/asthma: strong impact in first 48h, then decays.
-#'   \item Infectious diseases: model incubation with more weight on period
-#'     of highest infectious contact probability.
-#' }
-#'
-#' For sum variables (rainfall_mm, sr_kj_m2), the function calculates
-#' \emph{weighted sum} instead of weighted mean , epidemiologically correct
-#' behavior (recent precipitation weighs more on runoff).
-#' For \code{wd_degrees}, uses weighted circular mean (von Mises).
-#'
-#' Uses `data.table::foverlaps` for memory efficiency.
-#' Output columns: `wwin{W}_{var}`.
-#'
-#' @keywords internal
-#' @noRd
-.join_weighted_window <- function(health_data, climate_data, target_vars,
-                                   window_days, weights, min_obs) 
-{
-  # 1. Parameters and Rules
-  window_size    <- window_days + 1L
-  agg_rule       <- .build_agg_rules(target_vars)
-  
-  # 2. Backup and Unique ID (Essential for integrity)
-  health_work <- health_data %>% 
-    dplyr::mutate(.row_id = dplyr::row_number())
-  
-  # 3. Filter Valid Dates (Prevents foverlaps error)
-  health_valid <- health_work[!is.na(health_work$date), ]
-  
-  # If no valid data, return original object with result columns filled with NA
-  if (nrow(health_valid) == 0) {
-    new_cols <- paste0("wwin", window_days, "_", target_vars)
-    for(nc in new_cols) health_work[[nc]] <- NA_real_
-    return(dplyr::as_tibble(health_work) %>% dplyr::select(-.row_id))
-  }
-
-  # Prepare climate data.table 
-  climate_dt <- data.table::as.data.table(
-    dplyr::select(climate_data, "code_muni", "date", dplyr::all_of(target_vars))
-  )
-  climate_dt[, `:=`(
-    date_int  = as.integer(date),
-    date_int2 = as.integer(date),
-    date = NULL
-  )]
-  data.table::setkey(climate_dt, code_muni, date_int, date_int2)
-
-  #  Prepare health data.table 
-  health_dt <- data.table::as.data.table(
-    sf::st_drop_geometry(health_valid)
-  )
-  
-  health_dt[, `:=`(
-    .win_start_int = as.integer(date) - window_days,
-    .win_end_int   = as.integer(date)
-  )]
-  
-  # Additional guarantee against NAs in interval columns
-  health_dt <- health_dt[!is.na(.win_start_int) & !is.na(.win_end_int)]
-
-  #  Overlap join 
-  # If .foverlaps_window is your function that handles NAs, you can use it.
-  # Otherwise, direct foverlaps is safer:
-  joined <- data.table::foverlaps(
-    health_dt, climate_dt,
-    by.x = c("code_muni", ".win_start_int", ".win_end_int"),
-    by.y = c("code_muni", "date_int", "date_int2"),
-    type = "any", mult = "all", nomatch = NA
-  )
-
-  # Calculate lag of each climate observation relative to event day
-  joined[, .lag := .win_end_int - date_int]
-
-  # Weighted mean/sum by variable using .row_id 
-  result_dt <- joined[
-    ,
-    {
-      out_list <- list()
-      for (v in target_vars) {
-        vals     <- get(v)
-        lags     <- .lag
-        # Filter NAs before indexing weights to avoid index error
-        not_na   <- !is.na(vals) & !is.na(lags)
-        
-        n_obs    <- sum(not_na)
-        prop_val <- n_obs / window_size
-        
-        if (prop_val < min_obs) {
-          out_list[[v]] <- NA_real_
-          next
-        }
-        
-        v_ok  <- vals[not_na]
-        l_ok  <- lags[not_na]
-        w_ok  <- weights[l_ok + 1L] # lag 0 -> weights[1]
-        
-        # If after filtering no valid weights remain
-        if(length(w_ok) == 0 || sum(w_ok, na.rm=TRUE) == 0) {
-          out_list[[v]] <- NA_real_
-          next
-        }
-        
-        rule <- agg_rule$agg_type[agg_rule$climate_var == v]
-        
-        val_w <- if (length(rule) > 0 && identical(rule, "sum")) {
-          as.double(sum(v_ok * w_ok))
-        } else if (length(rule) > 0 && identical(rule, "mean_circular")) {
-          rad <- v_ok * pi / 180
-          result <- atan2(sum(w_ok * sin(rad)), sum(w_ok * cos(rad))) * 180 / pi
-          as.double(result) 
-        } else {
-           as.double(sum(v_ok * w_ok) / sum(w_ok))
-        }
-        out_list[[v]] <- val_w
-      }
-      out_list
-    },
-    by = .(.row_id)
-  ]
-
-  for (v in target_vars) {
-    if (v %in% names(result_dt)) {
-      data.table::set(result_dt, j = v, value = as.double(result_dt[[v]]))
+  } else if (strategy == "distributed_lag") {
+    for (l in seq(0L, max(lag_days))) {
+      for (v in vars) out[[paste0(v, "_lag", l)]] <- series[[v]][match(h - l, s)]
+    }
+  } else if (strategy == "moving_window") {
+    for (v in vars) {
+      suffix <- if (rule[[v]] == "sum") "_sum_w" else "_mean_w"
+      out[[paste0(v, suffix, window_days)]] <-
+        .window_value(lagged(v, 0:window_days), rule[[v]], min_obs)
+    }
+  } else if (strategy == "offset_window") {
+    for (v in vars) {
+      out[[paste0("off", offset_days[1], "to", offset_days[2], "_", v)]] <-
+        .window_value(lagged(v, offset_days[1]:offset_days[2]), rule[[v]], min_obs)
+    }
+  } else if (strategy == "weighted_window") {
+    for (v in vars) {
+      out[[paste0("wwin", window_days, "_", v)]] <-
+        .window_value(lagged(v, 0:window_days), rule[[v]], min_obs, weights)
+    }
+  } else if (strategy == "degree_days") {
+    excess <- pmax(lagged(gdd_temp_var, 0:window_days) - temp_base, 0)
+    out[[paste0("gdd_w", window_days, "tbase", temp_base)]] <- .window_value(excess, "sum", min_obs)
+  } else if (strategy %in% c("threshold_exceedance", "cold_wave_exceedance")) {
+    cold <- strategy == "cold_wave_exceedance"
+    above <- !cold && threshold_direction == "above"
+    stem <- if (cold) {
+      paste0("cold", window_days, "_lt", threshold_value, "_")
+    } else {
+      paste0("exc", window_days, "_", if (above) "gt" else "lt",
+             gsub("\\.", "p", as.character(threshold_value)), "_")
+    }
+    for (v in vars) {
+      m <- lagged(v, 0:window_days)
+      n <- rowSums(!is.na(m))
+      count <- rowSums(if (above) m > threshold_value else m < threshold_value, na.rm = TRUE)
+      count[n == 0 | n / ncol(m) < min_obs] <- NA_real_
+      out[[paste0("n", stem, v)]] <- count
+      out[[paste0("p", stem, v)]] <- round(count / n, 4L)
+    }
+  } else if (strategy == "seasonal") {
+    # the last season (DJF, MAM, JJA, SON) that had ended before the event
+    date <- as.Date(health$date)
+    known <- !is.na(date)
+    previous <- rep(as.Date(NA), length(date))
+    previous[known] <- get_brazilian_season_start(get_brazilian_season_start(date[known]) - 1)
+    dates <- unique(series$date)
+    begin <- get_brazilian_season_start(dates)[match(series$date, dates)]
+    group <- key(series$code_muni, begin)
+    wanted <- match(key(health$code_muni, previous), unique(group))
+    # every season has at most 92 days: one row per season, one column per day
+    cell <- cbind(match(group, unique(group)), as.integer(series$date - begin) + 1L)
+    first <- unique(group)
+    begins <- begin[!duplicated(group)]
+    size <- as.integer(get_brazilian_season_start(begins + 95) - begins)
+    for (v in vars) {
+      m <- matrix(NA_real_, length(first), 92)
+      m[cell] <- series[[v]]
+      value <- .window_value(m, rule[[v]], 0)
+      value[rowSums(!is.na(m)) / size < min_obs] <- NA_real_
+      out[[paste0("season_", v)]] <- value[wanted]
     }
   }
-
-  # Formatting and Reintegration 
-  new_nms <- paste0("wwin", window_days, "_", target_vars)
-  data.table::setnames(result_dt, target_vars, new_nms)
-
-  # Join with original to preserve geometry and all rows
-  final_df <- health_work %>%
-    dplyr::left_join(as.data.frame(result_dt), by = ".row_id") %>%
-    dplyr::select(-.row_id)
-
-  if(exists(".set_climate_agg_meta")) {
-    final_df <- .set_climate_agg_meta(final_df, type = NULL, system = NULL, history_msg = NULL)
-  }
-
-  return(dplyr::as_tibble(final_df))
+  c(out, same_day)
 }
 
-#' NEW: Join for cold wave exceedance (counts days below threshold)
-#'
-#' @description
-#' Similar to `threshold_exceedance`, but counts days when climate variable
-#' falls BELOW threshold. Ideal for cold extremes in southern regions.
-#'
-#' @keywords internal
-#' @noRd
-.join_cold_wave_exceedance <- function(
-    health_data, climate_data, climate_var,
-    window_days, threshold_value, min_obs
-) {
-  # 1. CONSTANT PREPARATION
-  window_size <- window_days + 1L
-  
-  # 2. CREATE UNIQUE KEY AND INITIAL CLEANING
-  # Use .row_id to ensure data returns to exact original row
-  health_work <- health_data %>%
-    dplyr::mutate(.row_id = dplyr::row_number()) %>%
-    sf::st_drop_geometry() # Remove geometry for join performance
-  
-  # 3. SEPARATE AND VALIDATE DATES (foverlaps requires 'start' and 'end' without NA)
-  health_valid <- health_work[!is.na(health_work$date), ]
-  
-  # If no valid data, return original structure with NAs
-  if (nrow(health_valid) == 0) {
-    for (var in climate_var) {
-      health_work[[paste0("ncold", window_days, "_lt", threshold_value, "_", var)]] <- NA_real_
-      health_work[[paste0("pcold", window_days, "_lt", threshold_value, "_", var)]] <- NA_real_
-    }
-    return(dplyr::as_tibble(health_work) %>% dplyr::select(-.row_id))
-  }
-  
-  result_list <- list()
-  
-  for (var in climate_var) {
-    # Climate Preparation (data.table)
-    climate_dt <- data.table::as.data.table(
-      dplyr::select(climate_data, "code_muni", "date", value = dplyr::all_of(var))
-    )
-    # Filter NAs in climate to avoid counting errors
-    climate_dt <- climate_dt[!is.na(value) & !is.na(date)]
-    climate_dt[, `:=`(date_int = as.integer(date), 
-                     date_int2 = as.integer(date), 
-                     date = NULL)]
-    
-    # Health Preparation (only rows with date)
-    health_dt <- data.table::as.data.table(
-      dplyr::select(health_valid, "code_muni", "date", ".row_id")
-    )
-    health_dt[, `:=`(.win_start_int = as.integer(date) - window_days,
-                     .win_end_int = as.integer(date))]
-    
-    # FINAL GUARANTEE: foverlaps fails if there are NAs in interval columns
-    health_dt <- health_dt[!is.na(.win_start_int) & !is.na(.win_end_int)]
-    
-    # Keys for foverlaps
-    data.table::setkeyv(climate_dt, c("code_muni", "date_int", "date_int2"))
-    data.table::setkeyv(health_dt, c("code_muni", ".win_start_int", ".win_end_int"))
-    
-    # Overlap join
-    joined <- data.table::foverlaps(
-      health_dt, climate_dt,
-      by.x = c("code_muni", ".win_start_int", ".win_end_int"),
-      by.y = c("code_muni", "date_int", "date_int2"),
-      type = "any", mult = "all", nomatch = NA
-    )
-    
-    col_n <- paste0("ncold", window_days, "_lt", threshold_value, "_", var)
-    col_p <- paste0("pcold", window_days, "_lt", threshold_value, "_", var)
-    
-    # Aggregation by original row ID
-    # res <- joined[, .(
-    #   n_below = sum(value < threshold_value, na.rm = TRUE),
-    #   n_obs   = sum(!is.na(value))
-    # ), by = .(.row_id)]
-    res <- joined[, .(
-      n_below = as.double(sum(value < threshold_value, na.rm = TRUE)),  # Forcar double
-      n_obs   = as.double(sum(!is.na(value)))                           # Forcar double
-    ), by = .(.row_id)]
-    
-    # Apply quality criteria (min_obs)
-    res[, prop := n_obs / window_size]
-    res[prop >= min_obs, (col_n) := as.numeric(n_below)]
-    res[prop >= min_obs, (col_p) := n_below / n_obs]
-    
-    # Para grupos que nao atendem min_obs, definir como NA_real_
-    res[prop < min_obs, (col_n) := NA_real_]
-    res[prop < min_obs, (col_p) := NA_real_]
-
-    # Keep only columns of interest for merging
-    result_list[[var]] <- res[, .SD, .SDcols = c(".row_id", col_n, col_p)]
-  }
-  
-  # 4. CONSOLIDATION
-  # Merge results from all climate variables
-  all_results <- Reduce(function(x, y) merge(x, y, by = ".row_id", all = TRUE), result_list)
-  
-  if (!is.null(all_results) && nrow(all_results) > 0) {
-    for (col in setdiff(names(all_results), ".row_id")) {
-      if (is.integer(all_results[[col]])) {
-        all_results[[col]] <- as.double(all_results[[col]])
-      }
-    }
-  }
-
-  # 5. REINSERTION INTO ORIGINAL OBJECT (Preserving geometry and rows without date)
-  final_df <- health_data %>%
-    dplyr::mutate(.row_id = dplyr::row_number()) %>%
-    dplyr::left_join(all_results, by = ".row_id") %>%
-    dplyr::select(-.row_id)
-  
-  return(dplyr::as_tibble(final_df))
-}
-
-# =============================================================================
-# UTILITY FUNCTIONS
-# =============================================================================
-
-#' Aggregation rules by climate variable type
-#'
-#' @description
-#' Defines whether each variable should be summed (`sum`), calculated as
-#' arithmetic mean (`mean`) or circular mean (`mean_circular`):
-#' - `rainfall_mm`, `sr_kj_m2`: additive quantities -> sum.
-#' - `wd_degrees`: circular angle -> vector mean (von Mises).
-#' - Other variables: arithmetic means.
-#'
+#' Daily rule of each variable
 #' @keywords internal
 #' @noRd
 .build_agg_rules <- function(vars) {
@@ -2123,7 +1331,7 @@ sus_climate_aggregate <- function(
   x <- x[!is.na(x)]
   if (length(x) == 0L) return(NA_real_)
   rad <- x * pi / 180
-  atan2(mean(sin(rad)), mean(cos(rad))) * 180 / pi
+  round(atan2(mean(sin(rad)), mean(cos(rad))) * 180 / pi, 6) %% 360
 }
 
 

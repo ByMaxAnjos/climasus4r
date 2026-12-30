@@ -46,9 +46,27 @@ utils::globalVariables(c(
   ),
 
   step_impacts = list(
-    pt = "Calculando impactos diretos / indiretos / totais (R = {R_val} simula\u00e7\u00f5es)...",
-    en = "Computing direct / indirect / total impacts (R = {R_val} simulations)...",
-    es = "Calculando impactos directos / indirectos / totales (R = {R_val} simulaciones)..."
+    pt = "Calculando impactos diretos / indiretos / totais...",
+    en = "Computing direct / indirect / total impacts...",
+    es = "Calculando impactos directos / indirectos / totales..."
+  ),
+
+  warn_na_rows = list(
+    pt = "{n_na} linha(s) com NA nas vari\u00e1veis do modelo removida(s) do ajuste e de {.arg W}; valores ajustados e res\u00edduos ficam NA nessas linhas.",
+    en = "{n_na} row(s) with NA in the model variables dropped from the fit and from {.arg W}; fitted values and residuals are NA in those rows.",
+    es = "{n_na} fila(s) con NA en las variables del modelo eliminada(s) del ajuste y de {.arg W}; los valores ajustados y residuos quedan NA en esas filas."
+  ),
+
+  err_length_mismatch = list(
+    pt = "{.arg df} tem {n_df} linhas, mas {.arg W} tem {n_w} regi\u00f5es. Ambos devem cobrir os mesmos munic\u00edpios.",
+    en = "{.arg df} has {n_df} rows but {.arg W} has {n_w} regions. Both must cover the same municipalities.",
+    es = "{.arg df} tiene {n_df} filas, pero {.arg W} tiene {n_w} regiones. Ambos deben cubrir los mismos municipios."
+  ),
+
+  err_offset = list(
+    pt = "{.code offset()} em {.arg formula} n\u00e3o \u00e9 suportado: {.pkg spatialreg} o ignoraria sem aviso. Modele a taxa (ex.: log(casos / pop)).",
+    en = "{.code offset()} in {.arg formula} is not supported: {.pkg spatialreg} would silently ignore it. Model the rate instead (e.g. log(cases / pop)).",
+    es = "{.code offset()} en {.arg formula} no es compatible: {.pkg spatialreg} lo ignorar\u00eda sin aviso. Modele la tasa (ej.: log(casos / pob))."
   ),
 
   step_moran = list(
@@ -128,6 +146,40 @@ utils::globalVariables(c(
   )
 }
 
+# -- Internal: average direct / indirect / total impacts ----------------------
+# spatialreg::impacts() is right for the direct effect, but takes the total as
+# (beta + theta) / (1 - rho), which only holds when EVERY row of W sums to 1:
+# it is wrong for styles B/C/U/S/minmax and for W with islands. The total is
+# computed here from its definition, the mean row sum of
+# (I - rho W)^-1 (beta I + theta W).
+#' @keywords internal
+#' @noRd
+.reg_impacts <- function(fit, listw) {
+  imp    <- spatialreg::impacts(fit, listw = listw)
+  term   <- sub(" dy/dx$", "", attr(imp, "bnames"))
+  direct <- as.numeric(imp$direct)
+
+  W     <- spdep::listw2mat(listw)
+  n     <- nrow(W)
+  # mean row sums of (I - rho W)^-1 and of (I - rho W)^-1 W
+  mult  <- colMeans(solve(diag(n) - as.numeric(fit$rho) * W, cbind(1, rowSums(W))))
+
+  # Durbin fits with non-"W" styles also carry a "lag.(Intercept)" coefficient
+  b     <- fit$coefficients
+  b     <- b[!grepl("(Intercept)", names(b), fixed = TRUE)]
+  p     <- length(term)
+  theta <- if (length(b) == 2L * p) b[p + seq_len(p)] else 0
+  total <- as.numeric(b[seq_len(p)] * mult[1L] + theta * mult[2L])
+
+  data.frame(
+    term     = term,
+    direct   = direct,
+    indirect = total - direct,
+    total    = total,
+    stringsAsFactors = FALSE
+  )
+}
+
 # =============================================================================
 # EXPORTED FUNCTION
 # =============================================================================
@@ -168,26 +220,42 @@ utils::globalVariables(c(
 #'
 #' For models with a spatial lag (`lag`, `durbin`, `sac`), the total effect of
 #' a covariate is decomposed into *direct* (own-unit), *indirect* (spillover),
-#' and *total* effects using `spatialreg::impacts()` with `R = 200` simulations (fixed, not
-#' user-settable) for inference. For the `error` model impacts equal OLS slopes and no
-#' decomposition is meaningful; the `$impacts` element will be `NULL`.
+#' and *total* effects (LeSage & Pace 2009), averaged over units: with
+#' \eqn{S = (I - \rho W)^{-1}(\beta I + \theta W)}, direct is the mean diagonal
+#' element of \eqn{S}, total the mean row sum, and indirect the difference
+#' (\eqn{\theta = 0} except in the Durbin model). In these models the
+#' coefficients in `$coefficients` are **not** marginal effects: interpret
+#' `$impacts`. Only point estimates are returned (no standard errors). In the
+#' `error` model there are no spillovers and the coefficients themselves are
+#' the marginal effects, so `$impacts` is `NULL`.
 #'
 #' @section Residual diagnostics:
 #'
 #' After fitting, [spdep::moran.test()] is applied to the model residuals to
-#' verify that spatial autocorrelation has been adequately absorbed. A
-#' non-significant Moran p-value indicates a well-specified spatial model.
+#' check for remaining **positive** spatial autocorrelation (one-sided test).
+#' A small p-value signals that dependence was not absorbed; a large one is
+#' not proof that the model is well specified. The test treats the residuals
+#' as observed data, so its p-value is approximate.
+#'
+#' @section Counts:
+#'
+#' All four families assume a continuous outcome with Gaussian errors. For
+#' case or death counts model a (log) rate, not the raw count; for small
+#' counts prefer [sus_mod_spatial_bayes()], which has a Poisson likelihood.
 #'
 #' @param df A `data.frame` or `climasus_df` (an `sf` object is accepted;
 #'   geometry is dropped with a warning) with one row per spatial unit,
-#'   containing every variable used in `formula`. Row order must match the
-#'   region order of `W` (no internal sorting). Non-data-frames error.
-#' @param formula A `formula`, e.g. `deaths ~ mean_temp + precip + pib_pc`.
-#'   Transformations such as `log(pop)` are allowed. Non-formula input errors.
+#'   containing every variable used in `formula`. When it has a `code_muni`
+#'   column (IBGE code, 6 or 7 digits), rows are matched to the regions of `W`
+#'   by code and row order is irrelevant; without it they are matched by
+#'   position, with a warning. Rows with `NA` in the model variables are
+#'   dropped from the fit and from `W`, with a warning. Non-data-frames error.
+#' @param formula A `formula`, e.g. `log(rate) ~ mean_temp + precip + pib_pc`.
+#'   Transformations such as `log(pop)` are allowed. `offset()` terms and
+#'   non-formula input error.
 #' @param W A `climasus_weights` object from [sus_mod_spatial_weights()]
 #'   containing a `listw` element whose number of units equals `nrow(df)`
-#'   (not checked here; a mismatch surfaces as an error from
-#'   **spatialreg**).
+#'   (error otherwise).
 #' @param model Character scalar. Spatial model family: `"lag"` (SAR,
 #'   default), `"error"` (SEM), `"durbin"` (SDM), or `"sac"` (SAC).
 #' @param method Character scalar. Log-determinant method passed to
@@ -214,15 +282,16 @@ utils::globalVariables(c(
 #'     \item{`$lambda`}{Numeric spatial error parameter (`NULL` for the
 #'       `lag` and `durbin` models).}
 #'     \item{`$impacts`}{`data.frame` with columns `term`, `direct`,
-#'       `indirect`, `total` (from `spatialreg::impacts()`), or `NULL` for
+#'       `indirect`, `total` (one row per covariate), or `NULL` for
 #'       the `error` model or when impact computation fails.}
 #'     \item{`$aic`}{Numeric. AIC of the spatial model.}
 #'     \item{`$lm_aic`}{Numeric. AIC of the OLS baseline (same formula,
 #'       same data).}
 #'     \item{`$moran_residuals`}{Named list with elements `I` (Moran
-#'       statistic), `p_value` (analytical p-value), and `z` (z-score).}
-#'     \item{`$fitted`}{Numeric vector of fitted values.}
-#'     \item{`$residuals`}{Numeric vector of model residuals.}
+#'       statistic), `p_value` (analytical, one-sided), and `z` (z-score).}
+#'     \item{`$fitted`}{Numeric vector of fitted values, in the row order of
+#'       `df` (`NA` where the row was dropped).}
+#'     \item{`$residuals`}{Numeric vector of model residuals, same order.}
 #'     \item{`$call`}{The matched function call.}
 #'   }
 #'
@@ -233,7 +302,7 @@ utils::globalVariables(c(
 #' # W <- sus_mod_spatial_weights(shp, style = "W")
 #' result <- sus_mod_spatial_reg(
 #'   df      = my_df,
-#'   formula = deaths ~ mean_temp + precip + pib_pc,
+#'   formula = log(rate_100k) ~ mean_temp + precip + pib_pc,
 #'   W       = W,
 #'   model   = "lag",
 #'   lang    = "pt"
@@ -244,7 +313,7 @@ utils::globalVariables(c(
 #' # SDM with spillovers
 #' result_sdm <- sus_mod_spatial_reg(
 #'   df      = my_df,
-#'   formula = deaths ~ mean_temp + precip,
+#'   formula = log(rate_100k) ~ mean_temp + precip,
 #'   W       = W,
 #'   model   = "durbin"
 #' )
@@ -322,7 +391,29 @@ sus_mod_spatial_reg <- function(
     df <- sf::st_drop_geometry(df)
   }
 
+  if (!is.null(attr(stats::terms(formula, data = df), "offset"))) {
+    cli::cli_abort(.rgl("err_offset", lang))
+  }
+
   listw <- W$listw
+  n_w   <- length(listw$neighbours)
+  if (nrow(df) != n_w) {
+    cli::cli_abort(.rgl("err_length_mismatch", lang, n_df = nrow(df), n_w = n_w))
+  }
+
+  # Region order of W for the fit; fitted/residuals go back to df order below
+  idx <- .align_to_weights(df[["code_muni"]], W, lang)
+  df  <- df[idx, , drop = FALSE]
+
+  # Drop incomplete rows from the data AND from W, so both stay aligned
+  keep <- stats::complete.cases(
+    stats::model.frame(formula, data = df, na.action = stats::na.pass)
+  )
+  if (!all(keep)) {
+    cli::cli_alert_warning(.rgl("warn_na_rows", lang, n_na = sum(!keep)))
+    df    <- df[keep, , drop = FALSE]
+    listw <- subset(listw, keep, zero.policy = zero_policy)
+  }
 
   # -- 3. OLS baseline ----------------------------------------------------------
   if (verbose) cli::cli_progress_step(.rgl("step_ols", lang))
@@ -393,36 +484,17 @@ sus_mod_spatial_reg <- function(
 
   if (model %in% c("lag", "durbin", "sac")) {
     if (verbose) {
-      cli::cli_progress_step(.rgl("step_impacts", lang, R_val = 200L))
+      cli::cli_progress_step(.rgl("step_impacts", lang))
     }
-    impacts_res <- tryCatch(
-      spatialreg::impacts(fit, listw = listw, R = 200L),
+    impacts_df <- tryCatch(
+      .reg_impacts(fit, listw),
       error = function(e) {
-        if (verbose) {
-          cli::cli_alert_warning(
-            .rgl("warn_impacts", lang, msg = conditionMessage(e))
-          )
-        }
+        cli::cli_alert_warning(
+          .rgl("warn_impacts", lang, msg = conditionMessage(e))
+        )
         NULL
       }
     )
-
-    if (!is.null(impacts_res)) {
-      # impacts() returns sarlm.impacts; extract direct/indirect/total
-      imp_mat <- as.data.frame(impacts_res$res)
-      # row names are the covariate names; columns: Direct Indirect Total
-      col_names <- colnames(imp_mat)
-      d_col <- grep("(?i)direct",   col_names, value = TRUE)[1L]
-      i_col <- grep("(?i)indirect", col_names, value = TRUE)[1L]
-      t_col <- grep("(?i)total",    col_names, value = TRUE)[1L]
-      impacts_df <- data.frame(
-        term     = rownames(imp_mat),
-        direct   = as.numeric(imp_mat[[d_col]]),
-        indirect = as.numeric(imp_mat[[i_col]]),
-        total    = as.numeric(imp_mat[[t_col]]),
-        stringsAsFactors = FALSE
-      )
-    }
   }
 
   # -- 7. Moran test on residuals -----------------------------------------------
@@ -432,7 +504,7 @@ sus_mod_spatial_reg <- function(
     mt <- spdep::moran.test(
       stats::residuals(fit),
       listw,
-      zero.policy = TRUE
+      zero.policy = zero_policy
     )
     list(
       I       = as.numeric(mt$estimate["Moran I statistic"]),
@@ -461,6 +533,9 @@ sus_mod_spatial_reg <- function(
   }
 
   # -- 10. Assemble output ------------------------------------------------------
+  # `idx[keep]` = rows of the user's df that entered the fit
+  to_df_order <- function(v) replace(rep(NA_real_, n_w), idx[keep], as.numeric(v))
+
   structure(
     list(
       model            = model,
@@ -472,8 +547,8 @@ sus_mod_spatial_reg <- function(
       aic              = mod_aic,
       lm_aic           = lm_aic,
       moran_residuals  = moran_out,
-      fitted           = as.numeric(stats::fitted(fit)),
-      residuals        = as.numeric(stats::residuals(fit)),
+      fitted           = to_df_order(fit$fitted.values),
+      residuals        = to_df_order(fit$residuals),
       call             = .call
     ),
     class = c("climasus_spatial_reg", "list")

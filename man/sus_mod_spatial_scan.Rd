@@ -19,10 +19,11 @@ sus_mod_spatial_scan(
 }
 \arguments{
 \item{df}{A \code{data.frame} (or \code{climasus_df}) with one row per municipality
-and a \code{code_muni} column (character or numeric; coerced to character),
+and a \code{code_muni} column (character or numeric, 6 or 7 digits),
 plus the columns named by \code{cases}, \code{population} and optionally
-\code{expected}. Municipalities in \code{municipalities} without a row in \code{df} are
-dropped with a warning; if none match the function errors.}
+\code{expected}. Row order is irrelevant. Repeated codes error. Polygons
+without a row in \code{df}, and rows of \code{df} without a polygon, are dropped
+with a warning; if none match the function errors.}
 
 \item{cases}{Character scalar. Column in \code{df} with case counts
 (non-negative numeric), e.g. \code{"deaths"}. Rows with \code{NA} cases are dropped.}
@@ -32,16 +33,17 @@ population (positive numeric), e.g. \code{"population"}.}
 
 \item{municipalities}{An \code{sf} object (required) with POLYGON or
 MULTIPOLYGON geometry and a \code{code_muni} column used to join to \code{df};
-errors if not \code{sf} or if \code{code_muni} is missing. Centroids are computed
-after reprojecting to EPSG:4326.}
+errors if not \code{sf}, or if \code{code_muni} is missing or repeated. Needs a CRS.}
 
 \item{expected}{Character scalar or \code{NULL}. Column in \code{df} with expected
 cases under the null. \code{NULL} (default) lets \code{SpatialEpi::kulldorff()}
-derive them from the overall rate. A name not found in \code{df} only warns
+derive them from the overall rate. Use e.g. age-standardised expected
+counts to adjust for confounders. A name not found in \code{df} only warns
 and is ignored.}
 
 \item{max_pop_frac}{Numeric scalar in (0, 1]. Maximum share of the total
-population a cluster window may contain (e.g. \code{0.25}). Default \code{0.5}.}
+population a cluster window may contain (e.g. \code{0.25}). Default \code{0.5}.
+A municipality with more than this share cannot belong to any cluster.}
 
 \item{n_simulations}{Positive integer scalar. Monte Carlo replications,
 e.g. \code{999L} (default); \code{9999L} for publication-quality p-values.}
@@ -60,7 +62,10 @@ A \code{climasus_spatial_scan} object (named list) with:
 \describe{
 \item{\verb{$most_likely_cluster}}{Named list:
 \code{location_ids} (character vector of \code{code_muni} in the cluster),
-\code{observed} (numeric), \code{expected} (numeric), \code{RR} (relative risk),
+\code{observed} (numeric), \code{expected} (numeric),
+\code{RR} (observed / expected in the cluster, with the whole study area,
+cluster included, as reference; it is therefore closer to 1 than the
+inside-versus-outside relative risk that SaTScan calls RR),
 \code{log_lik} (log-likelihood ratio), \code{p_value} (Monte Carlo p-value).}
 \item{\verb{$secondary_clusters}}{List of lists with the same structure as
 \code{most_likely_cluster}, one per significant secondary cluster. Empty
@@ -69,7 +74,7 @@ list when no secondary cluster is significant.}
 (1 + length of \code{secondary_clusters}), or 0 if the most-likely cluster
 itself is not significant.}
 \item{\verb{$data}}{Tibble with one row per municipality: \code{code_muni},
-\code{cases}, \code{population}, \code{expected}, and a logical column \code{in_mlc}
+\code{cases}, \code{population}, \code{expected} (summing to the total cases), and a logical column \code{in_mlc}
 indicating membership in the most-likely cluster.}
 \item{\verb{$meta}}{Named list of analysis parameters.}
 \item{\verb{$call}}{The matched call.}
@@ -86,18 +91,32 @@ providing municipality boundaries.
 \section{Methodology}{
 
 The scan statistic imposes circular windows of variable radius over the
-map. For each window the likelihood ratio (LR) under a Poisson model
-(observed vs. expected cases inside vs. outside the window) is computed.
+map. For each window with more cases than expected (high-rate clusters
+only; low-rate clusters are not searched) the likelihood ratio (LR) of the
+window against the rest of the map is computed. The likelihood is
+\strong{binomial} (cases out of \code{population}) when \code{expected = NULL}, and
+\strong{Poisson} (cases against \code{expected}) when an expected column is given;
+for rare outcomes both give nearly the same LR.
 The window with the maximum LR is the most-likely cluster. Its p-value is
 obtained by comparing to the empirical distribution of max-LR under
-\code{n_simulations} Monte Carlo permutations. Secondary clusters are non-
-overlapping windows with LR > the \code{alpha}-level critical value from the
-same Monte Carlo distribution.
+\code{n_simulations} Monte Carlo data sets with the same total number of cases:
+\verb{(1 + #\{simulated max-LR >= observed\}) / (n_simulations + 1)}, which already
+accounts for the many windows tested. Secondary clusters do not overlap the
+most-likely cluster nor each other, and their LR is compared with that same
+max-LR distribution, so their p-values are conservative.
 
-Computations are delegated to \code{SpatialEpi::kulldorff()}. Municipality
-centroids are derived from the polygon geometry using
-\code{\link[sf:geos_unary]{sf::st_centroid()}} after reprojecting to WGS 84 (EPSG 4326) so that
-longitude/latitude coordinates are passed to \code{kulldorff()}.
+Under the Poisson model the \code{expected} column is rescaled so that its total
+over the scanned municipalities equals the total number of cases (the scan
+is conditional on that total). This does not change the LR or the p-values;
+it makes \code{expected} and \code{RR} relative to the study area rather than to the
+external population the expected counts may come from.
+
+Computations are delegated to \code{SpatialEpi::kulldorff()}. Windows are grown
+by distance between municipality centroids, measured in metres on an
+azimuthal equidistant projection centred on the study area (in raw
+longitude/latitude degrees a "circle" would be an ellipse on the ground,
+ever more so away from the Equator). The simulations follow the session
+seed: call \code{\link[=set.seed]{set.seed()}} first for reproducible p-values.
 }
 
 \examples{
@@ -107,7 +126,6 @@ library(dplyr)
 
 # Download municipality polygons for Minas Gerais (state code 31)
 muni_sf <- geobr::read_municipality(code_muni = 31, year = 2020)
-muni_sf <- dplyr::rename(muni_sf, code_muni = code_muni)
 
 # Build a synthetic data.frame
 set.seed(42)

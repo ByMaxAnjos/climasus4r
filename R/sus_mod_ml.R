@@ -37,6 +37,21 @@ utils::globalVariables(c(
     en = "Fewer groups ({n_grp}) than folds ({nfold}); using {n_grp} folds.",
     es = "Menos grupos ({n_grp}) que pliegues ({nfold}); usando {n_grp} pliegues."
   ),
+  warn_random_folds = list(
+    pt = "[METODOLOGIA] Sem {.arg id_col}, os folds s\u00e3o aleat\u00f3rios: dias vizinhos (ou linhas da mesma cidade) caem no treino e no teste, e as m\u00e9tricas de CV ficam otimistas. Use {.arg id_col} com a cidade ou com um bloco de tempo (ex.: ano).",
+    en = "[METODOLOGIA] Without {.arg id_col} the folds are random: neighbouring days (or rows of the same city) fall in both training and test sets, and the CV metrics are optimistic. Use {.arg id_col} with the city or a block of time (e.g. year).",
+    es = "[METODOLOGIA] Sin {.arg id_col} los pliegues son aleatorios: d\u00edas vecinos (o filas de la misma ciudad) caen en entrenamiento y prueba, y las m\u00e9tricas de CV son optimistas. Use {.arg id_col} con la ciudad o un bloque de tiempo (ej.: a\u00f1o)."
+  ),
+  err_outcome_feature = list(
+    pt = "{.arg feature_cols} cont\u00e9m o pr\u00f3prio desfecho ({.val {outcome_col}}).",
+    en = "{.arg feature_cols} contains the outcome itself ({.val {outcome_col}}).",
+    es = "{.arg feature_cols} contiene el propio resultado ({.val {outcome_col}})."
+  ),
+  err_one_group = list(
+    pt = "{.arg id_col} tem um \u00fanico grupo ({.val {id_col}}); a valida\u00e7\u00e3o cruzada precisa de pelo menos 2.",
+    en = "{.arg id_col} has a single group ({.val {id_col}}); cross-validation needs at least 2.",
+    es = "{.arg id_col} tiene un solo grupo ({.val {id_col}}); la validaci\u00f3n cruzada necesita al menos 2."
+  ),
   step_train = list(
     pt = "Treinando modelo final (nrounds = {best_nrounds}, eta = {eta})...",
     en = "Training final model (nrounds = {best_nrounds}, eta = {eta})...",
@@ -70,7 +85,10 @@ utils::globalVariables(c(
   entry <- .ml_labels[[key]]
   if (is.null(entry)) return(key)
   msg <- entry[[lang]] %||% entry[["pt"]]
-  if (...length() > 0L) msg <- glue::glue(msg, .envir = rlang::env(...))
+  # Plain substitution: glue() cannot parse messages that carry cli markup ({.val ...})
+  args <- list(...)
+  for (nm in names(args))
+    msg <- gsub(paste0("{", nm, "}"), as.character(args[[nm]]), msg, fixed = TRUE)
   msg
 }
 
@@ -89,10 +107,23 @@ utils::globalVariables(c(
 #' predictions alongside the final model trained on full data.
 #'
 #' This function complements the DLNM epidemiological pipeline
-#' ([sus_mod_dlnm()]): DLNM models the exposure-response relationship and
-#' provides causal inference; `sus_mod_ml()` focuses on predictive accuracy
+#' ([sus_mod_dlnm()]): DLNM estimates the exposure-response association with its
+#' uncertainty; `sus_mod_ml()` focuses on predictive accuracy
 #' across a wider feature space and can incorporate lagged climate variables,
 #' socioeconomic covariates, and spatial predictors simultaneously.
+#'
+#' @section Reading the cross-validated metrics:
+#'
+#' The folds must imitate the intended use. With `id_col = NULL` rows are split at
+#' random, so days next to each other (or rows of the same city) are in both the
+#' training and the test sets and the metrics are optimistic, sometimes by a lot.
+#' Give `id_col` the city to judge predictions for new cities, or a block of time
+#' (e.g. the year) to judge predictions for new periods. The number of rounds is
+#' chosen on the same folds, which adds a small optimism; for a final figure keep
+#' an independent period or set of cities out of the call. There is no offset for
+#' population: include it as a feature, or model a rate with
+#' `"reg:squarederror"` (expressed per 100,000; XGBoost does not split well on
+#' very small values).
 #'
 #' @section XGBoost objective:
 #'
@@ -119,12 +150,16 @@ utils::globalVariables(c(
 #'   `objective = "binary:logistic"` it must be coded 0/1.
 #' @param feature_cols Character vector or `NULL` (default). Predictor columns,
 #'   e.g. `c("tair_max_c", "rh_mean_porc")`. All must exist and be numeric
-#'   (error otherwise; encode factors beforehand). `NULL` uses every numeric
-#'   column except `outcome_col` and `id_col`.
+#'   (error otherwise; encode factors beforehand), and none may be the outcome.
+#'   `NULL` uses every numeric column except `outcome_col` and `id_col`,
+#'   **including** numeric codes and other counts derived from the same events:
+#'   list the columns explicitly if there are any.
 #' @param id_col Character scalar or `NULL` (default). Group identifier (e.g.
 #'   `"name_muni"`) enabling **group-aware CV**: all rows of a group fall in the
-#'   same fold, avoiding leakage across cities. `NULL` uses random k-fold.
-#'   Excluded from the automatic feature set. Errors if absent.
+#'   same fold, avoiding leakage across cities. A time block such as the year
+#'   also works. Rows with a missing group form one group. `NULL` uses random
+#'   k-fold (see **Reading the cross-validated metrics**). Excluded from the
+#'   automatic feature set. Errors if absent or if it has a single group.
 #' @param objective Character scalar: `"count:poisson"` (default),
 #'   `"reg:squarederror"` or `"binary:logistic"`. Other values error. Sets the
 #'   CV metric (Poisson negative log-likelihood, RMSE or log-loss,
@@ -160,9 +195,10 @@ utils::globalVariables(c(
 #'       (out-of-fold CV prediction), `residual` (observed - cv_predicted),
 #'       preceded by the `id_col` column when `id_col` is given.}
 #'     \item{`$importance`}{Tibble sorted by `Gain` (descending): `Feature`,
-#'       `Gain` (average loss reduction per split), `Cover` (average number
-#'       of samples per split), `Frequency` (proportion of splits using this
-#'       feature). These are the standard XGBoost importance metrics.}
+#'       `Gain` (share of the total loss reduction due to the feature), `Cover`
+#'       (share of the observations, weighted by the hessian, in its splits),
+#'       `Frequency` (share of the splits). Each column sums to 1; features
+#'       never used are not listed.}
 #'     \item{`$performance`}{Named list: `RMSE_train`, `MAE_train`,
 #'       `R2_train`, `RMSE_cv`, `MAE_cv`, `R2_cv`, `Pearson_cv`
 #'       (correlation between observed and OOF predictions), and
@@ -284,6 +320,8 @@ sus_mod_ml <- function(
     if (length(not_num) > 0L)
       cli::cli_abort("Non-numeric feature columns: {.val {not_num}}.")
   }
+  if (outcome_col %in% feature_cols)
+    cli::cli_abort(.mrl_ml("err_outcome_feature", lang, outcome_col = outcome_col))
 
   # ── 6. Remove rows with NA in outcome or any feature ─────────────────────────
   all_cols  <- c(outcome_col, feature_cols)
@@ -331,7 +369,11 @@ sus_mod_ml <- function(
   if (verbose) cli::cli_alert_info(.mrl_ml("step_cv", lang, nfold = nfold))
 
   # Build fold IDs: group-aware if id_col provided, random otherwise
+  if (is.null(id_col) && any(vapply(df, inherits, logical(1L), c("Date", "POSIXt"))))
+    cli::cli_alert_warning(.mrl_ml("warn_random_folds", lang))
   fold_ids <- .ml_make_folds(df, id_col, nfold, seed)
+  if (length(fold_ids) < 2L)
+    cli::cli_abort(.mrl_ml("err_one_group", lang, id_col = id_col %||% ""))
   if (length(fold_ids) < nfold) {
     cli::cli_alert_warning(.mrl_ml("nfold_reduced", lang,
       n_grp = length(fold_ids), nfold = nfold))
@@ -360,9 +402,8 @@ sus_mod_ml <- function(
     best_nrounds = best_nrounds, eta = eta))
 
   # ── 9. Out-of-fold (OOF) predictions via manual k-fold with best_nrounds ─────
-  oof_pred <- numeric(n_obs)
+  oof_pred <- rep(NA_real_, n_obs)
   for (k in seq_len(nfold)) {
-    train_k <- fold_ids[[k]]   # indices held OUT in fold k
     # xgb.cv fold convention: fold[[k]] = held-out indices
     test_k  <- fold_ids[[k]]
     train_k <- setdiff(seq_len(n_obs), test_k)
@@ -436,9 +477,9 @@ sus_mod_ml <- function(
   # ── 13. Predictions tibble ────────────────────────────────────────────────────
   pred_tbl <- tibble::tibble(
     observed     = y,
-    fitted       = round(fitted_vals, 4),
-    cv_predicted = round(oof_pred,    4),
-    residual     = round(y - oof_pred, 4)
+    fitted       = fitted_vals,  # not rounded: rates may be far below 1e-4
+    cv_predicted = oof_pred,
+    residual     = y - oof_pred
   )
   if (!is.null(id_col))
     pred_tbl <- dplyr::bind_cols(
@@ -498,7 +539,7 @@ sus_mod_ml <- function(
 #'
 #' When id_col is provided, groups are kept whole in each fold (group k-fold).
 #' When id_col is NULL, standard random k-fold is used.
-#' Returns a list of integer vectors: fold_ids[[k[] = row indices held out in fold k.
+#' Returns a list of integer vectors: element k holds the row indices held out in fold k.
 #' @keywords internal
 #' @noRd
 .ml_make_folds <- function(df, id_col, nfold, seed) {
@@ -511,8 +552,7 @@ sus_mod_ml <- function(
     n_grp    <- length(uniq_grp)
     nfold     <- min(nfold, n_grp)
     grp_fold  <- sample(rep_len(seq_len(nfold), n_grp))
-    names(grp_fold) <- uniq_grp
-    fold_vec  <- grp_fold[groups]
+    fold_vec  <- grp_fold[match(groups, uniq_grp)]  # match() also places NA groups
   } else {
     fold_vec  <- sample(rep_len(seq_len(nfold), n))
   }
@@ -606,7 +646,8 @@ tidy.climasus_ml <- function(x, ...) {
 #'
 #' @param object A `climasus_ml` object from [sus_mod_ml()].
 #' @param newdata A data frame with the same feature columns as the training
-#'   data. Missing features trigger an informative error.
+#'   data. Missing features trigger an informative error. Rows with `NA` in any
+#'   feature get `NA`, since the model was trained without missing values.
 #' @param ... Unused.
 #' @return A numeric vector of predictions (in the natural scale of the
 #'   objective: counts for Poisson, values for squarederror, probabilities
@@ -620,5 +661,7 @@ predict.climasus_ml <- function(object, newdata, ...) {
       "New data is missing feature columns used during training: {.val {miss}}."
     )
   X_new <- as.matrix(newdata[, feat, drop = FALSE])
-  stats::predict(object$model, xgboost::xgb.DMatrix(data = X_new))
+  out <- stats::predict(object$model, xgboost::xgb.DMatrix(data = X_new))
+  out[!stats::complete.cases(X_new)] <- NA_real_
+  out
 }

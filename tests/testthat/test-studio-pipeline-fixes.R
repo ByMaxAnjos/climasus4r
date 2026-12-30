@@ -44,23 +44,10 @@ test_that("INPE yearly file is filtered by month, state and reference schema", {
   expect_equal(out$lat, -23.5)
 })
 
-test_that("stations mostly missing the joined variable are not matched", {
-  df <- data.frame(station_code = rep(c("A", "B"), each = 10), t = c(1:10, rep(NA, 8), 1:2))
-  expect_equal(unique(climasus4r:::.usable_stations(df, "t")$station_code), "A")
-  expect_equal(nrow(climasus4r:::.usable_stations(df[11:20, ], "t")), 10)
-})
-
 test_that("temperature methods refuse data without air temperature", {
   df <- data.frame(date = as.Date("2022-01-01"), station_code = "A", utci_c = 1)
   expect_error(climasus4r:::.cw_validate(df, "WHO", "en"), "keep_source_vars")
   expect_error(climasus4r:::.hw_validate(df, "WHO", "en"), "keep_source_vars")
-})
-
-test_that("a station is left out only when every joined variable is missing", {
-  df <- data.frame(station_code = rep(c("A", "B", "C"), each = 10),
-                   t = c(1:10, rep(NA, 10), rep(NA, 10)),
-                   r = c(rep(NA, 10), 1:10, rep(NA, 10)))
-  expect_setequal(climasus4r:::.usable_stations(df, c("t", "r"))$station_code, c("A", "B"))
 })
 
 test_that("station metadata join keeps one land row per station", {
@@ -75,9 +62,3 @@ test_that("a fire file downloaded before the month ended is not complete", {
   expect_true(climasus4r:::.fires_complete(f, "2022-11-30"))
 })
 
-test_that("air temperature is required when it is joined", {
-  df <- data.frame(station_code = rep(c("A", "B"), each = 10),
-                   tair_dry_bulb_c = c(1:10, rep(NA, 10)), rainfall_mm = 1:20)
-  out <- climasus4r:::.usable_stations(df, c("tair_dry_bulb_c", "rainfall_mm"))
-  expect_equal(unique(out$station_code), "A")
-})

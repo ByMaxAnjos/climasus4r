@@ -18,16 +18,19 @@ sus_mod_spatial_reg(
 \arguments{
 \item{df}{A \code{data.frame} or \code{climasus_df} (an \code{sf} object is accepted;
 geometry is dropped with a warning) with one row per spatial unit,
-containing every variable used in \code{formula}. Row order must match the
-region order of \code{W} (no internal sorting). Non-data-frames error.}
+containing every variable used in \code{formula}. When it has a \code{code_muni}
+column (IBGE code, 6 or 7 digits), rows are matched to the regions of \code{W}
+by code and row order is irrelevant; without it they are matched by
+position, with a warning. Rows with \code{NA} in the model variables are
+dropped from the fit and from \code{W}, with a warning. Non-data-frames error.}
 
-\item{formula}{A \code{formula}, e.g. \code{deaths ~ mean_temp + precip + pib_pc}.
-Transformations such as \code{log(pop)} are allowed. Non-formula input errors.}
+\item{formula}{A \code{formula}, e.g. \code{log(rate) ~ mean_temp + precip + pib_pc}.
+Transformations such as \code{log(pop)} are allowed. \code{offset()} terms and
+non-formula input error.}
 
 \item{W}{A \code{climasus_weights} object from \code{\link[=sus_mod_spatial_weights]{sus_mod_spatial_weights()}}
 containing a \code{listw} element whose number of units equals \code{nrow(df)}
-(not checked here; a mismatch surfaces as an error from
-\strong{spatialreg}).}
+(error otherwise).}
 
 \item{model}{Character scalar. Spatial model family: \code{"lag"} (SAR,
 default), \code{"error"} (SEM), \code{"durbin"} (SDM), or \code{"sac"} (SAC).}
@@ -60,15 +63,16 @@ model).}
 \item{\verb{$lambda}}{Numeric spatial error parameter (\code{NULL} for the
 \code{lag} and \code{durbin} models).}
 \item{\verb{$impacts}}{\code{data.frame} with columns \code{term}, \code{direct},
-\code{indirect}, \code{total} (from \code{spatialreg::impacts()}), or \code{NULL} for
+\code{indirect}, \code{total} (one row per covariate), or \code{NULL} for
 the \code{error} model or when impact computation fails.}
 \item{\verb{$aic}}{Numeric. AIC of the spatial model.}
 \item{\verb{$lm_aic}}{Numeric. AIC of the OLS baseline (same formula,
 same data).}
 \item{\verb{$moran_residuals}}{Named list with elements \code{I} (Moran
-statistic), \code{p_value} (analytical p-value), and \code{z} (z-score).}
-\item{\verb{$fitted}}{Numeric vector of fitted values.}
-\item{\verb{$residuals}}{Numeric vector of model residuals.}
+statistic), \code{p_value} (analytical, one-sided), and \code{z} (z-score).}
+\item{\verb{$fitted}}{Numeric vector of fitted values, in the row order of
+\code{df} (\code{NA} where the row was dropped).}
+\item{\verb{$residuals}}{Numeric vector of model residuals, same order.}
 \item{\verb{$call}}{The matched function call.}
 }
 }
@@ -110,17 +114,32 @@ term (\code{lambda}). Estimated via \code{spatialreg::sacsarlm()}.
 
 For models with a spatial lag (\code{lag}, \code{durbin}, \code{sac}), the total effect of
 a covariate is decomposed into \emph{direct} (own-unit), \emph{indirect} (spillover),
-and \emph{total} effects using \code{spatialreg::impacts()} with \code{R = 200} simulations (fixed, not
-user-settable) for inference. For the \code{error} model impacts equal OLS slopes and no
-decomposition is meaningful; the \verb{$impacts} element will be \code{NULL}.
+and \emph{total} effects (LeSage & Pace 2009), averaged over units: with
+\eqn{S = (I - \rho W)^{-1}(\beta I + \theta W)}, direct is the mean diagonal
+element of \eqn{S}, total the mean row sum, and indirect the difference
+(\eqn{\theta = 0} except in the Durbin model). In these models the
+coefficients in \verb{$coefficients} are \strong{not} marginal effects: interpret
+\verb{$impacts}. Only point estimates are returned (no standard errors). In the
+\code{error} model there are no spillovers and the coefficients themselves are
+the marginal effects, so \verb{$impacts} is \code{NULL}.
 }
 
 \section{Residual diagnostics}{
 
 
 After fitting, \code{\link[spdep:moran.test]{spdep::moran.test()}} is applied to the model residuals to
-verify that spatial autocorrelation has been adequately absorbed. A
-non-significant Moran p-value indicates a well-specified spatial model.
+check for remaining \strong{positive} spatial autocorrelation (one-sided test).
+A small p-value signals that dependence was not absorbed; a large one is
+not proof that the model is well specified. The test treats the residuals
+as observed data, so its p-value is approximate.
+}
+
+\section{Counts}{
+
+
+All four families assume a continuous outcome with Gaussian errors. For
+case or death counts model a (log) rate, not the raw count; for small
+counts prefer \code{\link[=sus_mod_spatial_bayes]{sus_mod_spatial_bayes()}}, which has a Poisson likelihood.
 }
 
 \examples{
@@ -130,7 +149,7 @@ library(climasus4r)
 # W <- sus_mod_spatial_weights(shp, style = "W")
 result <- sus_mod_spatial_reg(
   df      = my_df,
-  formula = deaths ~ mean_temp + precip + pib_pc,
+  formula = log(rate_100k) ~ mean_temp + precip + pib_pc,
   W       = W,
   model   = "lag",
   lang    = "pt"
@@ -141,7 +160,7 @@ summary(result)
 # SDM with spillovers
 result_sdm <- sus_mod_spatial_reg(
   df      = my_df,
-  formula = deaths ~ mean_temp + precip,
+  formula = log(rate_100k) ~ mean_temp + precip,
   W       = W,
   model   = "durbin"
 )

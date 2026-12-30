@@ -10,7 +10,8 @@
 \item{object}{A \code{climasus_ml} object from \code{\link[=sus_mod_ml]{sus_mod_ml()}}.}
 
 \item{newdata}{A data frame with the same feature columns as the training
-data. Missing features trigger an informative error.}
+data. Missing features trigger an informative error. Rows with \code{NA} in any
+feature get \code{NA}, since the model was trained without missing values.}
 
 \item{...}{Unused.}
 }

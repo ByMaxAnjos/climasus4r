@@ -18,9 +18,10 @@ sus_mod_sensitivity(
 \item{fits}{A list of at least 2 \code{climasus_dlnm} objects from
 \code{\link[=sus_mod_dlnm]{sus_mod_dlnm()}}, one per stratum, e.g.
 \code{list(elderly = fit1, adults = fit2)}. All must use the same
-\code{climate_col} (error otherwise). If unnamed, strata are labelled
-\code{"Stratum 1"}, \code{"Stratum 2"}, ... Errors if fewer than 2 fits or any
-element is not a \code{climasus_dlnm}.}
+\code{climate_col} (error otherwise) and should use the same \code{lag_max} (warning
+otherwise). Names must be unique; fits without a name are labelled by
+position (\code{"Stratum 1"}, \code{"Stratum 2"}, ...). Errors if fewer than 2 fits or
+any element is not a \code{climasus_dlnm}.}
 
 \item{hot_percentile}{Numeric scalar in (0, 1). Percentile of each
 stratum's observed exposure used as the "hot" point, e.g. \code{0.95}.
@@ -85,16 +86,22 @@ RR at exposure quantile \eqn{q} (relative to the stratum's reference
         - \hat{f}_s\!\left(x_{0,s},\, l\right)\right]\right\}}
 
 where \eqn{F_s^{-1}(q)} is the \eqn{q}-th quantile of the observed
-exposure distribution in stratum \eqn{s}. RRs are extracted by linear
-interpolation from the pre-computed \code{dlnm::crosspred} grid stored in
-each \code{climasus_dlnm} object — no re-fitting or additional \code{dlnm} calls
-are needed.
+exposure distribution in stratum \eqn{s}. RRs are computed at exactly these
+exposures from the coefficients of each fit; the models are not refitted.
+
+The percentiles and the reference belong to each stratum. When strata have
+different exposures (e.g. municipalities) or references (e.g.
+\code{ref_value = "mmt"}), their RRs are different contrasts: to compare them, fit
+all strata with the same numeric \code{ref_value}.
 
 The \strong{sensitivity index} for stratum \eqn{s} is defined as:
 
 \deqn{SI_s = \log RR_s(\texttt{hot\_percentile}) + \log RR_s(\texttt{cold\_percentile})}
 
-a combined measure of total climate-attributable vulnerability (heat + cold).
+an exploratory summary (heat + cold) without a confidence interval. A protective
+RR at one end cancels a harmful one at the other. The ranking uses the point
+estimates only and does not test whether the strata differ: overlapping
+intervals mean that the order may be due to chance.
 }
 
 \examples{
@@ -113,17 +120,18 @@ tidy(sens)           # one-row-per-stratum tibble
 
 }
 \references{
-Baccini, M., et al. (2011). Heat effects on mortality in 15 European cities.
-\emph{Epidemiology}, 22(1), 68-77. \doi{10.1097/EDE.0b013e3181fdcd5e}
+Baccini, M., et al. (2008). Heat effects on mortality in 15 European cities.
+\emph{Epidemiology}, 19(5), 711-719. \doi{10.1097/EDE.0b013e318176bfcd}
 
-Benmarhnia, T., et al. (2015). A difference-in-differences approach to
+Benmarhnia, T., et al. (2016). A difference-in-differences approach to
 assess the effect of a heat action plan on heat-related mortality, and
 differences in effectiveness according to sex, age, and socioeconomic status.
 \emph{Environmental Health Perspectives}, 124(11), 1694-1699.
-\doi{10.1289/ehp.1510173}
+\doi{10.1289/EHP203}
 
-Armstrong, B.G., et al. (2017). The role of humidity in associations of
-high temperature with mortality. \emph{Epidemiology}, 28(6), 781-789.
+Armstrong, B., et al. (2019). The role of humidity in associations of high
+temperature with mortality: a multicountry, multicity study. \emph{Environmental
+Health Perspectives}, 127(9), 097007. \doi{10.1289/EHP5430}
 }
 \seealso{
 \code{\link[=sus_mod_dlnm]{sus_mod_dlnm()}}, \code{\link[=sus_mod_af]{sus_mod_af()}}, \code{\link[=sus_mod_pool]{sus_mod_pool()}},

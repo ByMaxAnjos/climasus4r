@@ -3,7 +3,7 @@
 # Two-stage multi-city/multi-region pooling of DLNM estimates
 #
 # Theory: Gasparrini et al. (2012, Statistics in Medicine);
-#         Gasparrini & Armstrong (2013, Epidemiology)
+#         Gasparrini & Armstrong (2013, BMC Med Res Methodol)
 # Input : Named list of climasus_dlnm objects from sus_mod_dlnm()
 # Output: climasus_pool object with pooled exposure-response curves,
 #         heterogeneity statistics, and BLUP city-specific predictions
@@ -84,10 +84,25 @@ utils::globalVariables(c(
     en = "No crossbasis columns found in model for city {.val {city_name}}.",
     es = "No se encontraron columnas de crossbasis en el modelo para la ciudad {.val {city_name}}."
   ),
-  warn_single_city = list(
+  err_single_city = list(
     pt = "Apenas 1 cidade fornecida. Meta-analise requer >= 2 cidades.",
     en = "Only 1 city provided. Meta-analysis requires >= 2 cities.",
-    es = "Solo 1 ciudad provista. La meta-analisis requiere >= 2 ciudades."
+    es = "Solo 1 ciudad provista. El metaanalisis requiere >= 2 ciudades."
+  ),
+  err_basis = list(
+    pt = "Ajustes incompativeis: a base de {.arg {field}} (funcao, nos ou limites) difere entre cidades, logo os coeficientes nao medem a mesma curva. Com {.code df} os nos dependem dos dados de cada cidade: reajuste todas com os mesmos nos.",
+    en = "Incompatible fits: the {.arg {field}} basis (function, knots or boundaries) differs across cities, so the coefficients do not describe the same curve. With {.code df} the knots depend on the data of each city: refit all of them with the same knots.",
+    es = "Ajustes incompatibles: la base de {.arg {field}} (funcion, nodos o limites) difiere entre ciudades, por lo que los coeficientes no describen la misma curva. Con {.code df} los nodos dependen de los datos de cada ciudad: reajuste todas con los mismos nodos."
+  ),
+  hint_basis = list(
+    pt = "Exemplo para todas as cidades em {.fn sus_mod_dlnm}: {.code {hint}}",
+    en = "Example for every city in {.fn sus_mod_dlnm}: {.code {hint}}",
+    es = "Ejemplo para todas las ciudades en {.fn sus_mod_dlnm}: {.code {hint}}"
+  ),
+  err_dup_names = list(
+    pt = "Nomes repetidos em {.arg fits}: {.val {dup}}. Cada ajuste precisa de um nome unico.",
+    en = "Repeated names in {.arg fits}: {.val {dup}}. Every fit needs a unique name.",
+    es = "Nombres repetidos en {.arg fits}: {.val {dup}}. Cada ajuste necesita un nombre unico."
   ),
   warn_lang = list(
     pt = "Idioma {.val {lang}} nao suportado. Usando {.val pt}.",
@@ -136,13 +151,34 @@ utils::globalVariables(c(
 #'   \hat\Psi (\hat\Psi + S_i)^{-1}
 #'   (\hat{\boldsymbol{\theta}}_i - \hat{\boldsymbol{\theta}})}
 #'
+#' @section Common basis:
+#' Coefficients can only be averaged if they multiply the same basis functions.
+#' `argvar = list(fun = "ns", df = 4)`, the default of [sus_mod_dlnm()], places
+#' the knots at the quantiles of each city's own exposure, so the bases differ
+#' and pooling is refused. Give every city the same knots instead, e.g.
+#' `argvar = list(fun = "ns", knots = c(20, 24, 27), Boundary.knots = c(8, 38))`.
+#' The error message suggests values taken from the pooled exposure.
+#'
+#' @section Reference and extrapolation:
+#' Every RR of the result (pooled, city-specific and BLUP) compares the same two
+#' exposures: the percentile against the median of the exposures of all cities
+#' together (`meta$ref_value`), in which longer series weigh more. For this
+#' reason `$city_table$rr` differs from the RR printed by [sus_mod_dlnm()], which
+#' uses the median and percentile of the city. In a city that never observed
+#' one of these exposures, the RR is an extrapolation of its curve.
+#'
+#' All cross-basis coefficients are pooled, with an unstructured \eqn{\Psi} that
+#' has \eqn{p(p+1)/2} parameters. With few cities \eqn{\Psi} is poorly estimated and
+#' the 95% intervals cover less than 95% (about 85-90% in simulations with 6 to 12
+#' cities and 8 coefficients): check `summary()` and prefer small bases.
+#'
 #' @param fits A list of `climasus_dlnm` objects from [sus_mod_dlnm()], one per
 #'   city or region, e.g. `list(manaus = fit1, belem = fit2)`. Names become the
-#'   city labels; if unnamed (or any name is empty) cities are labelled
-#'   `"city_1"`, `"city_2"`, ... Errors if empty, not a list, or if any
-#'   element is not a `climasus_dlnm`; a single fit only warns (meta-analysis
-#'   needs >= 2). All fits must share the same `climate_col`, `argvar`,
-#'   `arglag` and `lag_max` (incompatible fits error).
+#'   city labels and must be unique; fits without a name are labelled by
+#'   position (`"city_1"`, `"city_2"`, ...). Errors if there are fewer than 2
+#'   fits or if any element is not a `climasus_dlnm`. All fits must share the
+#'   same `climate_col`, `lag_max` and cross-basis, including the position of the
+#'   knots and boundary knots (incompatible fits error). See **Common basis**.
 #' @param exposure_range Numeric vector of length 2, `c(min, max)` in the
 #'   units of the climate variable (e.g. `c(15, 40)` degrees C), defining the
 #'   exposure grid of the pooled prediction. `NULL` (default) uses the
@@ -153,7 +189,8 @@ utils::globalVariables(c(
 #'   `c(0.75, 0.95, 0.99)`, giving the percentiles (of the pooled observed
 #'   exposure) reported in `$exposure_response`. Default
 #'   `c(0.75, 0.90, 0.95, 0.99)`. `$lag_response` and `$city_table` are
-#'   always evaluated at the 75th percentile.
+#'   always evaluated at the 75th percentile of that same pooled exposure. The
+#'   RRs are computed at the exact percentile, not at the nearest grid point.
 #' @param blup Logical scalar. Compute city-specific BLUP predictions
 #'   (requires >= 2 cities; skipped otherwise)? Default `TRUE`.
 #' @param method Character scalar. Estimation method passed to
@@ -169,17 +206,31 @@ utils::globalVariables(c(
 #'     \item{`mvmeta_fit`}{The raw `mvmeta` model object.}
 #'     \item{`pooled_pred`}{`dlnm::crosspred` object with pooled coefficients.}
 #'     \item{`exposure_response`}{Tibble of pooled RR at quantile grid points.}
+#'     \item{`exposure_curve`}{Tibble with the pooled curve on the `n_grid`
+#'       points: `exposure`, `rr`, `lo`, `hi`.}
 #'     \item{`lag_response`}{Tibble of pooled RR by lag at the 75th percentile exposure.}
 #'     \item{`blup_preds`}{Named list of city-specific BLUP `crosspred` objects
 #'       (when `blup = TRUE`).}
 #'     \item{`city_table`}{Tibble with one row per city showing city-specific
-#'       and BLUP-adjusted RRs at the 75th percentile.}
-#'     \item{`heterogeneity`}{Tibble with Cochran Q, df, p-value, and I^2
-#'       statistics.}
+#'       and BLUP-adjusted RRs (95% CI) at the 75th percentile of the pooled
+#'       exposure, against the pooled reference.}
+#'     \item{`heterogeneity`}{Tibble with the multivariate Cochran Q (all
+#'       coefficients together, around the fixed-effects estimate), df, p-value,
+#'       and I^2.}
 #'     \item{`meta`}{List of metadata: `climate_col`, `outcome_col`, `lag_max`,
 #'       `n_cities`, `city_names`, `method`, `argvar`, `arglag`, `ref_value`,
-#'       `pred_at`, `call_time`.}
+#'       `expo_grid`, `pred_at`, `p75` (pooled RR at the 75th percentile),
+#'       `call_time`.}
 #'   }
+#'
+#' @references
+#' Gasparrini, A., Armstrong, B., & Kenward, M.G. (2012). Multivariate
+#' meta-analysis for non-linear and other multi-parameter associations.
+#' *Statistics in Medicine*, 31(29), 3821-3839. \doi{10.1002/sim.5471}
+#'
+#' Gasparrini, A., & Armstrong, B. (2013). Reducing and meta-analysing estimates
+#' from distributed lag non-linear models. *BMC Medical Research Methodology*,
+#' 13, 1. \doi{10.1186/1471-2288-13-1}
 #'
 #' @examples
 #' \dontrun{
@@ -228,36 +279,33 @@ sus_mod_pool <- function(
     cli::cli_abort(.spll("err_empty", lang))
   }
 
-  bad_names <- names(fits)[!vapply(fits, inherits, logical(1L), "climasus_dlnm")]
+  names(fits) <- city_names <- .mc_names(fits, lang)
+
+  bad_names <- city_names[!vapply(fits, inherits, logical(1L), "climasus_dlnm")]
   if (length(bad_names) > 0L) {
-    cli::cli_abort(glue::glue(.spll("err_not_dlnm", lang)))
+    cli::cli_abort(.spll("err_not_dlnm", lang))
   }
 
   if (length(fits) == 1L) {
-    cli::cli_alert_warning(.spll("warn_single_city", lang))
-  }
-
-  # Ensure named
-  city_names <- names(fits)
-  if (is.null(city_names) || any(city_names == "")) {
-    city_names <- paste0("city_", seq_along(fits))
-    names(fits) <- city_names
+    cli::cli_abort(.spll("err_single_city", lang))
   }
 
   n_cities <- length(fits)
 
   # 3. Compatibility check
-  lag_maxes  <- vapply(fits, function(f) f$meta$lag_max,     integer(1L))
+  lag_maxes  <- vapply(fits, function(f) f$meta$lag_max,     numeric(1L))
   clim_cols  <- vapply(fits, function(f) f$meta$climate_col, character(1L))
 
   if (length(unique(lag_maxes)) > 1L) {
     field <- "lag_max"
-    cli::cli_abort(glue::glue(.spll("err_incompatible", lang)))
+    cli::cli_abort(.spll("err_incompatible", lang))
   }
   if (length(unique(clim_cols)) > 1L) {
     field <- "climate_col"
-    cli::cli_abort(glue::glue(.spll("err_incompatible", lang)))
+    cli::cli_abort(.spll("err_incompatible", lang))
   }
+
+  .mc_check_basis(fits, lang)
 
   rlang::check_installed("mvmeta", reason = .spll("err_no_mvmeta", lang))
   rlang::check_installed("dlnm",   reason = "required for pooled prediction")
@@ -285,16 +333,14 @@ sus_mod_pool <- function(
     fit_i     <- fits[[i]]
     model_i   <- fit_i$model
 
-    cb_nms <- grep("^cb", names(stats::coef(model_i)), value = TRUE)
+    cb_nms <- .dlnm_coef_names(model_i)
     if (length(cb_nms) == 0L) {
-      cli::cli_abort(glue::glue(.spll("err_no_coef", lang)))
+      cli::cli_abort(.spll("err_no_coef", lang))
     }
 
     coef_list[[i]] <- stats::coef(model_i)[cb_nms]
     vcov_list[[i]] <- stats::vcov(model_i)[cb_nms, cb_nms, drop = FALSE]
   }
-
-  n_coef <- length(coef_list[[1L]])
 
   # Stack into matrix for mvmeta
   coef_mat <- do.call(rbind, coef_list)
@@ -315,13 +361,7 @@ sus_mod_pool <- function(
   # 6. Build pooled exposure grid
   if (verbose) cli::cli_alert_info(glue::glue(.spll("step_pred", lang)))
 
-  # Collect all exposure observations
-  all_expo <- unlist(lapply(fits, function(f) {
-    col0 <- paste0(f$meta$climate_col, "_lag0")
-    if (col0 %in% names(f$data_daily)) f$data_daily[[col0]]
-    else f$data_daily[[f$meta$climate_col]]
-  }), use.names = FALSE)
-  all_expo <- all_expo[is.finite(all_expo)]
+  all_expo <- .mc_exposure(fits)
 
   expo_min <- if (!is.null(exposure_range)) exposure_range[[1L]] else min(all_expo)
   expo_max <- if (!is.null(exposure_range)) exposure_range[[2L]] else max(all_expo)
@@ -331,12 +371,11 @@ sus_mod_pool <- function(
   ref_value <- as.numeric(stats::median(all_expo, na.rm = TRUE))
 
   # Use first city's crossbasis for prediction.
-  # All cities have the same argvar/arglag (validated above), so the basis
+  # All cities have the same basis (.mc_check_basis above), so the basis
   # functions are identical. crosspred() with explicit coef/vcov uses the
   # crossbasis only to evaluate basis matrices — it does not re-use the
   # original city data.
-  fit1    <- fits[[1L]]
-  cb_pool <- fit1$crossbasis
+  cb_pool <- fits[[1L]]$crossbasis
 
   # Pooled prediction using coef/vcov directly
   pooled_pred <- tryCatch(
@@ -358,17 +397,10 @@ sus_mod_pool <- function(
 
   # 7. Exposure-response summary table
   pred_quantiles <- as.numeric(stats::quantile(all_expo, pred_at, na.rm = TRUE))
-  expo_resp <- purrr::map(seq_along(pred_at), function(i) {
-    val <- pred_quantiles[[i]]
-    idx <- which.min(abs(expo_grid - val))
-    tibble::tibble(
-      pct      = pred_at[[i]],
-      exposure = round(val, 3L),
-      rr       = if (!is.null(pooled_pred)) as.numeric(pooled_pred$allRRfit[[idx]]) else NA_real_,
-      lo       = if (!is.null(pooled_pred)) as.numeric(pooled_pred$allRRlow[[idx]])  else NA_real_,
-      hi       = if (!is.null(pooled_pred)) as.numeric(pooled_pred$allRRhigh[[idx]]) else NA_real_
-    )
-  }) |> purrr::list_rbind()
+  expo_resp <- dplyr::bind_cols(
+    tibble::tibble(pct = pred_at, exposure = round(pred_quantiles, 3L)),
+    .mc_rr_at(cb_pool, coef_pool, vcov_pool, pred_quantiles, ref_value)
+  )
 
   # Full curve tibble
   expo_curve <- if (!is.null(pooled_pred)) {
@@ -383,19 +415,16 @@ sus_mod_pool <- function(
   }
 
   # Lag-response at 75th percentile
-  p75_val <- as.numeric(stats::quantile(all_expo, 0.75, na.rm = TRUE))
-  p75_idx <- which.min(abs(expo_grid - p75_val))
-
-  lag_resp <- if (!is.null(pooled_pred) && !is.null(pooled_pred$matRRfit)) {
-    tibble::tibble(
-      lag    = 0L:lag_max,
-      rr_lag = as.numeric(pooled_pred$matRRfit[p75_idx, ]),
-      lo     = as.numeric(pooled_pred$matRRlow[p75_idx,  ]),
-      hi     = as.numeric(pooled_pred$matRRhigh[p75_idx, ])
-    )
-  } else {
-    NULL
-  }
+  p75_val  <- as.numeric(stats::quantile(all_expo, 0.75, na.rm = TRUE))
+  p75      <- .mc_rr_at(cb_pool, coef_pool, vcov_pool, p75_val, ref_value)
+  p75_pred <- dlnm::crosspred(cb_pool, coef = coef_pool, vcov = vcov_pool,
+                              model.link = "log", at = p75_val, cen = ref_value)
+  lag_resp <- tibble::tibble(
+    lag    = 0L:lag_max,
+    rr_lag = as.numeric(p75_pred$matRRfit),
+    lo     = as.numeric(p75_pred$matRRlow),
+    hi     = as.numeric(p75_pred$matRRhigh)
+  )
 
   # 8. Heterogeneity statistics
   het <- tryCatch({
@@ -415,19 +444,18 @@ sus_mod_pool <- function(
     tibble::tibble(Q = NA_real_, df = NA_integer_, p_value = NA_real_, i2 = NA_real_)
   })
 
-  # 9. City-specific table (original estimates at p75)
-  city_tbl <- purrr::imap(fits, function(fit_i, city_nm) {
-    m_i    <- fit_i$models
-    blup_rr <- blup_lo <- blup_hi <- NA_real_
+  # 9. City-specific table: own coefficients, same contrast as the BLUPs
+  city_tbl <- purrr::map(seq_len(n_cities), function(i) {
+    own <- .mc_rr_at(cb_pool, coef_list[[i]], vcov_list[[i]], p75_val, ref_value)
     tibble::tibble(
-      city    = city_nm,
-      n       = fit_i$meta$n,
-      rr      = m_i$rr,
-      lo      = m_i$lo,
-      hi      = m_i$hi,
-      blup_rr = blup_rr,
-      blup_lo = blup_lo,
-      blup_hi = blup_hi
+      city    = city_names[[i]],
+      n       = fits[[i]]$meta$n,
+      rr      = own$rr,
+      lo      = own$lo,
+      hi      = own$hi,
+      blup_rr = NA_real_,
+      blup_lo = NA_real_,
+      blup_hi = NA_real_
     )
   }) |> purrr::list_rbind()
 
@@ -437,7 +465,7 @@ sus_mod_pool <- function(
     if (verbose) cli::cli_alert_info(glue::glue(.spll("step_blup", lang)))
 
     blup_res <- tryCatch(
-      mvmeta::blup(pool_fit, vcov = TRUE),
+      mvmeta::blup(pool_fit, vcov = TRUE, format = "list"),
       error = function(e) NULL
     )
 
@@ -462,23 +490,17 @@ sus_mod_pool <- function(
         )
         blup_preds[[i]] <- pred_b
 
-        if (!is.null(pred_b)) {
-          # Update city_tbl with BLUP values at p75
-          idx_p75 <- which.min(abs(expo_grid - p75_val))
-          city_tbl$blup_rr[[i]] <- as.numeric(pred_b$allRRfit[[idx_p75]])
-          city_tbl$blup_lo[[i]] <- as.numeric(pred_b$allRRlow[[idx_p75]])
-          city_tbl$blup_hi[[i]] <- as.numeric(pred_b$allRRhigh[[idx_p75]])
-        }
+        city_tbl[i, c("blup_rr", "blup_lo", "blup_hi")] <-
+          .mc_rr_at(cb_pool, coef_b, vcov_b, p75_val, ref_value)
       }
     }
   }
 
   # 11. Done message
-  if (verbose && !is.null(pooled_pred)) {
-    p75_row <- expo_resp[which.min(abs(expo_resp$pct - 0.75)), ]
-    rr <- round(p75_row$rr, 3)
-    lo <- round(p75_row$lo, 3)
-    hi <- round(p75_row$hi, 3)
+  if (verbose) {
+    rr <- round(p75$rr, 3)
+    lo <- round(p75$lo, 3)
+    hi <- round(p75$hi, 3)
     i2 <- if (!is.na(het$i2)) het$i2 else "N/A"
     cli::cli_alert_success(glue::glue(.spll("done", lang)))
   }
@@ -506,11 +528,91 @@ sus_mod_pool <- function(
         ref_value    = ref_value,
         expo_grid    = expo_grid,
         pred_at      = pred_at,
+        p75          = p75,
         call_time    = Sys.time()
       )
     ),
     class = c("climasus_pool", "list")
   )
+}
+
+
+# =============================================================================
+# INTERNAL HELPERS (shared with metaregression, sensitivity and burden)
+# =============================================================================
+
+#' Unique names for a list of fits; the ones without a name get their position
+#' @keywords internal
+#' @noRd
+.mc_names <- function(fits, lang, prefix = "city_") {
+  nms   <- names(fits) %||% rep("", length(fits))
+  blank <- is.na(nms) | nms == ""
+  nms[blank] <- paste0(prefix, seq_along(fits))[blank]
+  dup <- unique(nms[duplicated(nms)])
+  if (length(dup) > 0L) cli::cli_abort(.spll("err_dup_names", lang))
+  nms
+}
+
+#' Lag-0 exposures of all cities together
+#' @keywords internal
+#' @noRd
+.mc_exposure <- function(fits) {
+  x <- unlist(lapply(fits, function(f) {
+    col0 <- paste0(f$meta$climate_col, "_lag0")
+    if (col0 %in% names(f$data_daily)) f$data_daily[[col0]]
+    else f$data_daily[[f$meta$climate_col]]
+  }), use.names = FALSE)
+  x[is.finite(x)]
+}
+
+#' Stop unless all cities have the same basis functions
+#'
+#' Compares the basis actually built (function, knots, boundaries, scale), not
+#' the `argvar` that was asked for: with `df` the knots come from the data.
+#' @keywords internal
+#' @noRd
+.mc_check_basis <- function(fits, lang) {
+  spec <- function(f, arg) {
+    s <- attr(f$crossbasis, arg)
+    s[setdiff(names(s), "cen")]
+  }
+  for (field in c("argvar", "arglag")) {
+    first <- spec(fits[[1L]], field)
+    same  <- vapply(fits, function(f) {
+      s <- spec(f, field)
+      setequal(names(s), names(first)) &&
+        isTRUE(all.equal(s[names(first)], first, check.attributes = FALSE))
+    }, logical(1L))
+    if (all(same)) next
+
+    msg <- .spll("err_basis", lang)
+    n_knots <- length(first$knots)
+    if (field == "argvar" && n_knots > 0L && first$fun %in% c("ns", "bs")) {
+      x     <- .mc_exposure(fits)
+      knots <- signif(stats::quantile(x, seq_len(n_knots) / (n_knots + 1), names = FALSE), 4)
+      hint  <- paste0(
+        "argvar = list(fun = \"", first$fun, "\", ",
+        if (first$fun == "bs") paste0("degree = ", first$degree, ", "),
+        "knots = c(", paste(knots, collapse = ", "), "), Boundary.knots = c(",
+        floor(min(x) * 10) / 10, ", ", ceiling(max(x) * 10) / 10, "))"
+      )
+      msg <- c(msg, i = .spll("hint_basis", lang))
+    }
+    cli::cli_abort(msg)
+  }
+}
+
+#' Cumulative RR and CI at the exposures `at`, in the order they are given
+#'
+#' `crosspred()` sorts `at` and drops duplicates, hence the `match()`.
+#' @keywords internal
+#' @noRd
+.mc_rr_at <- function(cb, coef, vcov, at, cen, ci.level = 0.95) {
+  p <- dlnm::crosspred(cb, coef = coef, vcov = vcov, model.link = "log",
+                       at = at, cen = cen, ci.level = ci.level)
+  i <- match(at, p$predvar)
+  tibble::tibble(rr = unname(p$allRRfit[i]), lo = unname(p$allRRlow[i]),
+                 hi = unname(p$allRRhigh[i]))
 }
 
 
@@ -527,7 +629,6 @@ sus_mod_pool <- function(
 print.climasus_pool <- function(x, ...) {
   m   <- x$meta
   het <- x$heterogeneity
-  er  <- x$exposure_response
 
   cli::cli_h2("climasus_pool")
   cli::cli_text("{.strong Exposure}  : {m$climate_col}  (lag 0-{m$lag_max})")
@@ -537,12 +638,9 @@ print.climasus_pool <- function(x, ...) {
   cli::cli_text("{.strong Ref value} : {round(m$ref_value, 3)}")
   cli::cli_rule()
 
-  if (!is.null(er) && nrow(er) > 0L) {
-    p75_row <- er[which.min(abs(er$pct - 0.75)), ]
-    cli::cli_text(
-      "Pooled RR (p75): {round(p75_row$rr,4)} [{round(p75_row$lo,4)}, {round(p75_row$hi,4)}]"
-    )
-  }
+  cli::cli_text(
+    "Pooled RR (p75): {round(m$p75$rr,4)} [{round(m$p75$lo,4)}, {round(m$p75$hi,4)}]"
+  )
 
   if (!is.null(het) && !is.na(het$Q)) {
     cli::cli_text(
@@ -613,12 +711,7 @@ vcov.climasus_pool <- function(object, ...) {
 tidy.climasus_pool <- function(x, ...) {
   m   <- x$meta
   het <- x$heterogeneity
-  er  <- x$exposure_response
-
-  p75_row <- if (!is.null(er) && nrow(er) > 0L)
-    er[which.min(abs(er$pct - 0.75)), ]
-  else
-    tibble::tibble(rr = NA_real_, lo = NA_real_, hi = NA_real_)
+  p75_row <- m$p75
 
   tibble::tibble(
     climate_col = m$climate_col,

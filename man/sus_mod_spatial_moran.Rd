@@ -19,29 +19,33 @@ sus_mod_spatial_moran(
 \arguments{
 \item{df}{A \code{data.frame} or \code{climasus_df} (typically after
 \code{\link[=sus_data_aggregate]{sus_data_aggregate()}}) with one row per spatial unit, containing
-\code{code_muni} (IBGE code) and the \code{outcome} column. Rows are NOT sorted
-internally: row order must match the region order of \code{W}, unless
-\code{municipalities} is given (which reorders \code{df}). \code{nrow(df)} must equal
-the number of units in \code{W$listw} (error otherwise); fewer than 30 units
-only warns.}
+\code{code_muni} (IBGE code, 6 or 7 digits) and the \code{outcome} column. Rows are
+matched to the regions of \code{W} by \code{code_muni}, so row order is
+irrelevant; repeated codes or regions of \code{W} without a row error. If \code{W}
+was built from polygons without \code{code_muni}, rows are matched by position
+with a warning. \code{nrow(df)} must equal the number of units in \code{W$listw}
+(error otherwise); fewer than 30 units only warns.}
 
 \item{outcome}{Character scalar. Name of the numeric outcome column in
-\code{df} (e.g. \code{"deaths"}, \code{"rate_100k"}). \code{NA} values are replaced by the
-column mean with a warning; an all-\code{NA} column errors.}
+\code{df} (e.g. \code{"deaths"}, \code{"rate_100k"}). Prefer rates to raw counts, which
+mostly map population size. \code{NA} values are replaced by the column mean
+with a warning (this pulls I towards zero) and those units get \code{NA} local
+p-values; an all-\code{NA}, constant or non-numeric column errors.}
 
 \item{W}{A \code{climasus_weights} object from \code{\link[=sus_mod_spatial_weights]{sus_mod_spatial_weights()}}
 containing a \code{listw} element (spdep \code{listw}). Errors otherwise.}
 
 \item{municipalities}{Character or numeric vector of \code{code_muni} values,
 e.g. \code{c("1100015", "1100023")}, or \code{NULL} (default, use all rows). When
-given, \code{df} is subset to these codes AND reordered to this vector's
-order, so it must be in the same order as the units of \code{W}. Codes not
-found in \code{df} are silently dropped.}
+given, \code{df} is subset to these codes; the subset must cover exactly the
+regions of \code{W}.}
 
 \item{permutations}{Positive integer scalar. Monte Carlo permutations for
 the global (\code{moran.mc}) and local (\code{localmoran_perm}) tests, e.g. \code{499L}.
-Default \code{999L}. The local test uses a fixed internal seed, so results
-are reproducible.}
+Default \code{999L}; a minimum for the local test when \code{adjust_p} is not
+\code{"none"} (see above). The local test uses a fixed internal seed; the
+global one follows the session seed, so call \code{\link[=set.seed]{set.seed()}} first to
+reproduce \code{p_simulated}.}
 
 \item{alpha}{Numeric scalar in (0, 1). Significance threshold applied to
 the adjusted local p-values (\code{p_adj < alpha}) to assign quadrants; the
@@ -61,11 +65,13 @@ An object of class \code{c("climasus_spatial_moran", "list")} with the
 following named elements:
 \describe{
 \item{\verb{$global}}{One-row \code{data.frame} with columns \code{I}, \code{E.I},
-\code{Var.I}, \code{Z.I}, \code{p_value} (analytical), and \code{p_simulated}
-(permutation-based).}
-\item{\verb{$local}}{\code{data.frame} with one row per spatial unit and columns
+\code{Var.I}, \code{Z.I}, \code{p_value} (analytical, one-sided), and
+\code{p_simulated} (permutation-based, one-sided).}
+\item{\verb{$local}}{\code{data.frame} with one row per spatial unit, in the row
+order of \code{df}, and columns
 \code{code_muni}, \code{Ii} (local Moran statistic), \code{Z.Ii} (z-score),
-\code{p_raw} (unit-level permutation p), \code{p_adj} (adjusted p), and
+\code{p_raw} (two-sided permutation p-value;
+\code{NA} for islands and imputed units), \code{p_adj} (adjusted p), and
 \code{quadrant} (factor: \code{"HH"}, \code{"LL"}, \code{"HL"}, \code{"LH"}, \code{"NS"}).}
 \item{\verb{$n_HH}}{Integer. Number of significant HH (hotspot) units.}
 \item{\verb{$n_LL}}{Integer. Number of significant LL (coldspot) units.}
@@ -89,15 +95,24 @@ identify significant \strong{High-High} (hotspots), \strong{Low-Low} (coldspots)
 Moran's I is computed via permutation inference using
 \code{\link[spdep:moran.mc]{spdep::moran.mc()}}. The observed statistic is compared against the
 empirical null distribution obtained by randomly permuting the outcome
-values across spatial units. The reported \code{p_simulated} is the proportion
-of permuted values as extreme as or more extreme than the observed I.
+values across spatial units. The test is \strong{one-sided} (alternative:
+positive autocorrelation): \code{p_simulated} is \verb{(1 + #\{permuted I >= observed I\}) / (permutations + 1)}, and \code{p_value} is the matching upper-tail normal
+p-value from \code{\link[spdep:moran.test]{spdep::moran.test()}} (randomisation variance). A
+significantly \emph{negative} I (checkerboard pattern) therefore shows up as a
+p-value close to 1, not close to 0.
 }
 
 \section{Local statistic (LISA)}{
 
 
 Local Moran statistics are computed via \code{\link[spdep:localmoran]{spdep::localmoran_perm()}}, which
-uses conditional permutation to generate unit-specific null distributions.
+uses conditional permutation to obtain the mean and variance of each local
+statistic under the null. The local p-values are \strong{two-sided permutation
+p-values}: the rank of each statistic among its permutations. They hold for
+skewed outcomes, common in rates of small municipalities, where the normal
+approximation finds clusters that do not exist. As these p-values have a
+minimum, 2 / (permutations + 1), the local test raises \code{permutations} when the
+correction for multiple tests needs it (up to 49999).
 Each observation is assigned a LISA quadrant based on its standardised
 value and the standardised spatial lag:
 

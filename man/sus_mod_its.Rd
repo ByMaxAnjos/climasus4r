@@ -23,10 +23,13 @@ sus_mod_its(
 (single series; rows are not aggregated, so aggregate multi-city data first
 with \code{\link[=sus_data_aggregate]{sus_data_aggregate()}}). Needs a date column and a numeric count
 column. The pipeline stage is not checked. Other classes error. Rows with
-\code{NA} date or outcome are dropped.}
+\code{NA} date, outcome or covariate are dropped. Days without cases must be
+present with a count of 0; days without data raise a message.}
 
 \item{outcome_col}{Character scalar. Name of the daily outcome count column.
-Default \code{"n_obitos"}. Errors if absent.}
+Default \code{"n_obitos"}; when the argument is omitted and that column is
+absent, the first known count column is used. A given name that is absent
+errors.}
 
 \item{date_col}{Character scalar. Name of the date column (coerced with
 \code{as.Date()}). Default \code{"date"}. Errors if absent.}
@@ -34,7 +37,8 @@ Default \code{"n_obitos"}. Errors if absent.}
 \item{interruption_dates}{Required. One or more dates, as \code{Date} or ISO
 character: scalar (\code{"2020-03-17"}, \code{as.Date("2020-03-17")}) or vector
 (\code{c("2020-03-17", "2021-01-18")}) for several interruptions (sorted
-internally; each adds its own level and slope terms). Every date must lie
+internally, repeated dates count once; each adds its own level and slope
+terms). An invalid date errors. Every date must lie
 strictly inside the data range (after the first and before the last
 day), otherwise the call errors; a warning is issued if fewer than 90 days
 precede the first interruption.}
@@ -76,7 +80,9 @@ A \code{climasus_its} list with:
 each post-interruption interval): \code{segment}, \code{start_date}, \code{end_date},
 \code{n_days}, \code{mean_observed}, \code{mean_predicted}, \code{mean_counterfactual}.}
 \item{\verb{$data}}{The analysis dataset with all model covariates.}
-\item{\verb{$meta}}{Analysis parameters and diagnostics.}
+\item{\verb{$meta}}{Analysis parameters and diagnostics, including
+\code{disp_ratio} (Pearson dispersion, whichever the \code{family}) and
+\code{autocorr_pval} (Ljung-Box p-value of the residuals).}
 }
 }
 \description{
@@ -97,15 +103,22 @@ segmented Poisson GLM is:
 \deqn{\log(E[Y_t]) = \beta_0 + \beta_1 t
   + \sum_{j=1}^{K}\left[\beta_{2j}\, D_j(t)
                        + \beta_{2j+1}\, S_j(t)\right]
-  + \sum_{k=1}^{H}\left[\gamma_k \sin\!\left(\tfrac{2\pi k\, t}{365.25}\right)
-                       + \delta_k \cos\!\left(\tfrac{2\pi k\, t}{365.25}\right)\right]
+  + \sum_{k=1}^{H}\left[\gamma_k \sin\!\left(\tfrac{2\pi k\, d_t}{365.25}\right)
+                       + \delta_k \cos\!\left(\tfrac{2\pi k\, d_t}{365.25}\right)\right]
   + \mathbf{z}_t^\top \boldsymbol{\eta}}
 
-where \eqn{D_j(t) = \mathbf{1}(t \ge T_j)} is the step indicator and
+where \eqn{t} is the number of days since the start, \eqn{d_t} the day of the
+year, \eqn{D_j(t) = \mathbf{1}(t \ge T_j)} is the step indicator and
 \eqn{S_j(t) = \max(0,\, t - T_j)} is the slope-change ("hockey stick")
 basis. The immediate rate ratio at interruption \eqn{j} is
 \eqn{RR_j = e^{\beta_{2j}}}; the sustained trend shift is
 \eqn{e^{\beta_{2j+1}}} per day (or \eqn{e^{365.25\,\beta_{2j+1}}} per year).
+With several interruptions, each effect is the change relative to the segment
+just before it, not to the pre-interruption period.
+
+Days are assumed independent given the model. No correction for
+autocorrelation is applied: when a Ljung-Box test on the residuals (10 lags)
+finds it, a message is shown and the intervals and p-values are too narrow.
 }
 
 \section{Counterfactual}{
@@ -113,8 +126,10 @@ basis. The immediate rate ratio at interruption \eqn{j} is
 
 The counterfactual is the model prediction with all \eqn{D_j} and \eqn{S_j}
 set to zero — i.e., the pre-interruption baseline trend projected forward
-through the study period. The difference \code{observed - counterfactual} is the
-estimated total attributable change.
+through the study period. The column \code{prevented} is
+\code{counterfactual - observed}: positive when there were fewer cases than
+expected, negative when there were more. \code{cf_lo} and \code{cf_hi} cover the
+uncertainty of the fitted trend, not the daily random variation.
 }
 
 \examples{
@@ -141,7 +156,7 @@ its2 <- sus_mod_its(
 
 }
 \references{
-Bernal, J.L., Cummins, S., & Gasparrini, A. (2017). Interrupted time
+Lopez Bernal, J., Cummins, S., & Gasparrini, A. (2017). Interrupted time
 series regression for the evaluation of public health interventions: a
 tutorial. \emph{International Journal of Epidemiology}, 46(1), 348-355.
 \doi{10.1093/ije/dyw098}

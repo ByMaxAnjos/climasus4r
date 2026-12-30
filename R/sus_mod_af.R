@@ -2,17 +2,17 @@
 # sus_mod_af.R
 # Attributable Fraction and Attributable Number from a DLNM fit
 #
-# Theory: Gasparrini & Armstrong (2013, Epidemiology);
-#         Gasparrini et al. (2017, Lancet Planet Health)
+# Theory: Gasparrini & Leone (2014, BMC Med Res Methodol)
 # Input : climasus_dlnm object from sus_mod_dlnm()
 # Output: climasus_af object with AF/AN + Monte Carlo CI
 #
 # Methodology:
-#   Point estimates: dlnm::crosspred() at observed exposure values.
+#   Backward attributable risk (Gasparrini & Leone, 2014): the RR of each day
+#   comes from the exposure that occurred at every lag.
 #   CI: Monte Carlo simulation drawing nsim coefficient vectors from
-#       N(coef_cb, vcov_cb) via MASS::mvrnorm, re-computing crosspred
-#       for each draw. Falls back to crosspred delta-method bounds when
-#       MASS is unavailable.
+#       N(coef_cb, vcov_cb) via MASS::mvrnorm; the log-RR is linear in the
+#       coefficients, so all draws are one matrix product. Falls back to
+#       delta-method bounds when MASS is unavailable.
 # =============================================================================
 
 # -- NSE variable declarations ------------------------------------------------
@@ -20,7 +20,7 @@ utils::globalVariables(c(
   "period", "an", "cases", "af",
   "month_num", "season",
   "component", "quantile_label", "threshold_val",
-  "quantile_prob", "af_pct", "an_lo", "an_hi"
+  "quantile_prob", "af_pct", "an_lo", "an_hi", "n", "total"
 ))
 
 # -- Local i18n ---------------------------------------------------------------
@@ -55,10 +55,15 @@ utils::globalVariables(c(
     en = "Total AF: {af_pct}% [{lo_pct}%, {hi_pct}%] | AN: {an_val} [{an_lo}, {an_hi}]",
     es = "FA total: {af_pct}% [{lo_pct}%, {hi_pct}%] | NA: {an_val} [{an_lo}, {an_hi}]"
   ),
+  warn_autocorr = list(
+    pt = "O modelo tem autocorrelacao residual: os intervalos da FA sao estreitos demais e nao devem ser publicados. Em doencas de surto, trate a FA como exploratoria.",
+    en = "The model has residual autocorrelation: the AF intervals are too narrow and should not be published. For epidemic diseases, treat the AF as exploratory.",
+    es = "El modelo tiene autocorrelacion residual: los intervalos de la FA son demasiado estrechos y no deben publicarse. En enfermedades epidemicas, trate la FA como exploratoria."
+  ),
   warn_mc_fallback = list(
-    pt = "Pacote MASS nao encontrado. CI calculado pelo metodo delta (limites do crosspred).",
-    en = "MASS not found. CI computed via delta method (crosspred bounds).",
-    es = "Paquete MASS no encontrado. IC calculado por metodo delta (limites del crosspred)."
+    pt = "Pacote MASS nao encontrado. CI calculado pelo metodo delta (aproximacao normal).",
+    en = "MASS not found. CI computed via delta method (normal approximation).",
+    es = "Paquete MASS no encontrado. IC calculado por metodo delta (aproximacion normal)."
   ),
   err_not_dlnm = list(
     pt = "{.arg fit} deve ser um {.cls climasus_dlnm} de {.fn sus_mod_dlnm}.",
@@ -98,13 +103,30 @@ utils::globalVariables(c(
 #' year, or season.
 #'
 #' @section Methodology:
-#' Point estimates are obtained by calling `dlnm::crosspred()` at the observed
-#' exposure values and computing \eqn{AN_t = n_t \times (1 - 1/RR_t)} for each
+#' Backward attributable risk (Gasparrini & Leone, 2014). The RR of day \eqn{t}
+#' comes from its own exposure history,
+#' \eqn{\log RR_t = \sum_{l=0}^{L} [f(x_{t-l}, l) - f(x_0, l)]}, so its cases are
+#' attributed to the exposures of the previous \eqn{L} days, computing \eqn{AN_t = n_t \times (1 - 1/RR_t)} for each
 #' day. Confidence intervals use Monte Carlo simulation: `nsim` coefficient
 #' vectors are drawn from \eqn{N(\hat{\beta}_{cb}, \widehat{V}_{cb})} via
-#' `MASS::mvrnorm`, crosspred is re-evaluated for each draw, and AF quantiles
+#' `MASS::mvrnorm`, the RR is re-evaluated for each draw, and AF quantiles
 #' yield the CI. When \pkg{MASS} is unavailable the function falls back to
-#' delta-method bounds from the original crosspred object.
+#' the delta method (normal approximation). Monte Carlo limits vary slightly
+#' between runs: call `set.seed()` to reproduce them.
+#'
+#' The intervals assume independent residuals and ignore the uncertainty of the
+#' reference. When [sus_mod_dlnm()] found residual autocorrelation, common in
+#' epidemic diseases, they are too narrow: a warning is given and
+#' `meta$residual_autocorr` is `TRUE`. The AF depends on the reference: with the
+#' median, it compares with the median day and may be negative; with `"mmt"` it is
+#' positive by construction. It covers only the days in the model.
+#'
+#' For a component (heat, cold, percentile band, `range`), only the exposures in
+#' that range count, at any lag; the others are set to the reference. AN is not
+#' linear in the exposures, so heat and cold do not add up exactly to the total.
+#' "Heat" and "cold" mean above and below the reference, whatever the variable.
+#' The AF is a causal quantity only if the model is: with wide intervals or
+#' residual autocorrelation it should not be reported.
 #'
 #' @param fit A `climasus_dlnm` object produced by [sus_mod_dlnm()]. Any other
 #'   class errors. Uses `fit$crossbasis`, `fit$model`, `fit$data_daily` and
@@ -115,27 +137,25 @@ utils::globalVariables(c(
 #'   reference. `NULL` (default) uses `fit$meta$ref_value` (the reference chosen
 #'   in [sus_mod_dlnm()]). Example: `threshold = 24.5`.
 #' @param range Numeric vector of length 2, `c(low, high)`, or `NULL`
-#'   (default). When given, AF/AN are also computed for days whose lag-0
-#'   exposure lies in `[low, high]` (both ends inclusive); use `-Inf`/`Inf` for
+#'   (default). When given, AF/AN are also computed for the exposures, at any
+#'   lag, that lie in `[low, high]` (both ends inclusive); use `-Inf`/`Inf` for
 #'   open ends, e.g. `c(30, Inf)` or `c(-Inf, 10)`. Returned in `$custom`.
 #'   `NULL` skips it.
 #' @param pred_at Numeric vector of probabilities in (0, 1), default
 #'   `c(0.75, 0.90, 0.95, 0.99)`. Accepts a scalar (`0.95`) or vector
-#'   (`c(0.90, 0.99)`). For each `q`, `$by_quantile` reports the AF of days
-#'   above the `q`-th exposure quantile (`"hot"`) and of days below the
+#'   (`c(0.90, 0.99)`). For each `q`, `$by_quantile` reports the AF of exposures
+#'   above the `q`-th quantile (`"hot"`) and of those below the
 #'   `(1 - q)`-th quantile (`"cold"`). Quantiles are taken from the observed
 #'   lag-0 exposure.
 #' @param by Character scalar or `NULL` (default). Temporal grouping of the
 #'   `$by_period` table: `"month"` (year x month), `"year"`, or `"season"`
-#'   (year x DJF/MAM/JJA/SON, Southern-Hemisphere-neutral calendar seasons).
+#'   (DJF/MAM/JJA/SON; December counts in the summer of the next year).
 #'   `NULL` skips the breakdown. Any other value errors. Period tables are
 #'   point estimates only (no CI).
 #' @param nsim Integer scalar >= 0. Number of Monte Carlo coefficient draws used
 #'   for the CI. Default `1000L`; `200L` for quick runs, `5000L` for
 #'   publication. `0` (or the \pkg{MASS} package being absent, with a warning)
-#'   switches to delta-method bounds from `crosspred` (`meta$ci_method =
-#'   "delta"`). Run time grows linearly with `nsim` and with the number of
-#'   components/bands computed.
+#'   switches to delta-method bounds (`meta$ci_method = "delta"`).
 #' @param alpha Numeric scalar in (0, 1). Significance level; CI covers
 #'   `alpha/2` to `1 - alpha/2` quantiles. Default `0.05` (95% CI); `0.10` gives
 #'   a 90% CI.
@@ -156,13 +176,9 @@ utils::globalVariables(c(
 #'   }
 #'
 #' @references
-#' Gasparrini, A., & Armstrong, B. (2013). The impact of heat waves on mortality.
-#' *Epidemiology*, 24(1), 64-71.
-#' \doi{10.1097/EDE.0b013e3182770cb4}
-#'
-#' Gasparrini, A., *et al.* (2017). Attributable causes of heat-related mortality
-#' across 739 locations. *The Lancet Planetary Health*, 1(9), e360-e367.
-#' \doi{10.1016/S2542-5196(17)30156-0}
+#' Gasparrini, A., & Leone, M. (2014). Attributable risk from distributed lag
+#' models. *BMC Medical Research Methodology*, 14, 55.
+#' \doi{10.1186/1471-2288-14-55}
 #'
 #' @examples
 #' \dontrun{
@@ -217,6 +233,14 @@ sus_mod_af <- function(
   if (!inherits(fit, "climasus_dlnm"))
     cli::cli_abort(.mdafl("err_not_dlnm", lang))
 
+  if (!is.numeric(nsim) || length(nsim) != 1 || is.na(nsim) || nsim < 0)
+    cli::cli_abort("{.arg nsim} must be a single non-negative integer.")
+  if (!is.numeric(alpha) || length(alpha) != 1 || is.na(alpha) || alpha <= 0 || alpha >= 1)
+    cli::cli_abort("{.arg alpha} must be a number between 0 and 1.")
+  if (!is.null(range) && (!is.numeric(range) || length(range) != 2 || anyNA(range) ||
+                          range[[1L]] >= range[[2L]]))
+    cli::cli_abort("{.arg range} must be {.code c(low, high)} with low < high.")
+
   # -- Extract model components ------------------------------------------------
   cb      <- fit$crossbasis
   model   <- fit$model
@@ -228,31 +252,32 @@ sus_mod_af <- function(
   cases   <- df_agg$y
   n_cases <- sum(cases, na.rm = TRUE)
 
-  # Pre-compute crosspred at observed exposures (point estimates)
-  pred_obs  <- dlnm::crosspred(cb, model, at = x, cen = cen)
-  rr_obs    <- as.numeric(pred_obs$allRRfit)
-  rr_obs_lo <- as.numeric(pred_obs$allRRlow)
-  rr_obs_hi <- as.numeric(pred_obs$allRRhigh)
+  cb_nms  <- .dlnm_coef_names(model)
+  coef_cb <- stats::coef(model)[cb_nms]
+  vcov_cb <- stats::vcov(model)[cb_nms, cb_nms]
+  history <- .dlnm_history(fit)
+  if (cen < min(history) || cen > max(history))
+    cli::cli_warn("The reference ({round(cen, 2)}) is outside the observed exposures: the AF is an extrapolation.")
 
-  # Pre-compute MC coefficient draws if MASS is available
-  mc_draws <- NULL
+  # the intervals assume independent residuals
+  autocorr <- isTRUE(fit$diagnostics$has_autocorr)
+  if (autocorr) cli::cli_warn(.mdafl("warn_autocorr", lang))
+
+  draws <- NULL
   if (nsim > 0L && requireNamespace("MASS", quietly = TRUE)) {
-    cb_nms  <- grep("^cb", names(stats::coef(model)), value = TRUE)
-    coef_cb <- stats::coef(model)[cb_nms]
-    vcov_cb <- stats::vcov(model)[cb_nms, cb_nms]
-    mc_draws <- MASS::mvrnorm(nsim, coef_cb, vcov_cb)
-    colnames(mc_draws) <- cb_nms
+    draws <- matrix(MASS::mvrnorm(nsim, coef_cb, vcov_cb), nrow = nsim)
   } else if (nsim > 0L) {
     cli::cli_alert_warning(.mdafl("warn_mc_fallback", lang))
+  }
+  component <- function(range) {
+    .saf_component(cb, history, cases, cen, range, coef_cb, vcov_cb, draws, alpha)
   }
 
   # -- 1. Total AF/AN ----------------------------------------------------------
   if (verbose)
     cli::cli_alert_info(.mdafl("step_total", lang, nsim = nsim))
 
-  tot  <- .saf_component(x, cases, cen, n_cases, cb, model,
-                         range = NULL, rr_obs, rr_obs_lo, rr_obs_hi,
-                         mc_draws, alpha)
+  tot  <- component(NULL)
 
   # -- 2. Heat / cold split ----------------------------------------------------
   if (verbose)
@@ -260,12 +285,8 @@ sus_mod_af <- function(
       .mdafl("step_components", lang, thr = round(cen, 2L))
     )
 
-  heat <- .saf_component(x, cases, cen, n_cases, cb, model,
-                         range = c(cen, Inf), rr_obs, rr_obs_lo, rr_obs_hi,
-                         mc_draws, alpha)
-  cold <- .saf_component(x, cases, cen, n_cases, cb, model,
-                         range = c(-Inf, cen), rr_obs, rr_obs_lo, rr_obs_hi,
-                         mc_draws, alpha)
+  heat <- component(c(cen, Inf))
+  cold <- component(c(-Inf, cen))
 
   total_tbl <- tibble::tibble(
     component = c("total", "heat", "cold"),
@@ -292,12 +313,8 @@ sus_mod_af <- function(
     q     <- pred_at[[i]]
     qh    <- as.numeric(qtl_hot[[i]])
     qc    <- as.numeric(qtl_cold[[i]])
-    hot_c <- .saf_component(x, cases, cen, n_cases, cb, model,
-                             c(qh, Inf),  rr_obs, rr_obs_lo, rr_obs_hi,
-                             mc_draws, alpha)
-    cld_c <- .saf_component(x, cases, cen, n_cases, cb, model,
-                             c(-Inf, qc), rr_obs, rr_obs_lo, rr_obs_hi,
-                             mc_draws, alpha)
+    hot_c <- component(c(qh, Inf))
+    cld_c <- component(c(-Inf, qc))
     tibble::tibble(
       component      = c("hot",  "cold"),
       quantile_prob  = c(q,      1 - q),
@@ -319,9 +336,7 @@ sus_mod_af <- function(
   # -- 4. Custom range ---------------------------------------------------------
   custom_tbl <- NULL
   if (!is.null(range)) {
-    cust <- .saf_component(x, cases, cen, n_cases, cb, model,
-                           range, rr_obs, rr_obs_lo, rr_obs_hi,
-                           mc_draws, alpha)
+    cust <- component(range)
     custom_tbl <- tibble::tibble(
       range_lo = range[[1L]], range_hi = range[[2L]],
       af    = cust$af, af_lo = cust$lo,    af_hi = cust$hi,
@@ -331,7 +346,7 @@ sus_mod_af <- function(
   }
 
   # -- 5. Daily obs-level AN (for mapping / temporal breakdown) ----------------
-  an_daily <- cases * (1 - 1 / rr_obs)
+  an_daily <- tot$daily
   af_daily <- an_daily / cases
   af_daily[cases == 0L] <- NA_real_
 
@@ -385,7 +400,8 @@ sus_mod_af <- function(
         nsim        = nsim,
         alpha       = alpha,
         by          = by,
-        ci_method   = if (!is.null(mc_draws)) "monte_carlo" else "delta",
+        residual_autocorr = autocorr,
+        ci_method   = if (!is.null(draws)) "monte_carlo" else "delta",
         call_time   = Sys.time()
       )
     ),
@@ -398,101 +414,110 @@ sus_mod_af <- function(
 # INTERNAL HELPERS
 # =============================================================================
 
-#' Compute AF, AN and CI for one exposure range
+# Cross-basis coefficients, not covariates that happen to start with "cb"
+#' @noRd
+.dlnm_coef_names <- function(model) {
+  grep("^cb(v[0-9]+\\.l[0-9]+)?$", names(stats::coef(model)), value = TRUE)
+}
+
+#' Exposure history of each modelled day: one column per lag, from 0
+#' @keywords internal
+#' @noRd
+.dlnm_history <- function(fit) {
+  lags <- seq(0L, fit$meta$lag_max)
+  as.matrix(fit$data_daily[paste0(fit$meta$climate_col, "_lag", lags)])
+}
+
+#' Matrix giving the log-RR of each day from its own exposure history
 #'
-#' When mc_draws is non-NULL (MASS available), uses MC CI. Otherwise uses
-#' delta-method bounds from the pre-computed crosspred.
+#' `X %*% coef` is the sum over lags of `f(x[t - l], l) - f(cen, l)`, which equals
+#' `dlnm::crosspred(at = history)$allfit`. It is linear in the coefficients, so
+#' one matrix serves the estimate, its variance and every simulation.
+#' Exposures outside `range` are taken as `cen`, i.e. they add no risk.
 #'
 #' @keywords internal
 #' @noRd
-.saf_component <- function(x, cases, cen, n_cases, cb, model,
-                            range, rr_obs, rr_obs_lo, rr_obs_hi,
-                            mc_draws, alpha) {
-
-  in_range <- if (is.null(range)) {
-    rep(TRUE, length(x))
-  } else {
-    x >= range[[1L]] & x <= range[[2L]]
+.dlnm_history_matrix <- function(cb, history, cen, range = NULL) {
+  basis <- function(x, arg) {
+    unclass(do.call(dlnm::onebasis, c(list(x = x), attr(cb, arg))))
   }
-
-  # Point estimate
-  an_i   <- cases * (1 - 1 / rr_obs)
-  an_i[!in_range] <- 0
-  an_pt  <- sum(an_i, na.rm = TRUE)
-  af_pt  <- an_pt / n_cases
-
-  # CI: Monte Carlo or delta method
-  if (!is.null(mc_draws)) {
-    cb_nms <- colnames(mc_draws)
-    af_sim <- vapply(seq_len(nrow(mc_draws)), function(s) {
-      m_s <- model
-      m_s$coefficients[cb_nms] <- mc_draws[s, ]
-      p_s   <- dlnm::crosspred(cb, m_s, at = x, cen = cen)
-      rr_s  <- as.numeric(p_s$allRRfit)
-      an_s  <- cases * (1 - 1 / rr_s)
-      an_s[!in_range] <- 0
-      sum(an_s, na.rm = TRUE) / n_cases
-    }, numeric(1L))
-
-    af_lo <- as.numeric(stats::quantile(af_sim, alpha / 2,     na.rm = TRUE))
-    af_hi <- as.numeric(stats::quantile(af_sim, 1 - alpha / 2, na.rm = TRUE))
-    an_lo <- af_lo * n_cases
-    an_hi <- af_hi * n_cases
-
-  } else {
-    # Delta-method fallback: use crosspred pointwise bounds
-    an_lo_i <- cases * (1 - 1 / rr_obs_hi)
-    an_hi_i <- cases * (1 - 1 / rr_obs_lo)
-    an_lo_i[!in_range] <- 0
-    an_hi_i[!in_range] <- 0
-    an_lo_raw <- sum(an_lo_i, na.rm = TRUE)
-    an_hi_raw <- sum(an_hi_i, na.rm = TRUE)
-    # Ensure ordering (RR < 1 inverts the bounds)
-    an_lo <- min(an_lo_raw, an_hi_raw)
-    an_hi <- max(an_lo_raw, an_hi_raw)
-    af_lo <- an_lo / n_cases
-    af_hi <- an_hi / n_cases
-  }
-
-  list(af = af_pt, lo = af_lo, hi = af_hi, an = an_pt, an_lo = an_lo, an_hi = an_hi)
+  # cen goes with the exposures: some bases depend on having several values
+  var_basis <- basis(c(as.numeric(history), cen), "argvar")
+  lag_basis <- basis(seq(attr(cb, "lag")[1], attr(cb, "lag")[2]), "arglag")
+  last <- nrow(var_basis)
+  keep <- if (is.null(range)) 1 else history >= range[[1L]] & history <= range[[2L]]
+  # same column order as crossbasis(): v1.l1, v1.l2, ..., v2.l1, ...
+  do.call(cbind, lapply(seq_len(ncol(var_basis)), function(v) {
+    effect <- matrix(var_basis[-last, v] - var_basis[last, v], nrow(history))
+    (effect * keep) %*% lag_basis
+  }))
 }
 
+#' AF, AN and CI attributable to exposures in `range`
+#'
+#' Backward perspective (Gasparrini & Leone, 2014): the cases of day t are
+#' attributed to the exposures of days t, t-1, ..., t-L. CI from the simulated
+#' coefficients (`draws`) or, without them, from the delta-method bounds.
+#'
+#' @keywords internal
+#' @noRd
+.saf_component <- function(cb, history, cases, cen, range, coef_cb, vcov_cb, draws, alpha) {
+  n_cases <- sum(cases, na.rm = TRUE)
+  design  <- .dlnm_history_matrix(cb, history, cen, range)
+  log_rr  <- drop(design %*% coef_cb)
+  daily   <- cases * (1 - exp(-log_rr))
+  if (!is.null(draws)) {
+    has   <- which(cases > 0)
+    total <- colSums(cases[has] * (1 - exp(-tcrossprod(design[has, , drop = FALSE], draws))))
+    bounds <- as.numeric(stats::quantile(total, c(alpha / 2, 1 - alpha / 2), na.rm = TRUE))
+  } else {
+    # delta method: the variance of the sum, not the sum of the daily bounds
+    gradient <- colSums(cases * exp(-log_rr) * design)
+    se <- sqrt(drop(gradient %*% vcov_cb %*% gradient))
+    bounds <- sum(daily) + c(-1, 1) * stats::qnorm(1 - alpha / 2) * se
+  }
+  an <- sum(daily, na.rm = TRUE)
+  list(af = an / n_cases, lo = bounds[1] / n_cases, hi = bounds[2] / n_cases,
+       an = an, an_lo = bounds[1], an_hi = bounds[2], daily = daily)
+}
+
+
+# Period of each date. December belongs to the summer (DJF) of the next year
+#' @noRd
+.mod_period_key <- function(dates, by) {
+  year  <- as.integer(format(dates, "%Y"))
+  month <- as.integer(format(dates, "%m"))
+  switch(by,
+    year   = tibble::tibble(year = year),
+    month  = tibble::tibble(year = year, month_num = month),
+    season = tibble::tibble(
+      year   = year + (month == 12L),
+      season = c("DJF", "MAM", "JJA", "SON")[(month %% 12L) %/% 3L + 1L]
+    )
+  )
+}
 
 #' Temporal period breakdown of AN/AF (point estimates)
 #' @keywords internal
 #' @noRd
 .saf_by_period <- function(daily_tbl, by) {
-
-  dt <- daily_tbl |>
-    dplyr::mutate(
-      year      = as.integer(format(date, "%Y")),
-      month_num = as.integer(format(date, "%m")),
-      season    = dplyr::case_when(
-        month_num %in% c(12L, 1L, 2L)  ~ "DJF",
-        month_num %in% c(3L, 4L, 5L)   ~ "MAM",
-        month_num %in% c(6L, 7L, 8L)   ~ "JJA",
-        month_num %in% c(9L, 10L, 11L) ~ "SON",
-        .default = NA_character_
-      )
-    )
-
-  group_col <- switch(by,
-    year   = "year",
-    month  = c("year", "month_num"),
-    season = c("year", "season")
-  )
+  key <- .mod_period_key(daily_tbl$date, by)
+  group_col <- names(key)
+  dt <- dplyr::bind_cols(daily_tbl, key)
 
   dt |>
     dplyr::summarise(
       .by    = dplyr::all_of(group_col),
-      cases  = sum(cases, na.rm = TRUE),
-      an     = round(sum(an, na.rm = TRUE), 1L),
-      af     = dplyr::if_else(
-        sum(cases, na.rm = TRUE) > 0L,
-        sum(an, na.rm = TRUE) / sum(cases, na.rm = TRUE),
-        NA_real_
-      ),
-      af_pct = round(af * 100, 2L)
+      n      = sum(cases, na.rm = TRUE),
+      total  = sum(an, na.rm = TRUE)
+    ) |>
+    dplyr::mutate(
+      cases  = n,
+      an     = round(total, 1L),
+      af     = dplyr::if_else(n > 0, total / n, NA_real_),
+      af_pct = round(af * 100, 2L),
+      n      = NULL,
+      total  = NULL
     ) |>
     dplyr::arrange(dplyr::across(dplyr::all_of(group_col)))
 }
@@ -518,6 +543,9 @@ print.climasus_af <- function(x, ...) {
   cat(sprintf("  Threshold    : %.3f (heat/cold split)\n", m$threshold))
   cat(sprintf("  CI method    : %s  |  nsim: %d  |  alpha: %.3f\n\n",
               m$ci_method, m$nsim, m$alpha))
+
+  if (isTRUE(m$residual_autocorr))
+    cat("  WARNING: residual autocorrelation, intervals are too narrow\n\n")
 
   t <- x$total
   cat(sprintf("  %-9s  %s\n", "Component",

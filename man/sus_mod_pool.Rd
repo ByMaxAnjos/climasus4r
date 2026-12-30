@@ -18,11 +18,11 @@ sus_mod_pool(
 \arguments{
 \item{fits}{A list of \code{climasus_dlnm} objects from \code{\link[=sus_mod_dlnm]{sus_mod_dlnm()}}, one per
 city or region, e.g. \code{list(manaus = fit1, belem = fit2)}. Names become the
-city labels; if unnamed (or any name is empty) cities are labelled
-\code{"city_1"}, \code{"city_2"}, ... Errors if empty, not a list, or if any
-element is not a \code{climasus_dlnm}; a single fit only warns (meta-analysis
-needs >= 2). All fits must share the same \code{climate_col}, \code{argvar},
-\code{arglag} and \code{lag_max} (incompatible fits error).}
+city labels and must be unique; fits without a name are labelled by
+position (\code{"city_1"}, \code{"city_2"}, ...). Errors if there are fewer than 2
+fits or if any element is not a \code{climasus_dlnm}. All fits must share the
+same \code{climate_col}, \code{lag_max} and cross-basis, including the position of the
+knots and boundary knots (incompatible fits error). See \strong{Common basis}.}
 
 \item{exposure_range}{Numeric vector of length 2, \code{c(min, max)} in the
 units of the climate variable (e.g. \code{c(15, 40)} degrees C), defining the
@@ -36,7 +36,8 @@ the exposure range. Default \code{100L}.}
 \code{c(0.75, 0.95, 0.99)}, giving the percentiles (of the pooled observed
 exposure) reported in \verb{$exposure_response}. Default
 \code{c(0.75, 0.90, 0.95, 0.99)}. \verb{$lag_response} and \verb{$city_table} are
-always evaluated at the 75th percentile.}
+always evaluated at the 75th percentile of that same pooled exposure. The
+RRs are computed at the exact percentile, not at the nearest grid point.}
 
 \item{blup}{Logical scalar. Compute city-specific BLUP predictions
 (requires >= 2 cities; skipped otherwise)? Default \code{TRUE}.}
@@ -57,16 +58,21 @@ A \code{climasus_pool} list with components:
 \item{\code{mvmeta_fit}}{The raw \code{mvmeta} model object.}
 \item{\code{pooled_pred}}{\code{dlnm::crosspred} object with pooled coefficients.}
 \item{\code{exposure_response}}{Tibble of pooled RR at quantile grid points.}
+\item{\code{exposure_curve}}{Tibble with the pooled curve on the \code{n_grid}
+points: \code{exposure}, \code{rr}, \code{lo}, \code{hi}.}
 \item{\code{lag_response}}{Tibble of pooled RR by lag at the 75th percentile exposure.}
 \item{\code{blup_preds}}{Named list of city-specific BLUP \code{crosspred} objects
 (when \code{blup = TRUE}).}
 \item{\code{city_table}}{Tibble with one row per city showing city-specific
-and BLUP-adjusted RRs at the 75th percentile.}
-\item{\code{heterogeneity}}{Tibble with Cochran Q, df, p-value, and I^2
-statistics.}
+and BLUP-adjusted RRs (95\% CI) at the 75th percentile of the pooled
+exposure, against the pooled reference.}
+\item{\code{heterogeneity}}{Tibble with the multivariate Cochran Q (all
+coefficients together, around the fixed-effects estimate), df, p-value,
+and I^2.}
 \item{\code{meta}}{List of metadata: \code{climate_col}, \code{outcome_col}, \code{lag_max},
 \code{n_cities}, \code{city_names}, \code{method}, \code{argvar}, \code{arglag}, \code{ref_value},
-\code{pred_at}, \code{call_time}.}
+\code{expo_grid}, \code{pred_at}, \code{p75} (pooled RR at the 75th percentile),
+\code{call_time}.}
 }
 }
 \description{
@@ -99,6 +105,31 @@ BLUPs shrink city-specific estimates toward the pooled mean:
   (\hat{\boldsymbol{\theta}}_i - \hat{\boldsymbol{\theta}})}
 }
 
+\section{Common basis}{
+
+Coefficients can only be averaged if they multiply the same basis functions.
+\code{argvar = list(fun = "ns", df = 4)}, the default of \code{\link[=sus_mod_dlnm]{sus_mod_dlnm()}}, places
+the knots at the quantiles of each city's own exposure, so the bases differ
+and pooling is refused. Give every city the same knots instead, e.g.
+\code{argvar = list(fun = "ns", knots = c(20, 24, 27), Boundary.knots = c(8, 38))}.
+The error message suggests values taken from the pooled exposure.
+}
+
+\section{Reference and extrapolation}{
+
+Every RR of the result (pooled, city-specific and BLUP) compares the same two
+exposures: the percentile against the median of the exposures of all cities
+together (\code{meta$ref_value}), in which longer series weigh more. For this
+reason \verb{$city_table$rr} differs from the RR printed by \code{\link[=sus_mod_dlnm]{sus_mod_dlnm()}}, which
+uses the median and percentile of the city. In a city that never observed
+one of these exposures, the RR is an extrapolation of its curve.
+
+All cross-basis coefficients are pooled, with an unstructured \eqn{\Psi} that
+has \eqn{p(p+1)/2} parameters. With few cities \eqn{\Psi} is poorly estimated and
+the 95\% intervals cover less than 95\% (about 85-90\% in simulations with 6 to 12
+cities and 8 coefficients): check \code{summary()} and prefer small bases.
+}
+
 \examples{
 \dontrun{
 fits <- list(
@@ -111,6 +142,15 @@ print(pool)
 plot_pool <- sus_mod_plot_dlnm(pool, lang = "en")
 }
 
+}
+\references{
+Gasparrini, A., Armstrong, B., & Kenward, M.G. (2012). Multivariate
+meta-analysis for non-linear and other multi-parameter associations.
+\emph{Statistics in Medicine}, 31(29), 3821-3839. \doi{10.1002/sim.5471}
+
+Gasparrini, A., & Armstrong, B. (2013). Reducing and meta-analysing estimates
+from distributed lag non-linear models. \emph{BMC Medical Research Methodology},
+13, 1. \doi{10.1186/1471-2288-13-1}
 }
 \seealso{
 \code{\link[=sus_mod_dlnm]{sus_mod_dlnm()}}, \code{\link[=sus_mod_sensitivity]{sus_mod_sensitivity()}}, \code{\link[=sus_mod_plot_dlnm]{sus_mod_plot_dlnm()}}

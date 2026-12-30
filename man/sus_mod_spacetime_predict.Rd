@@ -35,17 +35,17 @@ is supplied (error otherwise); negative or \code{NA} errors.}
 
 \item{covariates_new}{Named list of covariate overrides for scenarios, e.g.
 \code{list(temp_mean = newdata$temp_mean + 2)}. Each element is a scalar
-(recycled) or a vector of length \code{nrow(newdata)}; applied after
+(recycled) or, with \code{newdata}, a vector of length \code{nrow(newdata)}; applied after
 \code{newdata} columns are read and may stand in for missing columns.
 Default \code{NULL} (no overrides).}
 
 \item{include_ci}{Logical scalar. \code{TRUE} (default) adds 95\% approximate
-credible limits (\code{pred_lower95}, \code{pred_upper95}) using a diagonal
-variance propagation of \code{fit$fixed}, \code{fit$spatial_re} and
-\code{fit$temporal_re} standard deviations.}
+credible limits of the risk (\code{pred_lower95}, \code{pred_upper95}); see
+\strong{Algorithm}.}
 
 \item{return_samples}{Logical scalar. \code{TRUE} requests raw INLA posterior
-samples (1000 draws) and adds \verb{$samples}. It requires \code{fit$inla_fit},
+samples (1000 draws) of the fitted model, not of \code{newdata}, and adds
+\verb{$samples}. It requires \code{fit$inla_fit},
 which \code{\link[=sus_mod_spacetime_bayes]{sus_mod_spacetime_bayes()}} does not currently store, so it
 errors for fits from that function. Needs \pkg{INLA}. Default \code{FALSE}.}
 
@@ -83,33 +83,47 @@ higher?").
 
 
 Because re-running INLA for new data is computationally expensive, this
-function uses an \strong{approximate linear-predictor approach}:
+function builds the linear predictor from stored posterior summaries:
 \enumerate{
-\item Extract posterior mean fixed effects \eqn{\hat{\beta}} and their standard
-deviations \eqn{\sigma_\beta} from \code{fit$fixed}.
-\item For new covariate matrix \eqn{X_{\text{new}}}, compute the fixed-effect
-contribution: \eqn{\eta^{(f)} = X_{\text{new}} \hat{\beta}}.
-\item Spatial random effect: reuse \code{fit$spatial_re} for municipalities present
-in the fitted model. For municipalities not in the training data, the
-spatial random effect is set to \code{NA} with a warning.
-\item Temporal random effect: for in-sample time points, reuse the
-\code{psi_mean} (or \code{gamma_mean}) column of \code{fit$temporal_re}. For future
-periods (\code{horizon > 0}), extrapolate using the last
-observed increment (RW1: repeat last increment; RW2: project second
-differences) with uncertainty propagation.
-\item Full linear predictor: \eqn{\hat{\eta} = \eta^{(f)} + \phi_i + \gamma_t}.
-\item Variance propagation:
-\deqn{\text{Var}(\hat{\eta}) \approx x^T V_\beta x + \sigma^2_\phi + \sigma^2_\gamma}
-where \eqn{V_\beta = \text{diag}(\sigma_\beta^2)} (diagonal approximation).
-\item Point prediction: \eqn{\hat{\mu} = \exp(\hat{\eta})} (Poisson / NB) or
-\eqn{\hat{\mu} = \hat{\eta}} (Gaussian).
-\item 95\% credible interval:
-\eqn{\exp(\hat{\eta} \pm 1.96 \sqrt{\text{Var}(\hat{\eta})})}.
+\item Point value: \eqn{\hat{\eta} = x^{\top}\hat{\beta} + \hat{\phi}_i +
+   \hat{\psi}_t + \hat{\delta}_{it}}, from posterior means. The interaction
+enters only if the model has one.
+\item Municipalities not in the fitted model get \code{NA}, with a warning.
+\item Periods after the last fitted one: \code{"rw1"} keeps the last level; \code{"rw2"}
+continues the last increment; \code{"ar1"} decays to zero as \eqn{\rho^h};
+\code{"iid_time"} returns to zero. Interactions of type II and IV keep their
+last value in each municipality; I and III return to zero.
+\item Variance: the joint posterior covariance of intercept, covariates and
+temporal effects is used when the fit stores it, plus the
+variances of \eqn{\phi_i} and \eqn{\delta_{it}} (assumed independent of
+the rest) and, ahead of the sample, the innovation variance of the temporal
+model: \eqn{h\sigma^2} (RW1), \eqn{\sigma^2\sum_{j=1}^{h} j^2} (RW2),
+\eqn{\sigma^2(1-\rho^{2h})} (AR1), \eqn{\sigma^2} (IID).
+\item Result: \eqn{\exp(\hat{\eta})} for Poisson / negative binomial,
+the inverse logit for binomial, \eqn{\hat{\eta}} for Gaussian, with 95\%
+limits at \eqn{\hat{\eta} \pm 1.96\,\text{sd}} on the link scale.
 }
 
-\strong{Important}: this is an approximation. For exact posterior predictive
-distributions, re-run \code{\link[=sus_mod_spacetime_bayes]{sus_mod_spacetime_bayes()}} with the full dataset
-including future periods.
+\strong{Scale}: the offset is not included. With \code{offset} in the fit, \code{pred_mean}
+is the relative risk (expected counts) or the rate (population); multiply it
+and its limits by the future offset to obtain expected counts. \code{pred_mean} is
+\eqn{\exp(E[\eta])}, close to the posterior median, so it is slightly lower
+than \code{fit$rr$rr_mean}, the posterior mean of \eqn{\exp(\eta)}.
+
+\strong{Intervals}: they are credible intervals for the risk (the mean), not
+predictive intervals for observed counts, which also carry Poisson or
+negative binomial variation and are wider.
+
+For periods and covariates already in the fit, \code{fit$rr} holds the exact
+limits; those given here are somewhat wider.
+
+\strong{Covariates ahead}: with \code{horizon}, each covariate keeps its last observed
+value. For seasonal climate variables this is rarely adequate; supply
+\code{newdata} with projected values.
+
+\strong{Important}: this is an approximation. For the exact posterior, re-run
+\code{\link[=sus_mod_spacetime_bayes]{sus_mod_spacetime_bayes()}} with the future periods added to the data and
+\code{NA} in the outcome.
 }
 
 \section{Covariate override (scenario analysis)}{
@@ -122,7 +136,7 @@ including future periods.
 
 Overrides are applied to the resolved covariate matrix \strong{after} \code{newdata}
 columns are extracted, so they can reference vectors of length
-\code{nrow(newdata)}.
+\code{nrow(newdata)}. Names that are not covariates of the model error.
 }
 
 \examples{
@@ -132,7 +146,8 @@ library(climasus4r)
 # Assume `st_fit` is a climasus_spacetime_bayes object
 # fitted on monthly data for 2015-2020
 
-# 1. In-sample predictions for validation
+# 1. In-sample values (goodness of fit; not a validation, since the same data
+#    were used to fit the model). `training_data` needs `time_idx`.
 pred_insample <- sus_mod_spacetime_predict(
   fit     = st_fit,
   newdata = training_data,
@@ -166,7 +181,7 @@ for latent Gaussian models by using integrated nested Laplace approximations.
 Blangiardo, M., & Cameletti, M. (2015).
 \emph{Spatial and Spatio-temporal Bayesian Models with R-INLA}. Wiley.
 
-Held, L., & Schrödle, B. (2010). Posterior and cross-validatory predictive
+Held, L., Schrödle, B., & Rue, H. (2010). Posterior and cross-validatory predictive
 checks: a comparison of MCMC and INLA. In \emph{Statistical Modelling and
 Regression Structures} (pp. 91-110). Physica-Verlag HD.
 }

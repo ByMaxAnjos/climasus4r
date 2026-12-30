@@ -155,7 +155,7 @@ sus_grid_brdwgd <- function(
     rlang::check_installed("furrr", reason = "for parallel BR-DWGD processing")
     oplan <- future::plan(future::multisession, workers = as.integer(workers))
     on.exit(future::plan(oplan), add = TRUE)
-    map <- function(x, f) furrr::future_map(x, f, .options = furrr::furrr_options(seed = TRUE))
+    map <- function(x, f) furrr::future_map(x, f, .options = furrr::furrr_options(seed = TRUE, scheduling = Inf))
   }
 
   if (source == "grid") {

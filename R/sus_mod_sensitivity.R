@@ -3,8 +3,8 @@
 # Stratified Climate-Health Sensitivity Analysis from DLNM Fits
 #
 # Theory:
-#   Baccini et al. (2011, Epidemiology); Benmarhnia et al. (2015, Environ Health)
-#   Armstrong et al. (2017, Environ Epidemiol); Honda et al. (2014)
+#   Baccini et al. (2008, Epidemiology); Benmarhnia et al. (2016, EHP)
+#   Armstrong et al. (2019, EHP)
 # Input : named list of climasus_dlnm objects (one per stratum/subgroup)
 # Output: climasus_sensitivity object with per-stratum RRs, ranking, full ERCs
 # =============================================================================
@@ -64,10 +64,10 @@ utils::globalVariables(c(
     en = "Unsupported language {.val {lang}}. Using {.val pt}.",
     es = "Idioma {.val {lang}} no soportado. Usando {.val pt}."
   ),
-  warn_extrapolate = list(
-    pt = "Estrato {.val {stratum}}: percentil {q} ({exp_val}) fora da grade crosspred [{grid_min}, {grid_max}]. RR interpolado com extrapolacao.",
-    en = "Stratum {.val {stratum}}: percentile {q} ({exp_val}) outside crosspred grid [{grid_min}, {grid_max}]. RR extrapolated.",
-    es = "Estrato {.val {stratum}}: percentil {q} ({exp_val}) fuera de la grilla crosspred [{grid_min}, {grid_max}]. RR extrapolado."
+  warn_diff_lag = list(
+    pt = "Os estratos usam {.field lag_max} diferentes ({.val {lags}}): os RR acumulados cobrem janelas distintas e nao sao comparaveis.",
+    en = "The strata use different {.field lag_max} ({.val {lags}}): the cumulative RRs cover different windows and are not comparable.",
+    es = "Los estratos usan {.field lag_max} diferentes ({.val {lags}}): los RR acumulados cubren ventanas distintas y no son comparables."
   )
 )
 
@@ -105,23 +105,30 @@ utils::globalVariables(c(
 #'         - \hat{f}_s\!\left(x_{0,s},\, l\right)\right]\right\}}
 #'
 #' where \eqn{F_s^{-1}(q)} is the \eqn{q}-th quantile of the observed
-#' exposure distribution in stratum \eqn{s}. RRs are extracted by linear
-#' interpolation from the pre-computed `dlnm::crosspred` grid stored in
-#' each `climasus_dlnm` object — no re-fitting or additional `dlnm` calls
-#' are needed.
+#' exposure distribution in stratum \eqn{s}. RRs are computed at exactly these
+#' exposures from the coefficients of each fit; the models are not refitted.
+#'
+#' The percentiles and the reference belong to each stratum. When strata have
+#' different exposures (e.g. municipalities) or references (e.g.
+#' `ref_value = "mmt"`), their RRs are different contrasts: to compare them, fit
+#' all strata with the same numeric `ref_value`.
 #'
 #' The **sensitivity index** for stratum \eqn{s} is defined as:
 #'
 #' \deqn{SI_s = \log RR_s(\texttt{hot\_percentile}) + \log RR_s(\texttt{cold\_percentile})}
 #'
-#' a combined measure of total climate-attributable vulnerability (heat + cold).
+#' an exploratory summary (heat + cold) without a confidence interval. A protective
+#' RR at one end cancels a harmful one at the other. The ranking uses the point
+#' estimates only and does not test whether the strata differ: overlapping
+#' intervals mean that the order may be due to chance.
 #'
 #' @param fits A list of at least 2 `climasus_dlnm` objects from
 #'   [sus_mod_dlnm()], one per stratum, e.g.
 #'   `list(elderly = fit1, adults = fit2)`. All must use the same
-#'   `climate_col` (error otherwise). If unnamed, strata are labelled
-#'   `"Stratum 1"`, `"Stratum 2"`, ... Errors if fewer than 2 fits or any
-#'   element is not a `climasus_dlnm`.
+#'   `climate_col` (error otherwise) and should use the same `lag_max` (warning
+#'   otherwise). Names must be unique; fits without a name are labelled by
+#'   position (`"Stratum 1"`, `"Stratum 2"`, ...). Errors if fewer than 2 fits or
+#'   any element is not a `climasus_dlnm`.
 #' @param hot_percentile Numeric scalar in (0, 1). Percentile of each
 #'   stratum's observed exposure used as the "hot" point, e.g. `0.95`.
 #'   Default `0.99`. Must be greater than `cold_percentile` (error otherwise).
@@ -159,17 +166,18 @@ utils::globalVariables(c(
 #'   }
 #'
 #' @references
-#' Baccini, M., et al. (2011). Heat effects on mortality in 15 European cities.
-#' *Epidemiology*, 22(1), 68-77. \doi{10.1097/EDE.0b013e3181fdcd5e}
+#' Baccini, M., et al. (2008). Heat effects on mortality in 15 European cities.
+#' *Epidemiology*, 19(5), 711-719. \doi{10.1097/EDE.0b013e318176bfcd}
 #'
-#' Benmarhnia, T., et al. (2015). A difference-in-differences approach to
+#' Benmarhnia, T., et al. (2016). A difference-in-differences approach to
 #' assess the effect of a heat action plan on heat-related mortality, and
 #' differences in effectiveness according to sex, age, and socioeconomic status.
 #' *Environmental Health Perspectives*, 124(11), 1694-1699.
-#' \doi{10.1289/ehp.1510173}
+#' \doi{10.1289/EHP203}
 #'
-#' Armstrong, B.G., et al. (2017). The role of humidity in associations of
-#' high temperature with mortality. *Epidemiology*, 28(6), 781-789.
+#' Armstrong, B., et al. (2019). The role of humidity in associations of high
+#' temperature with mortality: a multicountry, multicity study. *Environmental
+#' Health Perspectives*, 127(9), 097007. \doi{10.1289/EHP5430}
 #'
 #' @examples
 #' \dontrun{
@@ -218,23 +226,21 @@ sus_mod_sensitivity <- function(
   if (!is.list(fits) || length(fits) < 2L)
     cli::cli_abort(.snsl("err_empty", lang))
 
-  bad <- names(fits)[!vapply(fits, inherits, logical(1L), "climasus_dlnm")]
-  if (length(bad) > 0L) {
-    if (is.null(names(fits))) bad <- paste0("[[", which(!vapply(fits, inherits, logical(1L), "climasus_dlnm")), "]]")
-    cli::cli_abort(.snsl("err_not_dlnm", lang, bad = paste(bad, collapse = ", ")))
-  }
+  names(fits) <- stratum_names <- .mc_names(fits, lang, prefix = "Stratum ")
 
-  # Auto-name if unnamed
-  if (is.null(names(fits))) names(fits) <- paste0("Stratum ", seq_along(fits))
-  stratum_names <- names(fits)
+  bad <- stratum_names[!vapply(fits, inherits, logical(1L), "climasus_dlnm")]
+  if (length(bad) > 0L) cli::cli_abort(.snsl("err_not_dlnm", lang))
+
   n_strata      <- length(fits)
 
   # 3. All fits must use the same climate variable
   clim_cols <- vapply(fits, function(f) f$meta$climate_col, character(1L))
-  if (length(unique(clim_cols)) > 1L) {
-    cli::cli_abort(.snsl("err_diff_clim", lang, vars = paste(unique(clim_cols), collapse = ", ")))
-  }
+  vars <- unique(clim_cols)
+  if (length(vars) > 1L) cli::cli_abort(.snsl("err_diff_clim", lang))
   climate_col <- clim_cols[[1L]]
+
+  lags <- unique(vapply(fits, function(f) as.numeric(f$meta$lag_max), numeric(1L)))
+  if (length(lags) > 1L) cli::cli_alert_warning(.snsl("warn_diff_lag", lang))
 
   # 4. Validate percentiles
   if (!is.numeric(hot_percentile)  || hot_percentile  <= 0 || hot_percentile  >= 1 ||
@@ -252,6 +258,9 @@ sus_mod_sensitivity <- function(
   # 6. Extract full ERCs (100-point grid)
   if (verbose) cli::cli_alert_info(.snsl("step_extract", lang))
 
+  # CI level comes from `alpha`, not from the level each model was fitted with
+  z_crit <- stats::qnorm(1 - alpha / 2)
+
   stratum_curves <- purrr::imap(fits, function(fit, nm) {
     pred <- fit$pred
     tibble::tibble(
@@ -259,69 +268,42 @@ sus_mod_sensitivity <- function(
       label    = labels[[nm]],
       exposure = as.numeric(pred$predvar),
       rr       = as.numeric(pred$allRRfit),
-      rr_lo    = as.numeric(pred$allRRlow),
-      rr_hi    = as.numeric(pred$allRRhigh)
+      rr_lo    = exp(as.numeric(pred$allfit) - z_crit * as.numeric(pred$allse)),
+      rr_hi    = exp(as.numeric(pred$allfit) + z_crit * as.numeric(pred$allse))
     )
   }) |> purrr::list_rbind()
 
   # 7. Extract RR at hot and cold percentiles per stratum
-  hot_pct_label  <- as.integer(round(hot_percentile  * 100))
-  cold_pct_label <- as.integer(round(cold_percentile * 100))
+  hot_pct_label  <- signif(hot_percentile  * 100, 6)
+  cold_pct_label <- signif(cold_percentile * 100, 6)
 
   if (verbose)
     cli::cli_alert_info(.snsl("step_compare", lang,
                               hot_pct  = hot_pct_label,
                               cold_pct = cold_pct_label))
 
-  z_crit <- stats::qnorm(1 - alpha / 2)
-
   rr_rows <- purrr::imap(fits, function(fit, nm) {
-    lag0_col  <- paste0(climate_col, "_lag0")
-    expo_vals <- fit$data_daily[[lag0_col]]
+    expo_vals <- fit$data_daily[[paste0(climate_col, "_lag0")]]
+    probs     <- c(hot_percentile, cold_percentile)
+    exposure  <- as.numeric(stats::quantile(expo_vals, probs = probs, na.rm = TRUE))
+    ref_x     <- as.numeric(fit$meta$ref_value)
+    cb_nms    <- .dlnm_coef_names(fit$model)
 
-    hot_x  <- as.numeric(stats::quantile(expo_vals, probs = hot_percentile,  na.rm = TRUE))
-    cold_x <- as.numeric(stats::quantile(expo_vals, probs = cold_percentile, na.rm = TRUE))
-    ref_x  <- as.numeric(fit$meta$ref_value)
-
-    pred      <- fit$pred
-    grid_x    <- as.numeric(pred$predvar)
-    grid_rr   <- as.numeric(pred$allRRfit)
-
-    # CI from allRRlow/allRRhigh (already exp-scale)
-    grid_lo   <- as.numeric(pred$allRRlow)
-    grid_hi   <- as.numeric(pred$allRRhigh)
-
-    .interp <- function(x_at, q_label, comp) {
-      # Warn on extrapolation
-      if (x_at < min(grid_x) || x_at > max(grid_x)) {
-        cli::cli_alert_warning(.snsl("warn_extrapolate", lang,
-          stratum  = nm,
-          q        = q_label,
-          exp_val  = round(x_at, 2),
-          grid_min = round(min(grid_x), 2),
-          grid_max = round(max(grid_x), 2)
-        ))
-      }
-      rr_val <- stats::approx(grid_x, grid_rr, xout = x_at, rule = 2)$y
-      lo_val <- stats::approx(grid_x, grid_lo, xout = x_at, rule = 2)$y
-      hi_val <- stats::approx(grid_x, grid_hi, xout = x_at, rule = 2)$y
-
-      tibble::tibble(
-        stratum       = nm,
-        label         = labels[[nm]],
-        component     = comp,
-        quantile_prob = if (comp == "hot") hot_percentile else cold_percentile,
-        exposure      = x_at,
-        rr            = rr_val,
-        rr_lo         = lo_val,
-        rr_hi         = hi_val,
-        ref_exposure  = ref_x
-      )
-    }
-
-    dplyr::bind_rows(
-      .interp(hot_x,  hot_pct_label,  "hot"),
-      .interp(cold_x, cold_pct_label, "cold")
+    est <- .mc_rr_at(
+      fit$crossbasis, stats::coef(fit$model)[cb_nms],
+      stats::vcov(fit$model)[cb_nms, cb_nms, drop = FALSE],
+      at = exposure, cen = ref_x, ci.level = 1 - alpha
+    )
+    tibble::tibble(
+      stratum       = nm,
+      label         = labels[[nm]],
+      component     = c("hot", "cold"),
+      quantile_prob = probs,
+      exposure      = exposure,
+      rr            = est$rr,
+      rr_lo         = est$lo,
+      rr_hi         = est$hi,
+      ref_exposure  = ref_x
     )
   }) |> purrr::list_rbind()
 
@@ -330,8 +312,10 @@ sus_mod_sensitivity <- function(
 
   # 9. Report
   if (verbose && nrow(comparison) > 0L) {
-    top_h <- comparison$label[[1L]]
-    rr_h  <- round(comparison$hot_rr[[1L]], 3)
+    # the table is ordered by sensitivity_index, not by hot_rr
+    hot_ord <- comparison |> dplyr::arrange(dplyr::desc(hot_rr))
+    top_h <- hot_ord$label[[1L]]
+    rr_h  <- round(hot_ord$hot_rr[[1L]], 3)
     cold_ord <- comparison |> dplyr::arrange(dplyr::desc(cold_rr))
     top_c  <- cold_ord$label[[1L]]
     rr_c   <- round(cold_ord$cold_rr[[1L]], 3)
@@ -440,8 +424,8 @@ print.climasus_sensitivity <- function(x, ...) {
   cli::cli_h2("climasus_sensitivity")
   cli::cli_text("{.strong Climate variable}: {m$climate_col}")
   cli::cli_text("{.strong Strata}          : {m$n_strata}")
-  cli::cli_text("{.strong Hot percentile}  : p{as.integer(m$hot_percentile * 100)}")
-  cli::cli_text("{.strong Cold percentile} : p{as.integer(m$cold_percentile * 100)}")
+  cli::cli_text("{.strong Hot percentile}  : p{signif(m$hot_percentile * 100, 6)}")
+  cli::cli_text("{.strong Cold percentile} : p{signif(m$cold_percentile * 100, 6)}")
   cli::cli_rule()
 
   cli::cli_text("{.strong Sensitivity ranking (heat + cold combined):}")

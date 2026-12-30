@@ -289,7 +289,7 @@ seasonality **by design** (Maclure, 1991; Armstrong et al., 2014).
 |-----------|-----------|
 | `data` | `climasus_df` or `data.frame` with `date`, outcome, and exposure |
 | `outcome_col` / `exposure_col` | Outcome and exposure (no auto-detection) |
-| `stratum` | `"month"` (default), `"week"`, or an existing column |
+| `stratum` | `"month_dow"` (default: same weekday, month and year), `"month"`, `"week"`, or an existing column |
 | `lag` | Single integer lag or vector (moving average, e.g., `0:6`) |
 | `method` | `"conditional_poisson"` (default) or `"clogit"` |
 | `family` | `"quasipoisson"` (default) or `"poisson"` |

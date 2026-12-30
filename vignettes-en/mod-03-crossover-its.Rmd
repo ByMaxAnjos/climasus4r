@@ -315,7 +315,7 @@ Modeling function for the time-stratified case-crossover design. Accepts a `clim
 | `outcome_col` | `"n_obitos"` | Name of the outcome count column |
 | `exposure_col` | (required) | Name of the exposure column (e.g., `"tair_dry_bulb_c"`, `"pm25_mean"`) |
 | `covariates` | `NULL` | Additional confounders that vary within the stratum |
-| `stratum` | `"month"` | Type of time stratum: `"month"` (year-month strata, e.g., `"2014-10"`), `"week"` (ISO week), or the name of an existing column for custom strata |
+| `stratum` | `"month_dow"` | Type of time stratum: `"month_dow"` (year, month and weekday), `"month"` (year-month strata, e.g., `"2014-10"`), `"week"` (ISO week), or the name of an existing column for custom strata |
 | `lag` | `0L` | Lag(s) applied to the exposure; a vector means the average across the specified lags |
 | `method` | `"conditional_poisson"` | `"conditional_poisson"` (GLM with `factor(stratum_id)`) or `"clogit"` (`survival::clogit()`) |
 | `family` | `"quasipoisson"` | GLM family for `conditional_poisson`; ignored for `clogit` |

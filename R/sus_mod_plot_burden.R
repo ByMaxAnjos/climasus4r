@@ -343,16 +343,19 @@ sus_mod_plot_burden <- function(
   meta <- x$meta
 
   conc$rank_pct <- conc$rank / n * 100
+  conc <- dplyr::bind_rows(data.frame(rank_pct = 0, cumulative_pct = 0), conc)
 
   eq_df <- data.frame(rank_pct = c(0, 100), cumulative_pct = c(0, 100))
 
   # Trapezoidal Gini from the concentration data
-  gini <- if (n >= 2L) {
+  # (largest burden first: the curve is above the line of equality)
+  # undefined when some city has a negative burden
+  gini <- if (n >= 2L && all(diff(conc$cumulative_pct) >= 0) && isTRUE(all.equal(conc$cumulative_pct[n + 1L], 100, tolerance = 0.01))) {
     area_curve <- sum(
       diff(conc$rank_pct) *
-        (conc$cumulative_pct[-1L] + conc$cumulative_pct[-n]) / 2
+        (conc$cumulative_pct[-1L] + conc$cumulative_pct[-(n + 1L)]) / 2
     ) / 100
-    round((50 - area_curve) / 50, 3L)
+    round((area_curve - 50) / 50, 3L)
   } else {
     NA_real_
   }

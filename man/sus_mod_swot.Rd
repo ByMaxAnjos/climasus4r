@@ -29,19 +29,20 @@ exposure, sensitivity, and adaptive capacity indicators.}
 total, heat, and cold attributable fraction percentages.}
 
 \item{burden}{A \code{climasus_burden} object from \code{\link[=sus_mod_burden]{sus_mod_burden()}}, or \code{NULL}.
-Provides city-level ranked attributable numbers and fractions.}
+Provides the city rank and the attributable number (or the excess, when
+built from \code{\link[=sus_mod_excess]{sus_mod_excess()}} results).}
 
 \item{dlnm}{A \code{climasus_dlnm} object from \code{\link[=sus_mod_dlnm]{sus_mod_dlnm()}}, or \code{NULL}.
-Provides the heat exposure-response RR at the 95th percentile of
-temperature.}
+Provides the exposure-response RR at the 95th percentile of the exposure (or
+the closest one in \verb{$exposure_response}).}
 
 \item{sensitivity}{A \code{climasus_sensitivity} object from
 \code{\link[=sus_mod_sensitivity]{sus_mod_sensitivity()}}, or \code{NULL}. Provides stratum-level RR inequality
 and the maximum hot RR across strata.}
 
 \item{score_type}{Character scalar. Which scores to return: \code{"both"}
-(default), \code{"numeric"} (0-100 scores only), or \code{"categorical"}
-(category labels based on \code{breaks}).}
+(default) or \code{"categorical"} add the category labels based on \code{breaks} to the
+0-100 scores; \code{"numeric"} returns the scores only.}
 
 \item{breaks}{Numeric vector of strictly increasing cut-points in (0, 100)
 used to bin numeric scores, e.g. \code{c(25, 50, 75)} for four categories.
@@ -70,7 +71,7 @@ A \code{climasus_swot} list with:
 \item{\verb{$scores}}{Tibble. One row per entity with: \code{entity},
 \code{S_score}, \code{W_score}, \code{O_score}, \code{T_score} (numeric 0–100, \code{NA}
 when no indicators are available for a quadrant), \code{n_S}, \code{n_W},
-\code{n_O}, \code{n_T} (indicator counts). When \code{score_type} \eqn{\in}
+\code{n_O}, \code{n_T} (number of indicators with a value). When \code{score_type} \eqn{\in}
 \code{c("categorical","both")}: \code{S_cat}, \code{W_cat}, \code{O_cat}, \code{T_cat}.}
 \item{\verb{$indicators}}{Tibble (long). One row per
 (entity \eqn{\times} quadrant \eqn{\times} indicator): \code{entity},
@@ -91,21 +92,50 @@ categorical labels.
 \section{SWOT Quadrant Indicators}{
 \tabular{lll}{
    Quadrant \tab Meaning \tab Indicators from each input \cr
-   \strong{S} Strengths \tab Current protective factors \tab \code{adaptive_capacity_score} (VI), low total AF\% (af/burden), low burden rank \cr
+   \strong{S} Strengths \tab Current protective factors \tab \code{adaptive_capacity_score} (VI), low total AF\% (af), low burden rank (burden) \cr
    \strong{W} Weaknesses \tab Current vulnerabilities \tab \code{sensitivity_score} (VI), heat/cold AF\% (af), stratum RR inequality (sensitivity) \cr
    \strong{O} Opportunities \tab Intervention windows \tab Low VI percentile (VI), low current exposure (VI) \cr
    \strong{T} Threats \tab Climate-health risks \tab \code{exposure_score} + \code{vi_score} (VI), heat RR at P95 (dlnm), attributable number (burden), max stratum RR (sensitivity) \cr
 }
 
 
-All indicators are normalized to 0–100 within the supplied data. For
-\strong{Strength} and \strong{Opportunity} indicators the raw value is already oriented
-so that higher = better; for \strong{Weakness} and \strong{Threat} indicators, higher
-means worse. The quadrant score is the mean of available indicator scores.
+All indicators are put on a 0–100 scale (\code{norm_score}), by one of two rules:
+\itemize{
+\item relative to the cities supplied: the VI indicators, the burden rank and the
+attributable number (0 = lowest city, 100 = highest);
+\item on a fixed scale, chosen for communication and not taken from the
+literature: attributable fraction in \% (0–100, a protective, negative
+fraction counts as 0), RR (1 = 0, 3 or more = 100) and stratum RR ratio
+(1 = 0, 6 or more = 100).
+}
+
+For \strong{Strength} and \strong{Opportunity} indicators higher means better; for
+\strong{Weakness} and \strong{Threat} indicators, higher means worse. The quadrant score
+is the unweighted mean of the indicators available. The two rules are not on a
+common scale (real attributable fractions are usually below 10\%), so compare
+cities within a quadrant, not quadrants with each other. The scores are a
+communication aid, without uncertainty, and not an inferential result.
 
 When \code{vulnerability} and/or \code{burden} provide multi-city data, the SWOT is
-computed per city. Single-city inputs (\code{af}, \code{dlnm}, \code{sensitivity}) are
-broadcast to all detected entities and treated as shared context.
+computed per city; city names must be spelled alike in both. Single-city inputs
+(\code{af}, \code{dlnm}, \code{sensitivity}) are broadcast to all detected entities and treated
+as shared context: they do not help to tell the cities apart.
+}
+
+\section{Experimental}{
+
+
+This function is experimental: its results are for communication and
+discussion, not for inference or ranking in a publication, and the scores may
+change in future versions. The reasons:
+\itemize{
+\item the scales are conventions of this package, not taken from the literature
+(e.g. an RR of 3 is worth 100 points);
+\item indicators of different nature (percentages, ranks, relative risks) are
+averaged with equal weights;
+\item the exposure enters the Threats twice, directly and through the index;
+\item the scores carry no uncertainty.
+}
 }
 
 \examples{

@@ -315,7 +315,7 @@ Función de modelado para case-crossover estratificado por tiempo. Acepta `clima
 | `outcome_col` | `"n_obitos"` | Nombre de la columna de conteo del desenlace |
 | `exposure_col` | (obligatorio) | Nombre de la columna de exposición (ej.: `"tair_dry_bulb_c"`, `"pm25_mean"`) |
 | `covariates` | `NULL` | Factores de confusión adicionales que varían dentro del estrato |
-| `stratum` | `"month"` | Tipo de estrato temporal: `"month"` (estratos año-mes, e.g. `"2014-10"`), `"week"` (semana ISO), o nombre de columna existente para estratos personalizados |
+| `stratum` | `"month_dow"` | Tipo de estrato temporal: `"month_dow"` (año, mes y día de la semana), `"month"` (estratos año-mes, e.g. `"2014-10"`), `"week"` (semana ISO), o nombre de columna existente para estratos personalizados |
 | `lag` | `0L` | Rezago(s) aplicados a la exposición; vector = media de los lags especificados |
 | `method` | `"conditional_poisson"` | `"conditional_poisson"` (GLM con `factor(stratum_id)`) o `"clogit"` (`survival::clogit()`) |
 | `family` | `"quasipoisson"` | Familia GLM para `conditional_poisson`; ignorado en `clogit` |

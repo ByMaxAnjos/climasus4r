@@ -24,8 +24,8 @@ sus_mod_excess(
 \arguments{
 \item{data}{A \code{climasus_dlnm} object from \code{\link[=sus_mod_dlnm]{sus_mod_dlnm()}} (required for
 \code{method = "from_dlnm"}; its \verb{$data_daily} is used), or any \code{data.frame} /
-\code{climasus_df} / tibble with one row per day: a date column and a numeric
-count column. Rows are sorted by date; the code does not check the
+\code{climasus_df} / tibble with a date column and a numeric count column. Several
+rows per day (e.g. municipalities) are added up. Rows are sorted by date; the code does not check the
 pipeline stage, but daily aggregated data (see \code{\link[=sus_data_aggregate]{sus_data_aggregate()}}) is
 expected. Other classes error.}
 
@@ -57,18 +57,16 @@ are no control days and the call errors.}
 \item \code{"from_dlnm"}: counterfactual from a DLNM fit (\code{data} must be a
 \code{climasus_dlnm}; falls back to \code{"spline"} with a warning if \pkg{dlnm}
 is missing).
-\item \code{"spline"}: quasi-Poisson GLM with a natural spline on calendar date.
+\item \code{"spline"}: quasi-Poisson GLM with splines (see above).
 \item \code{"serfling"}: Serfling harmonic regression.
 }
 
 \code{NULL} picks \code{"from_dlnm"} for a \code{climasus_dlnm} and \code{"spline"} for a data
 frame. Other values error.}
 
-\item{dof_per_year}{Positive integer. Spline degrees of freedom per year
-of series (total df = \code{max(dof_per_year, round(dof_per_year * years))}).
-Default \code{8L}. Used only by \code{method = "spline"}, but the series-length
-check (at least \code{2 * df} control days, otherwise error) applies to both
-\code{"spline"} and \code{"serfling"}.}
+\item{dof_per_year}{Positive integer. Spline degrees of freedom per control
+year, or of the seasonal curve when the study days are outside the control
+period. Default \code{8L}. Used only by \code{method = "spline"}.}
 
 \item{harmonics}{Positive integer. Number of sine/cosine pairs of the Serfling
 model (e.g. \code{2L} = annual + semi-annual). Default \code{2L}. Used only by
@@ -79,13 +77,13 @@ model (e.g. \code{2L} = annual + semi-annual). Default \code{2L}. Used only by
 \code{method = "from_dlnm"}.}
 
 \item{threshold_z}{Numeric scalar. A day is flagged \code{is_excess = TRUE} when
-its z-score \code{(observed - expected) / sqrt(expected)} exceeds this value.
+its z-score exceeds this value.
 Default \code{1.96} (one-sided ~97.5th percentile of N(0,1)). Independent of
 \code{alpha}.}
 
 \item{by}{Character scalar or \code{NULL} (default). Temporal grouping of
 \verb{$by_period}: \code{"year"}, \code{"month"} (year x month) or \code{"season"}
-(year x DJF/MAM/JJA/SON). \code{NULL} skips it. Other values error.}
+(DJF/MAM/JJA/SON; December counts in the summer of the next year). \code{NULL} skips it. Other values error.}
 
 \item{alpha}{Numeric scalar in (0, 1). Significance level for the CI of the
 expected counts (default \code{0.05} = 95\% CI).}
@@ -130,21 +128,32 @@ the \code{control_period}:
 
 \deqn{\log(\mu_t) = \alpha + f(t)}
 
-where \eqn{f(t)} is either a natural spline over calendar date (\code{"spline"})
-or a Serfling harmonic: \eqn{\beta_1 t + \beta_2 t^2 +
+where \eqn{f(t)} depends on the method. With \code{"spline"}, it is a natural spline
+over calendar date when the study days are inside the control period; when they
+are outside, which is the usual case, it is a periodic spline of the day of the
+year plus a linear trend (the trend needs two control years), because a
+calendar spline cannot be extrapolated. With \code{"serfling"} it is \eqn{\beta_1 t + \beta_2 t^2 +
 \sum_{k=1}^{H}[\gamma_k \sin(2\pi k t/365.25) + \delta_k \cos(2\pi k t/365.25)]}
-(\code{"serfling"}). Expected counts for the study period are predicted from
-this model.
+. Expected counts for the study period are predicted from this model. Days
+outside the control period need at least one full control year. The quadratic
+trend of \code{"serfling"} is unreliable far from the control period.
+
+\strong{Intervals.} \code{expected_lo}/\code{expected_hi}, for days, periods and the total, are
+for the expected mean (delta method): they leave out the natural variability of
+the counts and assume independent residuals. The z-score of each day includes
+that variability, the overdispersion and the uncertainty of the baseline.
 
 \strong{\code{"from_dlnm"} method}: Given a \code{climasus_dlnm} object, the counterfactual
 expected mortality without the climate-exposure effect is:
 
-\deqn{\hat\mu_t^{(0)} = \hat\mu_t / \widehat{RR}(x_t)}
+\deqn{\hat\mu_t^{(0)} = \hat\mu_t / \widehat{RR}_t}
 
-where \eqn{\hat\mu_t} are fitted values and \eqn{\widehat{RR}(x_t)} is the
-cumulative relative risk at the observed exposure \eqn{x_t} from
-\code{dlnm::crosspred()}. This yields the Gasparrini & Armstrong (2013)
-temperature-attributable excess.
+where \eqn{\hat\mu_t} are fitted values and \eqn{\widehat{RR}_t} is the
+relative risk of the exposures that occurred on day \eqn{t} and at every lag,
+against the reference. The excess (observed minus expected) also contains
+whatever the model does not explain, such as an outbreak, so it is not the
+burden attributable to the exposure: use \code{\link[=sus_mod_af]{sus_mod_af()}} for that. The model is
+fitted on the study days too, so it absorbs part of any excess.
 }
 
 \examples{

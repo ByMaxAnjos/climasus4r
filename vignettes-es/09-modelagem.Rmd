@@ -293,7 +293,7 @@ tendencia y la estacionalidad **por diseño** (Maclure, 1991; Armstrong et al.,
 |-----------|-----------|
 | `data` | `climasus_df` o `data.frame` con `date`, desenlace y exposición |
 | `outcome_col` / `exposure_col` | Desenlace y exposición (sin autodetección) |
-| `stratum` | `"month"` (predeterminado), `"week"` o columna existente |
+| `stratum` | `"month_dow"` (predeterminado: mismo día de la semana, mes y año), `"month"`, `"week"` o columna existente |
 | `lag` | Rezago entero único o vector (media móvil, ej.: `0:6`) |
 | `method` | `"conditional_poisson"` (predeterminado) o `"clogit"` |
 | `family` | `"quasipoisson"` (predeterminado) o `"poisson"` |

@@ -1,5 +1,38 @@
 # climasus4r (development)
 
+## Modelling functions: results change
+
+All `sus_mod_*` functions were compared with independent calculations and simulated data.
+Most could return wrong numbers without any message. **Run again any analysis made with an
+earlier version.** The main changes:
+
+* `sus_mod_af()`: each day was given the RR of another day. It now uses the backward
+  attributable risk of Gasparrini & Leone (2014) and takes seconds instead of hours.
+* `sus_mod_excess()`: `"spline"` could not predict outside the control period; intervals of
+  totals and z-scores corrected.
+* `sus_mod_dlnm()`: missing counts are no longer zeros; absent dates and residual
+  autocorrelation are always announced.
+* `sus_mod_spacetime_bayes()`: `offset` was ignored in every fit; interactions II-IV and
+  `"ar1"` now work. `sus_mod_spacetime_predict()` uses the interaction and the right forecast.
+* `sus_mod_spatial_moran()`, `sus_mod_spatial_reg()`, `sus_mod_spatial_bayes()`: data are matched
+  to `W` by municipality code, not by position.
+* `sus_mod_spatial_moran()`: local p-values are permutation ranks, valid for skewed outcomes.
+* `sus_mod_spatial_reg()`: total and indirect impacts corrected for styles other than `"W"`.
+* `sus_mod_spatial_scan()`: distances in metres instead of degrees.
+* `sus_mod_spatial_bayes()`: 100,000 iterations by default (was 10,000).
+* `sus_mod_pool()`, `sus_mod_metaregression()`: cities must share the same basis (`knots`);
+  otherwise an error suggests one. The metaregression p-value is a small-sample F test.
+* `sus_mod_casecrossover()`: the default `stratum` is `"month_dow"` (same weekday, month and
+  year; was `"month"`). Lags follow the calendar.
+* `sus_mod_burden()`, `sus_mod_sensitivity()`, `sus_mod_its()`, `sus_mod_ml()`,
+  `sus_mod_vulnerability_index()`: several corrections, see the help pages.
+* `sus_mod_swot()` is now marked as experimental.
+* `sus_climate_aggregate()`: accepts municipality grids (`sus_grid_*()`); missing days are `NA`,
+  not 0 mm; periods with less than `min_obs` of the days are `NA`; `"moving_window"` adds up
+  rainfall; `"seasonal"` is the last complete season before the event.
+
+## Other changes
+
 * `sus_spatial_join()` gains `sf_object`: `TRUE` returns an `sf` object. The default returns a
   `climasus_df` with the geometry column, for every `level`. Also fixes the warning
   "spatial = FALSE but object has geometry data".

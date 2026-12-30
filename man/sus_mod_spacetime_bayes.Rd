@@ -33,9 +33,11 @@ sus_mod_spacetime_bayes(
 one row per area-time cell. Must contain \code{code_muni} (IBGE code), the
 \code{outcome} column, the \code{time_col} column, every column in \code{covariates}
 and \code{offset}. The panel must be (nearly) balanced: a missing-cell
-fraction under 5\% only warns, larger gaps error. The number of unique
-\code{code_muni} must equal \code{W$n_regions}, and sorted \code{code_muni} order must
-match the region order of \code{W}.}
+fraction under 5\% only warns, larger gaps error; repeated cells error. The
+municipalities must be those of \code{W}; they are matched by code (6 or 7
+digits), so neither row order nor the region order of \code{W} matters. If \code{W}
+carries no codes, its regions are assumed to be in sorted \code{code_muni}
+order, with a warning.}
 
 \item{outcome}{Character scalar. Name of the response (count) column in
 \code{df}, e.g. \code{"deaths"}. \code{NA} values are passed to INLA as missing
@@ -46,12 +48,13 @@ with a \verb{$W} matrix or a \verb{$nb} neighbour list (used to build the INLA
 graph). Errors otherwise.}
 
 \item{time_col}{Character scalar. Name of the time column in \code{df}: \code{Date}
-or \code{POSIXt} (grouped by \code{time_unit}), numeric/integer (used as-is as the
-time key, \code{time_unit} ignored), or character/factor (each unique value is
-one period, sorted by factor level). Default \code{"date"}.}
+or \code{POSIXt} (grouped by \code{time_unit}), numeric/integer (integer time key,
+\code{time_unit} ignored; \code{YYYYMM} values are read as calendar months), or
+character/factor (each unique value is one period, sorted by factor level;
+absent periods cannot be detected). Default \code{"date"}.}
 
 \item{time_unit}{Character scalar. How \code{Date} values are grouped into
-periods: \code{"year"}, \code{"month"}, \code{"week"}, or \code{"auto"} (year if the range
+periods: \code{"year"}, \code{"month"}, \code{"week"} (ISO 8601), or \code{"auto"} (year if the range
 exceeds 2 years, month if over 60 days, otherwise week). The signature
 default is the first option, \code{"year"} (not \code{"auto"}). Ignored for
 non-date \code{time_col}.}
@@ -60,13 +63,17 @@ non-date \code{time_col}.}
 fixed effects, e.g. \code{c("temp_mean", "prec_total")}. \code{NULL} (default)
 fits an intercept-only fixed part. Missing columns error.}
 
-\item{offset}{Character scalar or \code{NULL}. Name of a population or expected
-counts column (natural scale, must be positive); entered as \code{log(offset)}.
-Default \code{NULL} (no offset).}
+\item{offset}{Character scalar or \code{NULL}. Name of an \strong{expected counts}
+column (natural scale, positive, no \code{NA}), e.g.
+\code{population * sum(deaths) / sum(population)}; the likelihood uses
+\code{log(offset)}. A population column is accepted, but \verb{$rr} is then a rate and
+thresholds around 1 are meaningless; without offset \verb{$rr} is a mean count.
+Both cases warn. For \code{family = "binomial"} it is the number of trials
+(default 1). Not accepted for \code{"gaussian"}. Default \code{NULL}.}
 
 \item{family}{Character scalar. Likelihood: \code{"poisson"} (default),
 \code{"nbinomial"}, \code{"binomial"}, or \code{"gaussian"}. RR and \code{p_exceed} are
-computed on the log-link scale for \code{"poisson"}/\code{"nbinomial"}.}
+defined only for \code{"poisson"}/\code{"nbinomial"} and are \code{NA} otherwise.}
 
 \item{spatial_model}{Character scalar. \code{"bym2"} (default), \code{"bym"},
 \code{"besag"}, or \code{"iid"}. See \strong{Spatial model options}.}
@@ -87,17 +94,16 @@ interaction: \code{"none"} (default), \code{"I"}, \code{"II"}, \code{"III"}, or 
 \item{compute_waic}{Logical scalar. Compute WAIC (\verb{$waic}). Default \code{TRUE}.
 DIC is always computed (\verb{$dic}).}
 
-\item{compute_cpo}{Logical scalar. Ask INLA to compute CPO/PIT (slower;
-kept in the INLA fit only, not returned as a separate slot). Default
-\code{FALSE}.}
+\item{compute_cpo}{Logical scalar. Compute CPO/PIT (slower), returned in
+\verb{$cpo}. Default \code{FALSE}.}
 
 \item{exceedance_threshold}{Positive numeric scalar. RR threshold for
-\code{p_exceed} = \eqn{P(RR > threshold)}, from a normal approximation of the
-linear-predictor posterior. Default \code{1.0}.}
+\code{p_exceed} = \eqn{P(RR > threshold)}, from the posterior quantiles of the
+linear predictor. Default \code{1.0}.}
 
 \item{n_samples}{Positive integer. Reserved and currently unused: no
 posterior sampling is performed (credible intervals come from INLA
-quantiles, exceedance from the normal approximation). Default \code{1000L}.}
+quantiles). Default \code{1000L}.}
 
 \item{seed}{Integer scalar. Passed to \code{set.seed()} before fitting. Default
 \code{42L}.}
@@ -115,35 +121,48 @@ the following slots:
 \item{\verb{$fixed}}{\code{data.frame} with columns \code{term}, \code{mean}, \code{sd},
 \code{lower95}, \code{upper95}, \code{mode} (posterior fixed-effect summaries).}
 \item{\verb{$rr}}{\code{data.frame} with columns \code{code_muni}, \code{time_idx},
-\code{rr_mean}, \code{rr_lower95}, \code{rr_upper95}, \code{p_exceed} (relative risk
-per space-time cell with exceedance probability).}
+\code{rr_mean} (posterior mean), \code{rr_lower95}, \code{rr_upper95}, \code{p_exceed}
+(relative risk per observed space-time cell with exceedance
+probability).}
 \item{\verb{$spatial_re}}{\code{data.frame} with columns \code{code_muni}, \code{phi_mean},
-\code{phi_sd} (posterior summaries of structured spatial random effect).}
+\code{phi_sd} (posterior summaries of the spatial random effect; for
+\code{"bym2"} and \code{"bym"}, the total of structured and unstructured parts).}
 \item{\verb{$temporal_re}}{\code{data.frame} with columns \code{time_idx}, \code{psi_mean},
 \code{psi_sd} (posterior summaries of structured temporal random effect).}
 \item{\verb{$interaction_re}}{\code{data.frame} with columns \code{code_muni},
 \code{time_idx}, \code{gamma_mean}, \code{gamma_sd}, or \code{NULL} if
 \code{interaction_type = "none"}.}
-\item{\verb{$fitted}}{Numeric vector of posterior mean fitted values
-(response scale).}
+\item{\verb{$fitted}}{Numeric vector of posterior mean fitted values, in the
+row order of \verb{$rr}: expected counts (\code{"poisson"}, \code{"nbinomial"}),
+probability (\code{"binomial"}) or mean (\code{"gaussian"}).}
 \item{\verb{$family}, \verb{$temporal_model}}{Likelihood family and temporal
 model used (also in \verb{$model_spec}); read by
 \code{\link[=sus_mod_spacetime_predict]{sus_mod_spacetime_predict()}}.}
 \item{\verb{$data_last_obs}}{\code{data.frame} with \code{code_muni} and \code{covariates}
 at each area's last observed period.}
 \item{\verb{$time_keys}, \verb{$time_unit}}{Calendar key of each \code{time_idx}
-(\verb{1..T}): year (\code{2019}), \code{YYYYMM}, \code{YYYYWW}, or the raw integer when
+(\verb{1..T}): year (\code{2019}), \code{YYYYMM}, \code{YYYYWW} (ISO year and week), or the raw integer when
 \code{time_col} is not a date; \verb{$time_unit} is \code{"year"}, \code{"month"},
 \code{"week"} or \code{"numeric"}.}
 \item{\verb{$waic}}{Named list with \verb{$waic} (scalar) and \verb{$p_eff} (effective
 number of parameters), or \code{NULL} if \code{compute_waic = FALSE}.}
 \item{\verb{$dic}}{Named list with \verb{$dic} (scalar) and \verb{$p_d} (effective
 parameters), or \code{NULL}.}
+\item{\verb{$cpo}}{List with \verb{$cpo}, \verb{$pit} and \verb{$failure} in the row order of
+\verb{$rr}, or \code{NULL} if \code{compute_cpo = FALSE}.}
+\item{\verb{$rr_quantiles}}{\code{data.frame} with \code{code_muni}, \code{time_idx} and the
+posterior quantiles of \eqn{\log(RR)} (\code{q0.001} ... \code{q0.999}), read by
+\code{\link[=sus_mod_spacetime_exceedance]{sus_mod_spacetime_exceedance()}}.}
+\item{\verb{$forecast}}{List with the posterior covariance of fixed and
+temporal effects and the variances read by
+\code{\link[=sus_mod_spacetime_predict]{sus_mod_spacetime_predict()}}.}
 \item{\verb{$model_spec}}{Named list with \verb{$spatial_model},
-\verb{$temporal_model}, \verb{$interaction_type}, \verb{$family}.}
+\verb{$temporal_model}, \verb{$interaction_type}, \verb{$family}, \verb{$offset},
+\verb{$obs_offset_ratio} (total observed / total offset) and
+\verb{$exceedance_threshold}.}
 \item{\verb{$call}}{The matched call.}
 \item{\verb{$n_areas}}{Integer. Number of unique municipalities.}
-\item{\verb{$n_times}}{Integer. Number of unique time periods.}
+\item{\verb{$n_times}}{Integer. Number of time periods, absent ones included.}
 }
 }
 \description{
@@ -165,7 +184,10 @@ The linear predictor for area \eqn{i} at time \eqn{t} is:
 
 where \eqn{\phi_i} is the spatial random effect, \eqn{\psi_t} the temporal
 random effect, \eqn{\delta_{it}} the optional space-time interaction, and
-\eqn{E_{it}} the expected counts offset.
+\eqn{E_{it}} the expected counts offset (Poisson and negative binomial). The
+relative risk is \eqn{\exp(\eta_{it} - \log E_{it})}: it includes the
+intercept and the covariates, and is relative to the reference used to compute
+\eqn{E_{it}}.
 }
 
 \section{Spatial model options}{
@@ -190,21 +212,42 @@ random effect.}
 \item{\code{"none"}}{No space-time interaction.}
 \item{\code{"I"}}{IID interaction: \eqn{\delta_{it} \sim N(0, \sigma^2_\delta)}.}
 \item{\code{"II"}}{Structured in time, unstructured in space:
-separate RW1 per area.}
+separate RW1 per area; sums to zero over time in each area.}
 \item{\code{"III"}}{Structured in space, unstructured in time:
-separate ICAR per time period.}
-\item{\code{"IV"}}{Structured in both space and time (inseparable interaction).}
+separate ICAR per time period; sums to zero over the areas in each period.}
+\item{\code{"IV"}}{Structured in both space and time (inseparable interaction):
+ICAR x RW1, with both sets of constraints.}
 }
+
+The temporal structure of types II and IV is always RW1, whatever
+\code{temporal_model} is. Structure matrices are scaled and the constraints make
+the interaction identifiable from the main effects (Goicoa et al. 2018). Cost
+grows with the number of constraints (areas for II, periods for III, their sum
+for IV); types II and IV are not practical for thousands of areas.
 }
 
 \section{PC priors}{
 
 
-For the BYM2 spatial model, penalised-complexity (PC) priors are used
+For the BYM2, Besag and IID spatial models, penalised-complexity (PC) priors are used
 for the precision hyperparameter: \eqn{P(\sigma > u) = \alpha} where
 \code{pc_prior_u} and \code{pc_prior_alpha} control the tail probability. Default
 values \code{u = 0.5}, \code{alpha = 0.01} are weakly informative and suitable for
-standardised disease mapping.
+standardised disease mapping. \code{"bym"} uses \code{loggamma(1, 0.01)} on both
+precisions and ignores \code{pc_prior_u} and \code{pc_prior_alpha}. The temporal effect
+and the interaction always use \code{u = 0.5}, \code{alpha = 0.01}. The BYM2 mixing
+parameter has a PC prior with \eqn{P(\varphi < 0.5) = 0.5}.
+}
+
+\section{Missing data and calendar}{
+
+
+Area-period cells absent from \code{df} are unobserved, never zero: they do not
+enter the likelihood and do not appear in \verb{$rr}. If a zero count is stored as
+an absent row, add the zero before fitting. Periods with no row at all stay on
+the time axis, so the random walk is not shortened. Rows with a missing
+covariate leave the likelihood and get \code{NA} results. To forecast, add future
+rows with the covariates and offset filled in and \code{NA} in the outcome.
 }
 
 \examples{
@@ -221,6 +264,9 @@ W   <- sus_mod_spatial_weights(shp, return_matrix = TRUE)
 #          sus_climate_inmet() |>
 #          sus_climate_aggregate(temporal_strategy = "exact")
 
+# Expected counts under the overall rate (indirect standardisation)
+agg$expected <- agg$population * sum(agg$deaths) / sum(agg$population)
+
 # BYM2 spatiotemporal model with Poisson family
 result <- sus_mod_spacetime_bayes(
   df               = agg,
@@ -229,7 +275,7 @@ result <- sus_mod_spacetime_bayes(
   time_col         = "date",
   time_unit        = "month",
   covariates       = c("temp_mean", "prec_total"),
-  offset           = "population",
+  offset           = "expected",
   family           = "poisson",
   spatial_model    = "bym2",
   temporal_model   = "rw1",
@@ -255,6 +301,11 @@ result$waic
 Knorr-Held, L. (2000). Bayesian modelling of inseparable space-time
 variation in disease risk. \emph{Statistics in Medicine}, 19(17-18),
 2555-2567.
+
+Goicoa, T., Adin, A., Ugarte, M. D., & Hodges, J. S. (2018). In
+spatio-temporal disease mapping models, identifiability constraints affect PQL
+and INLA results. \emph{Stochastic Environmental Research and Risk
+Assessment}, 32(3), 749-770. \doi{10.1007/s00477-017-1405-0}
 
 Riebler, A., Sorbye, S. H., Simpson, D., & Rue, H. (2016). An intuitive
 Bayesian spatial model for disease mapping that accounts for scaling.

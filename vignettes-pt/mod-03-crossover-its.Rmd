@@ -372,7 +372,7 @@ Função de modelagem para case-crossover estratificado por tempo. Aceita `clima
 | `outcome_col` | `"n_obitos"` | Nome da coluna de contagem do desfecho; erro se ausente ou sem valores > 0 |
 | `exposure_col` | (obrigatório) | Nome da coluna de exposição (ex.: `"tair_dry_bulb_c"`, `"pm25_mean"`); sem autodetecção |
 | `covariates` | `NULL` | Confundidores adicionais que variam dentro do estrato (ex.: `c("rh_mean", "holiday")`); linhas com `NA` são removidas |
-| `stratum` | `"month"` | Tipo de estrato temporal: `"month"` (ano-mês, ex. `"2014-10"`), `"week"` (semana ISO, ex. `"2014-W40"`), ou nome de coluna existente para estratos personalizados. Com vários municípios, o município é prefixado ao estrato. Aviso se restarem < 12 estratos |
+| `stratum` | `"month_dow"` | Tipo de estrato temporal: `"month_dow"` (ano, mês e dia da semana), `"month"` (ano-mês, ex. `"2014-10"`), `"week"` (semana ISO, ex. `"2014-W40"`), ou nome de coluna existente para estratos personalizados. Com vários municípios, o município é prefixado ao estrato. Aviso se restarem < 12 estratos |
 | `lag` | `0L` | Defasagem(s) não negativas: escalar = exposição `lag` dias antes; vetor = **média aritmética** dos lags listados. O vetor é um conjunto, não um intervalo: `c(0, 6)` usa só os lags 0 e 6; `0:6` usa os sete dias. Os primeiros `max(lag)` dias ficam `NA` e são removidos |
 | `method` | `"conditional_poisson"` | `"conditional_poisson"` (GLM com `factor(stratum_id)`; com vários municípios, algoritmo condicional interno `climasus_condpois`) ou `"clogit"` (`survival::clogit()`, exige `survival`) |
 | `family` | `"quasipoisson"` | Família GLM para `conditional_poisson`: `"quasipoisson"` ou `"poisson"` (outros valores caem silenciosamente para `"quasipoisson"`); ignorado no `clogit` |

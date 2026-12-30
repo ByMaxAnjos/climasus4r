@@ -100,9 +100,21 @@ utils::globalVariables(c(
   ),
 
   warn_na_values = list(
-    pt = "{n_na} valor(es) NA em {.val {outcome}} substituidos pela m\u00e9dia antes do c\u00e1lculo.",
-    en = "{n_na} NA value(s) in {.val {outcome}} replaced by mean before computation.",
-    es = "{n_na} valor(es) NA en {.val {outcome}} reemplazados por la media antes del c\u00e1lculo."
+    pt = "{n_na} valor(es) NA em {.val {outcome}} substitu\u00eddos pela m\u00e9dia antes do c\u00e1lculo; essas unidades ficam sem p-valor local (quadrante NS).",
+    en = "{n_na} NA value(s) in {.val {outcome}} replaced by the mean before computation; those units get no local p-value (quadrant NS).",
+    es = "{n_na} valor(es) NA en {.val {outcome}} reemplazados por la media antes del c\u00e1lculo; esas unidades quedan sin p-valor local (cuadrante NS)."
+  ),
+
+  err_not_numeric = list(
+    pt = "Coluna de desfecho {.val {outcome}} deve ser num\u00e9rica.",
+    en = "Outcome column {.val {outcome}} must be numeric.",
+    es = "La columna de resultado {.val {outcome}} debe ser num\u00e9rica."
+  ),
+
+  err_constant = list(
+    pt = "Coluna de desfecho {.val {outcome}} \u00e9 constante; o I de Moran n\u00e3o est\u00e1 definido.",
+    en = "Outcome column {.val {outcome}} is constant; Moran's I is undefined.",
+    es = "La columna de resultado {.val {outcome}} es constante; el I de Moran no est\u00e1 definido."
   ),
 
   warn_municipalities = list(
@@ -144,13 +156,23 @@ utils::globalVariables(c(
 #' Moran's I is computed via permutation inference using
 #' [spdep::moran.mc()]. The observed statistic is compared against the
 #' empirical null distribution obtained by randomly permuting the outcome
-#' values across spatial units. The reported `p_simulated` is the proportion
-#' of permuted values as extreme as or more extreme than the observed I.
+#' values across spatial units. The test is **one-sided** (alternative:
+#' positive autocorrelation): `p_simulated` is `(1 + #{permuted I >= observed
+#' I}) / (permutations + 1)`, and `p_value` is the matching upper-tail normal
+#' p-value from [spdep::moran.test()] (randomisation variance). A
+#' significantly *negative* I (checkerboard pattern) therefore shows up as a
+#' p-value close to 1, not close to 0.
 #'
 #' @section Local statistic (LISA):
 #'
 #' Local Moran statistics are computed via [spdep::localmoran_perm()], which
-#' uses conditional permutation to generate unit-specific null distributions.
+#' uses conditional permutation to obtain the mean and variance of each local
+#' statistic under the null. The local p-values are **two-sided permutation
+#' p-values**: the rank of each statistic among its permutations. They hold for
+#' skewed outcomes, common in rates of small municipalities, where the normal
+#' approximation finds clusters that do not exist. As these p-values have a
+#' minimum, 2 / (permutations + 1), the local test raises `permutations` when the
+#' correction for multiple tests needs it (up to 49999).
 #' Each observation is assigned a LISA quadrant based on its standardised
 #' value and the standardised spatial lag:
 #'
@@ -164,25 +186,29 @@ utils::globalVariables(c(
 #'
 #' @param df A `data.frame` or `climasus_df` (typically after
 #'   [sus_data_aggregate()]) with one row per spatial unit, containing
-#'   `code_muni` (IBGE code) and the `outcome` column. Rows are NOT sorted
-#'   internally: row order must match the region order of `W`, unless
-#'   `municipalities` is given (which reorders `df`). `nrow(df)` must equal
-#'   the number of units in `W$listw` (error otherwise); fewer than 30 units
-#'   only warns.
+#'   `code_muni` (IBGE code, 6 or 7 digits) and the `outcome` column. Rows are
+#'   matched to the regions of `W` by `code_muni`, so row order is
+#'   irrelevant; repeated codes or regions of `W` without a row error. If `W`
+#'   was built from polygons without `code_muni`, rows are matched by position
+#'   with a warning. `nrow(df)` must equal the number of units in `W$listw`
+#'   (error otherwise); fewer than 30 units only warns.
 #' @param outcome Character scalar. Name of the numeric outcome column in
-#'   `df` (e.g. `"deaths"`, `"rate_100k"`). `NA` values are replaced by the
-#'   column mean with a warning; an all-`NA` column errors.
+#'   `df` (e.g. `"deaths"`, `"rate_100k"`). Prefer rates to raw counts, which
+#'   mostly map population size. `NA` values are replaced by the column mean
+#'   with a warning (this pulls I towards zero) and those units get `NA` local
+#'   p-values; an all-`NA`, constant or non-numeric column errors.
 #' @param W A `climasus_weights` object from [sus_mod_spatial_weights()]
 #'   containing a `listw` element (spdep `listw`). Errors otherwise.
 #' @param municipalities Character or numeric vector of `code_muni` values,
 #'   e.g. `c("1100015", "1100023")`, or `NULL` (default, use all rows). When
-#'   given, `df` is subset to these codes AND reordered to this vector's
-#'   order, so it must be in the same order as the units of `W`. Codes not
-#'   found in `df` are silently dropped.
+#'   given, `df` is subset to these codes; the subset must cover exactly the
+#'   regions of `W`.
 #' @param permutations Positive integer scalar. Monte Carlo permutations for
 #'   the global (`moran.mc`) and local (`localmoran_perm`) tests, e.g. `499L`.
-#'   Default `999L`. The local test uses a fixed internal seed, so results
-#'   are reproducible.
+#'   Default `999L`; a minimum for the local test when `adjust_p` is not
+#'   `"none"` (see above). The local test uses a fixed internal seed; the
+#'   global one follows the session seed, so call [set.seed()] first to
+#'   reproduce `p_simulated`.
 #' @param alpha Numeric scalar in (0, 1). Significance threshold applied to
 #'   the adjusted local p-values (`p_adj < alpha`) to assign quadrants; the
 #'   rest are `"NS"`. Default `0.05`.
@@ -197,11 +223,13 @@ utils::globalVariables(c(
 #'   following named elements:
 #'   \describe{
 #'     \item{`$global`}{One-row `data.frame` with columns `I`, `E.I`,
-#'       `Var.I`, `Z.I`, `p_value` (analytical), and `p_simulated`
-#'       (permutation-based).}
-#'     \item{`$local`}{`data.frame` with one row per spatial unit and columns
+#'       `Var.I`, `Z.I`, `p_value` (analytical, one-sided), and
+#'       `p_simulated` (permutation-based, one-sided).}
+#'     \item{`$local`}{`data.frame` with one row per spatial unit, in the row
+#'       order of `df`, and columns
 #'       `code_muni`, `Ii` (local Moran statistic), `Z.Ii` (z-score),
-#'       `p_raw` (unit-level permutation p), `p_adj` (adjusted p), and
+#'       `p_raw` (two-sided permutation p-value;
+#'       `NA` for islands and imputed units), `p_adj` (adjusted p), and
 #'       `quadrant` (factor: `"HH"`, `"LL"`, `"HL"`, `"LH"`, `"NS"`).}
 #'     \item{`$n_HH`}{Integer. Number of significant HH (hotspot) units.}
 #'     \item{`$n_LL`}{Integer. Number of significant LL (coldspot) units.}
@@ -300,6 +328,10 @@ sus_mod_spatial_moran <- function(
   }
 
   # -- 4. Extract and validate outcome vector ----------------------------------
+  # All-NA columns are logical in R: let them reach the err_all_na check
+  if (!is.numeric(df[[outcome]]) && !all(is.na(df[[outcome]]))) {
+    cli::cli_abort(.mrl("err_not_numeric", lang, outcome = outcome))
+  }
   x <- as.numeric(df[[outcome]])
 
   n_w <- length(W$listw$neighbours)
@@ -307,6 +339,10 @@ sus_mod_spatial_moran <- function(
   if (n_x != n_w) {
     cli::cli_abort(.mrl("err_length_mismatch", lang, n_x = n_x, n_w = n_w))
   }
+  # Put the outcome in the region order of W; results go back to df order below
+  idx <- .align_to_weights(df[["code_muni"]], W, lang)
+  x   <- x[idx]
+
   if (n_w < 30L) {
     cli::cli_alert_warning(.mrl("warn_few_areas", lang, n = n_w))
   }
@@ -316,14 +352,16 @@ sus_mod_spatial_moran <- function(
   }
 
   # Impute NA with mean (with warning)
-  n_na <- sum(is.na(x))
+  imputed <- is.na(x)
+  n_na <- sum(imputed)
   if (n_na > 0L) {
-    if (verbose) {
-      cli::cli_alert_warning(
-        .mrl("warn_na_values", lang, n_na = n_na, outcome = outcome)
-      )
-    }
-    x[is.na(x)] <- mean(x, na.rm = TRUE)
+    cli::cli_alert_warning(
+      .mrl("warn_na_values", lang, n_na = n_na, outcome = outcome)
+    )
+    x[imputed] <- mean(x, na.rm = TRUE)
+  }
+  if (stats::sd(x) < 1e-12 * max(1, abs(mean(x)))) {
+    cli::cli_abort(.mrl("err_constant", lang, outcome = outcome))
   }
 
   # Standardise
@@ -368,10 +406,19 @@ sus_mod_spatial_moran <- function(
     )
   }
 
+  # A permutation p-value is never below 2 / (nsim + 1): the correction for
+  # multiple tests needs it well under alpha / n to be able to find a cluster
+  # ponytail: capped for run time (about 1.5 min with 5570 municipalities)
+  nsim_local <- as.integer(if (adjust_p == "none") permutations else
+    max(permutations, min(ceiling(2 * n_x / alpha), 49999)))
+
+  # `iseed` resets the session RNG: put the user's state back on exit
+  old_seed <- get(".Random.seed", envir = globalenv())
+  on.exit(assign(".Random.seed", old_seed, envir = globalenv()), add = TRUE)
   lm_res <- spdep::localmoran_perm(
     z,
     W$listw,
-    nsim        = as.integer(permutations),
+    nsim        = nsim_local,
     zero.policy = TRUE,
     iseed       = 1L
   )
@@ -379,9 +426,12 @@ sus_mod_spatial_moran <- function(
   # Spatial lag of standardised values
   lag_z <- spdep::lag.listw(W$listw, z, zero.policy = TRUE)
 
-  # p-values: column "Pr(z != E(Ii))" from localmoran_perm
-  p_col <- grep("^Pr\\(z", colnames(lm_res), value = TRUE)[1L]
-  p_raw_vec <- as.numeric(lm_res[, p_col])
+  # Rank of Ii among its permutations, not the normal approximation, which finds
+  # clusters where there are none when the outcome is skewed
+  p_raw_vec <- as.numeric(lm_res[, "Pr(z != E(Ii)) Sim"])
+  # An imputed unit sits at the mean, so its Ii is rounding error, not evidence;
+  # a unit without neighbours has no Ii
+  p_raw_vec[imputed | spdep::card(W$listw$neighbours) == 0L] <- NA_real_
   p_adj_vec <- stats::p.adjust(p_raw_vec, method = adjust_p)
 
   # -- 7. Quadrant classification ----------------------------------------------
@@ -401,14 +451,15 @@ sus_mod_spatial_moran <- function(
   quad_factor <- factor(quad, levels = c("HH", "LL", "HL", "LH", "NS"))
 
   local_df <- data.frame(
-    code_muni = df[["code_muni"]],
+    code_muni = df[["code_muni"]][idx],
     Ii        = as.numeric(lm_res[, "Ii"]),
     Z.Ii      = as.numeric(lm_res[, "Z.Ii"]),
     p_raw     = p_raw_vec,
     p_adj     = p_adj_vec,
     quadrant  = quad_factor,
     stringsAsFactors = FALSE
-  )
+  )[order(idx), , drop = FALSE]
+  rownames(local_df) <- NULL
 
   # -- 8. Cluster counts -------------------------------------------------------
   n_HH <- sum(quad_factor == "HH")

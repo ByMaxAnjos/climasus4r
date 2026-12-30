@@ -74,6 +74,21 @@ utils::globalVariables(c(
     pt = "{n_islands} ilha(s) encontrada(s) e {.arg zero_policy} = FALSE. Defina zero_policy = TRUE ou remova ilhas.",
     en = "{n_islands} island(s) found and {.arg zero_policy} = FALSE. Set zero_policy = TRUE or remove islands.",
     es = "{n_islands} isla(s) encontrada(s) y {.arg zero_policy} = FALSE. Defina zero_policy = TRUE o elimine las islas."
+  ),
+  err_dup_muni = list(
+    pt = "{n_dup} valor(es) de {.val code_muni} repetido(s) ou NA em {.arg municipalities} (ex.: {.val {ids}}). Cada munic\u00edpio deve ocupar uma \u00fanica linha.",
+    en = "{n_dup} repeated or NA {.val code_muni} value(s) in {.arg municipalities} (e.g. {.val {ids}}). Each municipality must occupy a single row.",
+    es = "{n_dup} valor(es) de {.val code_muni} repetido(s) o NA en {.arg municipalities} (ej.: {.val {ids}}). Cada municipio debe ocupar una sola fila."
+  ),
+  err_align = list(
+    pt = "N\u00e3o foi poss\u00edvel alinhar {.arg df} a {.arg W} por {.val code_muni}: {n_miss} regi\u00e3o(\u00f5es) de {.arg W} sem linha em {.arg df} (ex.: {.val {ids}}) e {n_dup} c\u00f3digo(s) repetido(s) ou NA em {.arg df}.",
+    en = "Cannot align {.arg df} with {.arg W} by {.val code_muni}: {n_miss} region(s) of {.arg W} have no row in {.arg df} (e.g. {.val {ids}}) and {n_dup} code(s) in {.arg df} are repeated or NA.",
+    es = "No se pudo alinear {.arg df} con {.arg W} por {.val code_muni}: {n_miss} regi\u00f3n(es) de {.arg W} sin fila en {.arg df} (ej.: {.val {ids}}) y {n_dup} c\u00f3digo(s) repetido(s) o NA en {.arg df}."
+  ),
+  warn_positional = list(
+    pt = "Sem {.val code_muni} em {.arg W} ou em {.arg df}: linhas pareadas por POSI\u00c7\u00c3O. Verifique se a ordem das linhas de {.arg df} \u00e9 a mesma dos pol\u00edgonos usados em {.arg W}.",
+    en = "No {.val code_muni} in {.arg W} or in {.arg df}: rows matched by POSITION. Check that the rows of {.arg df} follow the same order as the polygons used to build {.arg W}.",
+    es = "Sin {.val code_muni} en {.arg W} o en {.arg df}: filas emparejadas por POSICI\u00d3N. Verifique que las filas de {.arg df} sigan el mismo orden de los pol\u00edgonos usados en {.arg W}."
   )
 )
 
@@ -89,6 +104,46 @@ utils::globalVariables(c(
     for (nm in names(vars)) msg <- gsub(sprintf("\\{%s\\}", nm), as.character(vars[[nm]]), msg)
   }
   msg
+}
+
+# ── Internal: align data rows to the regions of W ─────────────────────────────
+# IBGE codes come with 7 digits (geobr) or 6 (DATASUS, no check digit); the
+# first 6 identify the municipality.
+#' @keywords internal
+#' @noRd
+.muni_key <- function(code) {
+  code <- trimws(as.character(code))
+  ifelse(grepl("^[0-9]{7}$", code), substr(code, 1L, 6L), code)
+}
+
+# Returns `idx` such that `codes[idx]` is in the region order of `W`.
+# `codes = NULL` (no code_muni in df), or a `W` built from polygons without
+# code_muni, can only be matched by position: that is reported, never silent.
+# Callers must have checked that length(codes) equals the number of regions.
+#' @keywords internal
+#' @noRd
+.align_to_weights <- function(codes, W, lang) {
+  n   <- length(W$nb %||% W$listw$neighbours)
+  ids <- attr(W$nb %||% W$listw$neighbours, "region.id")
+
+  key_w  <- .muni_key(ids)
+  key_df <- .muni_key(codes)
+  idx    <- match(key_w, key_df)
+  if (!is.null(ids) && !is.null(codes) && !anyNA(idx) && !anyDuplicated(idx)) {
+    return(idx)
+  }
+
+  if (is.null(codes) || is.null(ids) || identical(ids, as.character(seq_len(n)))) {
+    cli::cli_alert_warning(.wrl("warn_positional", lang))
+    return(seq_len(n))
+  }
+
+  cli::cli_abort(.wrl(
+    "err_align", lang,
+    n_miss = sum(is.na(idx)),
+    ids    = paste(utils::head(ids[is.na(idx)], 3L), collapse = ", "),
+    n_dup  = sum(duplicated(key_df) | is.na(codes))
+  ))
 }
 
 # =============================================================================
@@ -113,26 +168,29 @@ utils::globalVariables(c(
 #' overlaps at shared borders. The `snap` argument passes a distance tolerance
 #' (in the units of the CRS) to [spdep::poly2nb()]: any two polygon boundaries
 #' within `snap` distance are treated as touching. The default (`NULL`) uses
-#' `1e-3` (appropriate for degree-based CRS such as EPSG:4674 / SIRGAS2000).
-#' For projected CRS (metres) consider values around `1` to `100`.
+#' `1e-3`: about 110 m in a degree-based CRS such as EPSG:4674 / SIRGAS2000
+#' (so polygons that come that close without touching also count as
+#' neighbours), but only 1 mm in a CRS in metres.
+#' For projected CRS consider values around `1` to `100`.
 #'
 #' @section Weight styles:
 #' * `"W"` (default) — row-standardised: each neighbour weight = 1/n_neighbours
 #' * `"B"` — binary: 1 if neighbour, 0 otherwise
-#' * `"C"` — globally standardised
-#' * `"U"` — equal to `"C"` divided by number of neighbours
+#' * `"C"` — globally standardised: all weights equal, summing to n
+#' * `"U"` — `"C"` divided by n: all weights equal, summing to 1
 #' * `"S"` — variance-stabilising (Tiefelsdorf et al. 1999)
-#' * `"minmax"` — min/max normalisation
+#' * `"minmax"` — `"B"` divided by the smaller of the largest row sum and the
+#'   largest column sum (Kelejian & Prucha 2010)
 #'
 #' @param municipalities An `sf` object with **polygon** or **multipolygon**
 #'   geometry, e.g. from [geobr::read_municipality()] or [sf::st_read()].
 #'   Errors if not `sf` or if it has zero rows. Geometries are repaired with
 #'   `sf::st_make_valid()`. If a `code_muni` column exists it labels the
 #'   regions (`$nb`, `$W` dimnames, `$island_ids`); otherwise labels are
-#'   `"1"..."n"`. **Row order defines the unit order of the weights**: the
-#'   `sus_mod_spatial_*` models match data to `W` by position (and some sort
-#'   `df` by `code_muni`), so sort `municipalities` by `code_muni` first
-#'   (e.g. `muni[order(muni$code_muni), ]`).
+#'   `"1"..."n"`. Repeated or `NA` codes error. Keep the `code_muni` column:
+#'   the `sus_mod_spatial_*` models use it to match the rows of `df` to the
+#'   regions of `W`, whatever the row order of either; without it they can
+#'   only match by position (with a warning).
 #' @param style Character scalar. Weight normalisation passed to
 #'   [spdep::nb2listw()]: `"W"` (default, row-standardised), `"B"`, `"C"`,
 #'   `"U"`, `"S"`, or `"minmax"`. Any other value errors. See **Weight
@@ -169,6 +227,15 @@ utils::globalVariables(c(
 #'   }
 #'
 #' @references
+#' Kelejian, H. H., & Prucha, I. R. (2010). Specification and estimation of
+#' spatial autoregressive models with autoregressive and heteroskedastic
+#' disturbances. *Journal of Econometrics*, 157(1), 53-67.
+#' \doi{10.1016/j.jeconom.2009.10.025}
+#'
+#' Tiefelsdorf, M., Griffith, D. A., & Boots, B. (1999). A variance-stabilizing
+#' coding scheme for spatial link matrices. *Environment and Planning A*,
+#' 31(1), 165-180. \doi{10.1068/a310165}
+#'
 #' Bivand, R. S., Pebesma, E., & Gomez-Rubio, V. (2013).
 #' *Applied Spatial Data Analysis with R* (2nd ed.). Springer.
 #'
@@ -242,6 +309,14 @@ sus_mod_spatial_weights <- function(
   }
 
   n_muni   <- nrow(municipalities)
+  if ("code_muni" %in% names(municipalities)) {
+    codes   <- municipalities[["code_muni"]]
+    bad_ids <- duplicated(codes) | is.na(codes)
+    if (any(bad_ids)) {
+      cli::cli_abort(.wrl("err_dup_muni", lang, n_dup = sum(bad_ids),
+                          ids = paste(utils::head(codes[bad_ids], 3L), collapse = ", ")))
+    }
+  }
   snap_val <- if (!is.null(snap)) snap else 1e-3
 
   if (verbose) {

@@ -385,7 +385,7 @@ estrato; Armstrong et al., 2014), adequado a contagens agregadas; a alternativa
 | `data` | `climasus_df` ou `data.frame` com `date`, desfecho e exposição; uma linha por dia (ou por dia e município) e **sem dias faltantes** (os lags usam posição nas linhas) |
 | `outcome_col` / `exposure_col` | Desfecho (padrão `"n_obitos"`) e exposição (obrigatória, sem autodetecção) |
 | `covariates` | Covariáveis que variam dentro dos estratos (ex.: umidade, feriados); opcional |
-| `stratum` | `"month"` (padrão), `"week"` (semana ISO) ou nome de coluna existente |
+| `stratum` | `"month_dow"` (padrão: mesmo dia da semana, mês e ano), `"month"`, `"week"` (semana ISO) ou nome de coluna existente |
 | `lag` | Lag inteiro único ou vetor (média móvel das exposições nos lags indicados, ex.: `0:6`) |
 | `method` | `"conditional_poisson"` (padrão) ou `"clogit"` |
 | `family` | `"quasipoisson"` (padrão) ou `"poisson"` (para `conditional_poisson`); outros valores caem em quasi-Poisson |

@@ -290,7 +290,10 @@ utils::globalVariables(c(
   entry <- .st_plot_labels[[key]]
   if (is.null(entry)) return(key)
   msg <- entry[[lang]] %||% entry[["pt"]]
-  if (...length() > 0L) msg <- glue::glue(msg, .envir = rlang::env(...))
+  # Plain substitution: glue() cannot parse messages that carry cli markup ({.val ...})
+  args <- list(...)
+  for (nm in names(args))
+    msg <- gsub(paste0("{", nm, "}"), as.character(args[[nm]]), msg, fixed = TRUE)
   msg
 }
 
@@ -368,7 +371,9 @@ utils::globalVariables(c(
     } else if (unit == "month") {
       as.Date(sprintf("%d-%02d-01", k %/% 100L, k %% 100L))
     } else {
-      as.Date(sprintf("%d-01-01", k %/% 100L)) + 7 * (k %% 100L)
+      # Monday of the ISO week: week 1 is the one with the 4th of January
+      jan4 <- as.Date(sprintf("%d-01-04", k %/% 100L))
+      jan4 - (as.integer(format(jan4, "%u")) - 1L) + 7 * (k %% 100L - 1L)
     }
   }
   lab <- function(idx) {
@@ -410,8 +415,9 @@ utils::globalVariables(c(
   }
 
   rr_df <- x$rr
-  rr_df$code_muni <- as.character(rr_df$code_muni)
-  municipalities$code_muni <- as.character(municipalities$code_muni)
+  # 6-digit (DATASUS) and 7-digit (geobr) codes name the same municipality
+  rr_df$code_muni <- .muni_key(rr_df$code_muni)
+  municipalities$code_muni <- .muni_key(municipalities$code_muni)
 
   has_time <- "time_idx" %in% names(rr_df)
 
@@ -661,8 +667,8 @@ utils::globalVariables(c(
   exc_df <- as.data.frame(exc_df)
   exc_df$exceedance_prob <- exc_df[[prob_col]]
 
-  exc_df$code_muni    <- as.character(exc_df$code_muni)
-  municipalities$code_muni <- as.character(municipalities$code_muni)
+  exc_df$code_muni    <- .muni_key(exc_df$code_muni)
+  municipalities$code_muni <- .muni_key(municipalities$code_muni)
 
   # Aggregate over time if needed
   if (any(c("time_idx", "time_period") %in% names(exc_df))) {
