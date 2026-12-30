@@ -83,20 +83,25 @@ tbl_ou_nota <- function(path, nota, caption = NULL) {
 # Objetivo
 
 Ao final deste tutorial você será capaz de **transformar microdados individuais
-em uma série temporal pronta para análise**. São duas operações encadeadas e
-duas de visualização:
+em uma série temporal pronta para análise**. São duas operações encadeadas, duas
+de visualização e dois diagnósticos de qualidade:
 
 1. **Criar variáveis derivadas** — `sus_data_create_variables()` — gerando
    **faixas etárias** (do usuário, de risco climático e quinquenais do IBGE) e
    **variáveis de calendário** (ano, mês, trimestre, estação do ano);
 2. **Agregar no tempo e no espaço** — `sus_data_aggregate()` — convertendo os
    registros individuais em **contagens por período e por município**
-   (diária, mensal, sazonal etc.);
+   (diária, mensal, sazonal etc.), com regras explícitas para eventos que não
+   são novas internações (AIH de continuidade), recorte temporal (`period`) e
+   preenchimento de períodos sem casos (`complete_dates`);
 3. **Visualizar a série temporal** — `sus_data_plot_aggregate_ts()` — com curvas
    epidêmicas, boxplots sazonais, mapas de calor de calendário e tendências
    anuais;
 4. **Visualizar a distribuição espacial** — `sus_data_plot_aggregate_map()` —
-   com mapas de bolhas ou coropléticos municipais.
+   com mapas de bolhas ou coropléticos municipais;
+5. **Auditar os registros e a série** — `sus_data_check()` (consistência dos
+   registros antes de contar) e `sus_data_ts_quality()` (completitude, lacunas,
+   mudanças de nível e meses atípicos na série diária municipal).
 
 Esta é a **quarta etapa** do pipeline (`derive → aggregate`). Ela ocupa um lugar
 crítico: é aqui que os dados deixam de ser uma tabela de eventos individuais e
@@ -119,9 +124,13 @@ Duas decisões metodológicas desta etapa têm consequências diretas na anális
   DLNM); séries **mensais** ou **sazonais** evidenciam padrões de longo prazo e
   sazonalidade (Bhaskaran et al., 2013).
 - **O preenchimento de datas faltantes** (`complete_dates = TRUE`) garante uma
-  série **sem lacunas**: dias sem nenhum óbito recebem contagem zero. Sem isso,
-  modelos de série temporal interpretariam erroneamente a ausência de uma data
-  como ausência de informação, e não como um zero verdadeiro.
+  série **sem lacunas** quando a ausência de registros significa **zero casos**:
+  o período coberto é o período importado/filtrado (não apenas o intervalo entre
+  o primeiro e o último caso) e todos os municípios escolhidos no estudo entram,
+  inclusive os que não tiveram nenhum caso. Isso evita viés em taxas de doenças
+  raras e em municípios de baixa incidência. Por outro lado, **mês sem download
+  não é zero**: falhas de download são reportadas pelo `sus_data_import()` e
+  esses meses ficam fora da série em vez de serem preenchidos com zero.
 
 As faixas etárias seguem categorizações reconhecidas — incluindo a estrutura
 **quinquenal do IBGE** (0–4, 5–9, …, 80+), que assegura comparabilidade nacional
@@ -140,7 +149,7 @@ para destacar os grupos mais vulneráveis (IBGE, 2010; WHO, 2014).
 
 | Item | Detalhe |
 |------|---------|
-| Entrada | `dados/caso_filtrado.rds` (saída do Tutorial 3) |
+| Entrada | `dados/caso_filtrado.rds` (saída do Tutorial 3; componente `respiratorio`) |
 | Desfecho | Óbitos respiratórios (CID-10 J00–J99) em idosos 60+ |
 | Sistema | SIM-DO (mortalidade) |
 | Recorte | Região Metropolitana de São Paulo, 2014–2019 |
@@ -149,7 +158,10 @@ para destacar os grupos mais vulneráveis (IBGE, 2010; WHO, 2014).
 Se o Tutorial 3 ainda não tiver sido executado, o script de geração avisa e
 segue com um **exemplo mínimo sintético** que tem a mesma estrutura de colunas
 padronizadas (`data_obito`, `codigo_municipio_residencia`, `idade`, `sexo`,
-`causa_basica`) — assim a etapa é ilustrada de ponta a ponta.
+`causa_basica`) — assim a etapa é ilustrada de ponta a ponta. Quando a entrada
+real está disponível, os objetos `climasus_df` do Tutorial 3 são preservados com
+seus metadados (`sus_meta`: período solicitado e municípios do estudo), que
+`sus_data_aggregate(complete_dates = TRUE)` usa para completar a série.
 
 # Pipeline completo
 
@@ -163,9 +175,23 @@ library(climasus4r)
 ## Carregar a saída da etapa anterior
 
 ```{r carregar-entrada}
-caso_filtrado <- sus_data_read("output/caso_filtrado.parquet")
-# ou, no fluxo dos tutoriais, readRDS("vignettes-pt/dados/caso_filtrado.rds")
-obitos <- caso_filtrado            # climasus_df no stage "filter_cid"/"stand"
+caso_filtrado <- readRDS("vignettes-pt/dados/caso_filtrado.rds")
+obitos <- caso_filtrado$respiratorio   # climasus_df no stage "filter_demo"
+# (se você exportou a base com sus_data_export(), use sus_data_read() no arquivo)
+```
+
+Antes de derivar variáveis e contar, vale inspecionar os registros com
+`sus_data_check()`. A função não altera os dados: devolve uma tabela com uma
+linha por verificação (`check`, n de registros afetados, `pct`, `status` —
+`"ok"`, `"corrected"` quando tratado pela agregação, ou `"review"` — e
+`explanation`). Ela sinaliza, por exemplo, cobranças repetidas de internações
+longas (AIH tipos 3 e 5), datas fora do período pedido, datas ou idades
+impossíveis, saída antes da internação, município inválido e meses de
+faturamento ainda incompletos no SIH.
+
+```{r check-registros}
+diagnostico <- sus_data_check(obitos, lang = "pt")
+diagnostico
 ```
 
 ## Criar variáveis derivadas
@@ -189,26 +215,37 @@ obitos_vars <- sus_data_create_variables(
 )
 ```
 
-Além de `age_group` (definida por `age_breaks`/`age_labels`), a função cria
-automaticamente a **faixa de risco climático** (`grupo_risco_climatico`) e a
-**faixa quinquenal do IBGE** (`faixa_etaria_ibge`), e — com
-`create_calendar_vars = TRUE` — as variáveis `ano`, `mes`, `trimestre` e a
-estação do ano (`estacao_climatica` + `estacao_seca_chuvosa` quando
-`climate_region` é informada; senão, `estacao_astronomica`).
+Além de `age_group` (definida por `age_breaks`/`age_labels`, com intervalos
+fechados à esquerda, `[a, b)`), a função cria automaticamente a **faixa de risco
+climático** (`grupo_risco_climatico`: 0–4 e 65+ como alto risco, 5–64 como risco
+padrão) e a **faixa quinquenal do IBGE** (`faixa_etaria_ibge`: 0–4, 5–9, …,
+80+). Com `create_calendar_vars = TRUE`, cria as variáveis de calendário — no
+backend `"tibble"`, o conjunto completo (`ano`, `mes`, `nome_mes`,
+`dia_semana`, `dia_ano`, `trimestre`, `semana_epidemiologica`, `fim_semana`,
+`semestre`); no backend `"arrow"`, apenas `ano`, `mes` e `trimestre` — e, com
+`create_climate_vars = TRUE`, a estação do ano (`estacao_climatica` +
+`estacao_seca_chuvosa` quando `climate_region` é informada; senão,
+`estacao_astronomica`). A idade em anos (`age_years`) é resolvida em três
+níveis: (1) coluna de idade existente; (2) diferença entre data de nascimento e
+data do evento (padrão ouro); (3) decodificação do código de idade do DATASUS
+(valor + unidade ou código composto, importante para SIH e SINAN).
 
 ## Agregar em série temporal diária
 
 `sus_data_aggregate()` converte os registros individuais em contagens. Com
 `fun = "count"` e sistema SIM, a coluna agregada é nomeada automaticamente como
-`n_obitos`. `complete_dates = TRUE` preenche dias sem óbito com zero.
+`n_obitos`. `complete_dates = TRUE` preenche dias sem óbito com zero para todo o
+período importado e para os municípios do estudo (incluindo os sem caso). A
+coluna de município detectada é sempre mantida como chave de agrupamento.
 
 ```{r agregar-diaria}
 serie_diaria <- sus_data_aggregate(
   obitos_vars,
-  time_unit      = "day",      # uma observação por dia
-  fun            = "count",    # contagem de óbitos
-  group_by       = NULL,       # agrega no código de município detectado
-  complete_dates = TRUE,       # preenche dias sem evento com zero
+  time_unit      = "day",   # uma observação por dia
+  fun            = "count", # contagem de óbitos
+  group_by       = NULL,    # agrega no código de município detectado
+  period         = NULL,    # NULL = meses pedidos no sus_data_import()
+  complete_dates = TRUE,    # preenche dias sem evento com zero (no período e municípios do estudo)
   backend        = "tibble",
   lang           = "pt"
 )
@@ -216,26 +253,92 @@ serie_diaria <- sus_data_aggregate(
 
 ## Agregar em série mensal por faixa etária
 
-A mesma função, agora estratificando por `age_group`. Esta é a série salva para
-o próximo tutorial.
+A mesma função, agora estratificando por `age_group`. Como a coluna de
+município é sempre preservada como chave de agrupamento, o resultado tem uma
+linha por **data × município × faixa etária** (para uma série agregada da RMSP,
+some os municípios por data e faixa depois). Esta é a série salva para o próximo
+tutorial.
 
 ```{r agregar-mensal}
 serie_mensal <- sus_data_aggregate(
   obitos_vars,
   time_unit      = "month",
   fun            = "count",
-  group_by       = "age_group",   # faixa etária criada acima
+  group_by       = "age_group",   # faixa etária criada acima; município é mantido
   complete_dates = TRUE,
   backend        = "tibble",
   lang           = "pt"
 )
 ```
 
+## Regras de contagem no SIH e recorte temporal (`period`)
+
+Cada registro do SIH é uma **AIH (cobrança)**, não uma internação nem uma
+pessoa. Internações longas (psiquiatria, cuidado crônico) são cobradas de novo
+todo mês como AIH de continuação — tipos **3 (continuação)** e **5 (longa
+permanência)** — repetindo a data de internação original. Por padrão,
+`sus_data_aggregate(fun = "count")` **não** conta esses registros como novas
+internações (`count_continuations = FALSE`): isso evita inflar as contagens
+(ex.: 31% dos registros do capítulo F da CID-10 em Minas Gerais, 2015–2018, no
+exemplo da documentação) e criar falsos picos em datas antigas. Use
+`count_continuations = TRUE` para restaurar a contagem anterior. Somas de custos
+ou dias de permanência (`fun = "sum"`) sempre incluem as continuações.
+
+Além disso, os arquivos do SIH trazem alguns registros de meses vizinhos ao
+período pedido, meses ainda incompletos por atraso de faturamento e datas
+impossíveis. `period = NULL` (padrão) mantém apenas os meses solicitados em
+`sus_data_import()`; `period = c(início, fim)` define limites inclusivos; e
+`period = "all"` mantém todas as datas. Registros excluídos são reportados com
+contagem e registrados no histórico; problemas que podem ser reais (datas ou
+idades impossíveis, municípios inválidos, dias muito acima dos vizinhos) são
+**reportados, nunca removidos** silenciosamente. Sem a coluna do tipo de AIH
+(`identificador_aih`), a função avisa que não é possível separar continuações.
+
+```{r agregar-sih}
+# Exemplo com SIH-RD padronizado (mesmo fluxo dos Tutoriais 1–3):
+serie_sih <- internacoes_std |>
+  sus_data_aggregate(
+    time_unit           = "month",
+    fun                 = "count",
+    period              = c("2015-01-01", "2018-12-31"),
+    count_continuations = FALSE,   # não conta AIH tipos 3 e 5 (padrão)
+    complete_dates      = TRUE,
+    backend             = "tibble",
+    lang                = "pt"
+  )
+
+# Para reproduzir a contagem antiga (incluindo continuações):
+serie_sih_antiga <- internacoes_std |>
+  sus_data_aggregate(
+    time_unit           = "month",
+    fun                 = "count",
+    count_continuations = TRUE,
+    backend             = "tibble",
+    lang                = "pt"
+  )
+```
+
+**Falhas de download e reagregação.** Meses cujo download falhou são informados
+por `sus_data_import()` e nunca preenchidos com zero em `complete_dates = TRUE`
+(no backend Arrow, eles ficam fora de `sus_meta(x, "requested")`). Se os dados já
+vieram de uma agregação anterior e trazem uma coluna de contagem
+(`n_obitos`, `n_internacoes`, …), `sus_data_aggregate(fun = "count")` **soma os
+valores existentes** em vez de contar linhas (o que transformaria cada valor em
+1) e emite um aviso; se houver mais de uma coluna de contagem, a função aborta e
+pede `fun = "sum", value_col = ...`.
+
 ## Visualizar a série temporal
 
 `sus_data_plot_aggregate_ts()` recebe um `climasus_df` no stage `"aggregate"` e
 produz gráficos de qualidade de publicação. `plot_type` aceita `"epidemic"`,
-`"seasonal"`, `"heatmap"` e `"trend"` (e combinações, via `patchwork`).
+`"seasonal"`, `"heatmap"` e `"trend"` (e combinações, via `patchwork`). Antes de
+plotar, a função **soma as linhas da mesma data (e do mesmo grupo/painel)** para
+contagens e somas, e **faz a média** para colunas `mean_*`, `median_*`, `min_*`,
+`max_*`, `sd_*`, `qNN_*` e taxas. Assim, as curvas epidêmicas, os boxplots
+sazonais e os mapas de calendário mostram o **total por data** (antes mostravam
+as linhas individuais, uma por município/grupo). Em sessão não interativa
+(`Rscript`, `knitr`), a função devolve o objeto sem imprimir o gráfico; em sessão
+interativa, imprime e devolve invisivelmente.
 
 ```{r plot-ts}
 # Curva epidêmica diária com suavização loess
@@ -272,15 +375,49 @@ serie_muni <- sus_data_aggregate(
 
 sus_data_plot_aggregate_map(
   serie_muni,
-  map_type  = "bubble",     # não exige geobr/sf
+  map_type  = "bubble",     # não exige geobr/sf; fronteiras estaduais são opcionais
   log_scale = TRUE,
   palette   = "YlOrRd",
   lang      = "pt"
 )
 ```
 
-Ao final desta etapa temos `serie_mensal` (por faixa etária) e `serie_muni` (por
-município) — a base temporal/espacial que alimenta os próximos tutoriais.
+## Controle de qualidade da série (`sus_data_ts_quality()`)
+
+Antes de modelar, `sus_data_ts_quality()` avalia séries **diárias municipais**
+(uma linha por data × município, sem estratificação adicional) e devolve um
+objeto `climasus_ts_quality` com: completitude (fração dos dias esperados
+presentes), quebras estruturais (teste CUSUM de Zeileis et al., 2002, via
+pacote Suggest `strucchange`; se ausente, apenas avisa), meses atípicos (cerca
+de Tukey, `> Q3 + 1,5 × IQR`), lacunas temporais (sequências de dias com zero
+**ou** ausente acima de `max_gap`) e um escore composto 0–100, com recomendação
+binária de inclusão.
+
+```{r ts-quality}
+qc <- sus_data_ts_quality(
+  serie_diaria,
+  outcome_col      = "n_obitos",
+  muni_col         = "codigo_municipio_residencia",
+  date_col         = "date",
+  min_completeness = 0.90,
+  max_gap          = 7L,
+  lang             = "pt"
+)
+
+qc$flags             # uma linha por município, com escore e include
+qc$recommend_include # códigos recomendados para inclusão
+qc$recommend_exclude # códigos a excluir, com o motivo
+```
+
+`sus_data_check()` e `sus_data_ts_quality()` cumprem papéis distintos:
+`sus_data_check()` audita **registros individuais** antes de contar (e informa o
+que a agregação faz com cada achado); `sus_data_ts_quality()` avalia a **série
+agregada** depois de pronta, para orientar a decisão de incluir ou excluir
+municípios e alertar sobre quebras e lacunas antes da modelagem.
+
+Ao final desta etapa temos `serie_mensal` (por município e faixa etária),
+`serie_diaria` (por município) e `serie_muni` — a base temporal/espacial que
+alimenta os próximos tutoriais.
 
 # Características das funções
 
@@ -293,20 +430,22 @@ dados estejam no stage `"stand"` (ou posterior).
 |-----------|------------|-----------|
 | `df` | sim | `climasus_df` padronizado (stage `"stand"`+) |
 | `create_age_groups` | sim | Cria `age_group`, `grupo_risco_climatico` e `faixa_etaria_ibge` (padrão `TRUE`) |
-| `age_breaks` | opcional | Cortes das faixas etárias; padrão `c(0, 5, 15, 60, Inf)` |
-| `age_labels` | opcional | Rótulos das faixas; se `NULL`, gerados a partir de `age_breaks` |
-| `create_calendar_vars` | sim | Cria `ano`, `mes`, `trimestre` etc. (padrão `TRUE`) |
+| `age_breaks` | opcional | Cortes das faixas etárias; padrão `c(0, 5, 15, 60, Inf)` (intervalos fechados à esquerda) |
+| `age_labels` | opcional | Rótulos das faixas; se `NULL`, gerados a partir de `age_breaks`; comprimento errado aborta |
+| `create_calendar_vars` | sim | Cria variáveis de calendário (padrão `TRUE`); no backend `"arrow"`, apenas `ano`, `mes` e `trimestre` |
 | `create_climate_vars` | opcional | Cria a estação do ano; exige `create_calendar_vars = TRUE` |
-| `climate_region` | opcional | Região climática (`"norte"`, `"nordeste"`, `"centro-oeste"`, `"sudeste"`, `"sul"`); define estação seca/chuvosa |
+| `climate_region` | opcional | Região climática (`"norte"`, `"nordeste"`, `"centro-oeste"`, `"sudeste"`, `"sul"`); define estação climática e seca/chuvosa |
 | `hemisphere` | opcional | `"south"` (padrão, Brasil) ou `"north"` |
 | `age_col` / `date_col` | opcional | Forçam a coluna de idade/data; se `NULL`, autodetecta |
-| `backend` | opcional | `"arrow"` (lazy, padrão) ou `"tibble"` |
+| `backend` | opcional | `"arrow"` (lazy, padrão) ou `"tibble"` (conjunto completo de variáveis de calendário) |
 | `lang` / `verbose` | opcional | Idioma (`"pt"`/`"en"`/`"es"`) e mensagens |
 
 **Retorno:** o `climasus_df` com as novas colunas e stage avançado para
 `"derive"`. A idade é determinada por uma hierarquia: (1) coluna de idade
 existente, (2) cálculo a partir de data de nascimento e data do evento (padrão
-ouro), (3) decodificação do código de idade do DATASUS (alternativa).
+ouro), (3) decodificação do código de idade do DATASUS (alternativa). Sistemas
+SIH-SP, SIH-RJ, SIH-ER e CNES não são suportados e abortam com erro orientador;
+a função exige ao menos uma linha.
 
 ## `sus_data_aggregate()`
 
@@ -315,21 +454,29 @@ Agrega microdados individuais em série temporal de contagens. Requer stage
 
 | Argumento | Essencial? | Descrição |
 |-----------|------------|-----------|
-| `df` | sim | `climasus_df` (saída de padronização/filtragem/derivação) |
-| `time_unit` | sim | `"day"`, `"week"`, `"month"`, `"quarter"`, `"year"`, `"season"`, ou múltiplos como `"5 days"`, `"14 days"`, `"3 months"` (padrão `"day"`) |
-| `fun` | opcional | `"count"` (padrão), `"sum"`, `"mean"`, `"median"`, `"min"`, `"max"`, `"sd"`, `"q25"`, `"q75"`, `"q95"`, `"q99"`, ou lista nomeada |
-| `group_by` | opcional | Colunas de estratificação (ex.: `c("age_group", "sexo")`); `NULL` agrega no município detectado |
+| `df` | sim | `climasus_df` (saída de padronização/filtragem/derivação) ou tabela Arrow/DuckDB |
+| `time_unit` | sim | `"day"`, `"week"`, `"month"`, `"quarter"`, `"year"`, `"season"` (DJF, MAM, JJA, SON), ou múltiplos como `"5 days"`, `"14 days"`, `"3 months"`; `"2 weeks"` não é suportado (use `"14 days"`); padrão `"day"` |
+| `fun` | opcional | `"count"` (padrão), `"sum"`, `"mean"`, `"median"`, `"min"`, `"max"`, `"sd"`, `"q25"`, `"q75"`, `"q95"`, `"q99"`, ou lista nomeada; `fun != "count"` exige `value_col` |
+| `group_by` | opcional | Colunas de estratificação (ex.: `c("age_group", "sexo")`); `NULL` agrega só por data e município; a coluna de município detectada é **sempre** mantida como chave |
 | `value_col` | só se `fun != "count"` | Coluna numérica a agregar |
-| `complete_dates` | recomendado | `TRUE` preenche períodos sem evento com zero (padrão `FALSE`) |
+| `complete_dates` | recomendado | `TRUE` (padrão `FALSE`) acrescenta datas e municípios sem registro: `0` para `fun = "count"`, `NA` para as demais funções. Cobre o período importado (`sus_meta(df, "requested")`) ou `period` e todos os municípios escolhidos no import/filtro demográfico (inclusive sem caso); sem essa informação, avisa e usa o intervalo do primeiro ao último caso. Meses com falha de download nunca são preenchidos |
+| `period` | opcional | `NULL` (padrão) mantém os meses solicitados em `sus_data_import()`; `c(início, fim)` (datas inclusivas) define limites; `"all"` mantém todas as datas |
+| `count_continuations` | opcional | Só SIH com `fun = "count"`: `FALSE` (padrão) não conta AIH tipos 3 (continuação) e 5 (longa permanência) como novas internações; `TRUE` restaura o comportamento antigo. Somas de custos/dias sempre incluem essas AIH |
 | `date_col` | opcional | Coluna de data; se `NULL`, autodetecta por sistema |
 | `backend` | opcional | `"arrow"` (lazy, padrão) ou `"tibble"` |
 | `lang` / `verbose` | opcional | Idioma e mensagens |
 
 **Retorno:** um `climasus_df` no stage `"aggregate"` com uma coluna `date` (início
-do período), as colunas de `group_by` e a coluna de contagem **nomeada de forma
-inteligente** pelo sistema: `n_obitos` (SIM), `n_internacoes` (SIH),
-`n_nascimentos` (SINASC), `n_casos` (SINAN), `n_procedimentos` (SIA),
-`n_estabelecimentos` (CNES).
+do período), a coluna de município, as colunas de `group_by` e a coluna de
+contagem **nomeada de forma inteligente** pelo sistema: `n_obitos` (SIM),
+`n_internacoes` (SIH), `n_nascimentos` (SINASC), `n_casos` (SINAN),
+`n_procedimentos` (SIA), `n_estabelecimentos` (CNES). Se os dados já trazem uma
+coluna de contagem de agregação anterior, `fun = "count"` soma esses valores (com
+aviso) em vez de contar linhas. Registros removidos (continuações do SIH, datas
+fora do período) e achados de qualidade são reportados com número e registrados
+no histórico; anomalias potencialmente reais (datas/idades impossíveis,
+municípios inválidos, picos diários extremos) são apenas alertadas, nunca
+removidas.
 
 ## `sus_data_plot_aggregate_ts()`
 
@@ -337,19 +484,26 @@ Gráficos de série temporal a partir de um `climasus_df` no stage `"aggregate"`
 
 | Argumento | Descrição |
 |-----------|-----------|
-| `df` | `climasus_df` agregado |
+| `df` | `climasus_df` agregado (stage `"aggregate"` ou posterior) |
 | `value_col` | Coluna do desfecho; se `NULL`, autodetecta (`n_obitos`, `n_casos`, …) |
-| `plot_type` | `"epidemic"`, `"seasonal"`, `"heatmap"`, `"trend"` (aceita vários, via `patchwork`) |
-| `group_col` / `facet_col` | Coluna para cor (epidemic/seasonal) e para painéis (`facet_wrap`) |
-| `smooth_method` / `smooth_span` | Suavização da curva epidêmica: `"loess"` (padrão), `"gam"`, `"lm"`, `"none"` |
-| `log_transform` | Aplica `log1p` no eixo y / preenchimento |
+| `plot_type` | `"epidemic"`, `"seasonal"`, `"heatmap"`, `"trend"` (um ou vários, combinados via `patchwork`) |
+| `group_col` / `facet_col` / `facet_ncol` | Coluna para cor (epidemic/seasonal), para painéis (`facet_wrap`) e n. de colunas dos painéis |
+| `smooth_method` / `smooth_span` | Suavização da curva epidêmica: `"loess"` (padrão), `"gam"` (requer `mgcv`), `"lm"`, `"none"`; span do loess (padrão 0.25) |
+| `log_transform` / `free_scales` | Aplica `log1p` no eixo y / preenchimento; escala y livre em painéis facetados |
 | `palette` | `"lancet"` (padrão), `"nejm"`, `"jco"`, `"uchicago"`, `"viridis"` |
+| `title` / `subtitle` / `caption` | Títulos e legenda; `NULL` gera texto automático (inclui n. de linhas e intervalo de datas) |
+| `date_labels` / `year_breaks` | Formato dos rótulos de data e intervalo dos breaks do eixo x (adaptativos por padrão) |
+| `base_size` / `theme_style` | Tamanho-base da fonte e tema (apenas `"publication"` implementado) |
 | `city` | Filtra municípios (nome ou código IBGE) antes de plotar |
+| `use_cache` / `cache_dir` | Cache do metadado municipal usado em rótulos/filtro por cidade |
 | `interactive` | `TRUE` retorna um widget `plotly` |
 | `lang` / `verbose` | Idioma e mensagens |
 
-**Retorno:** o objeto `ggplot2` (ou `plotly` se `interactive = TRUE`),
-invisivelmente; também imprime o gráfico. Não altera o stage de `df`.
+**Retorno:** o objeto `ggplot2` (ou `plotly` se `interactive = TRUE`); em sessão
+interativa é impresso e devolvido invisivelmente, em sessão não interativa é
+devolvido sem impressão (o chamador decide como exibir). Antes de plotar, soma as
+linhas da mesma data/grupo para contagens e somas e faz média para `mean_*`,
+`qNN_*` e taxas. Não altera o stage de `df`.
 
 ## `sus_data_plot_aggregate_map()`
 
@@ -357,35 +511,78 @@ Mapa municipal das contagens agregadas.
 
 | Argumento | Descrição |
 |-----------|-----------|
-| `df` | `climasus_df` agregado com coluna de código municipal |
+| `df` | `climasus_df` agregado (stage `"aggregate"` ou posterior) com coluna de código municipal |
 | `value_col` | Coluna do desfecho; se `NULL`, autodetecta |
-| `map_type` | `"bubble"` (padrão, sem `geobr`/`sf`), `"choropleth"`, `"quantile_choropleth"` |
-| `rate_per_100k` | `TRUE` calcula incidência por 100.000 habitantes (usa `pop_25`) |
-| `period` | `Date` ou `c(início, fim)` para filtrar antes de agregar |
-| `city` / `top_n` | Restringe a municípios; rotula os `top_n` maiores |
-| `state_borders` | Sobrepõe fronteiras estaduais (via `geobr`) |
+| `map_type` | `"bubble"` (padrão, pontos municipais), `"choropleth"`, `"quantile_choropleth"` |
+| `rate_per_100k` | `TRUE` calcula taxa por 100.000 habitantes; denominador: `population` (se fornecido), senão a população da faixa `age_range` (Censos IBGE 2010/2022 via SIDRA, requer internet na 1ª vez) ou `pop_25` do metadado municipal |
+| `population` | Data frame opcional com `code_muni` (6/7 dígitos) e `pop`; tem precedência sobre `age_range` |
+| `age_range` | Faixa etária `c(min, max)` (limites inclusivos; seguir grupos quinquenais: `min` múltiplo de 5, `max` múltiplo de 5 menos 1 ou `Inf`) |
+| `n_years` | N. de anos cobertos por `df`; se informado, divide a taxa por ele (taxa **anual**); `NULL` = taxa acumulada no período |
+| `period` | Filtra linhas de `df` antes de somar (limites inclusivos); um único valor significa "desta data até hoje" |
+| `city` / `top_n` / `show_labels` | Restringe a municípios; rotula os `top_n` maiores; rotula capitais (mapa de bolhas) |
+| `state_borders` | Sobrepõe fronteiras estaduais (via `geobr`/`sf`) |
 | `palette` | Paleta `RColorBrewer` (`"YlOrRd"`, `"Blues"`, …) ou `"lancet"`/`"nejm"` |
 | `log_scale` | `log1p` na escala de cor (padrão `TRUE`) |
-| `interactive` | `TRUE` retorna `plotly` |
+| `title` / `subtitle` / `caption` | Títulos e legenda; `NULL` gera texto automático |
+| `interactive` | `TRUE` retorna um widget `leaflet` (requer `leaflet` e internet para o mapa-base) |
+| `return_sf` | `TRUE` devolve o objeto `sf` subjacente (pontos ou polígonos) em vez do gráfico |
 | `use_cache` / `cache_dir` | Cache dos metadados municipais |
 | `lang` / `verbose` | Idioma e mensagens |
 
-**Retorno:** um objeto `ggplot2` (ou `plotly`). O coroplético exige os pacotes
-**Suggests** `geobr` e `sf`; se ausentes, a função cai para o mapa de bolhas com
-um aviso. **Não** modifica `df` nem avança o stage.
+**Retorno:** um objeto `ggplot2` (que carrega o `sf` usado no atributo
+`"climasus_sf"`), um widget `leaflet` (`interactive = TRUE`) ou um objeto `sf`
+(`return_sf = TRUE`). O coroplético exige os pacotes **Suggests** `geobr` e
+`sf`; se ausentes, a função avisa e cai para o mapa de bolhas. Sem `geobr`/`sf`,
+`state_borders` também é desativado com aviso. **Não** modifica `df` nem avança
+o stage.
+
+## `sus_data_check()` e `sus_data_ts_quality()`
+
+| Função | Entrada | O que faz | Retorno |
+|--------|---------|-----------|---------|
+| `sus_data_check(df, lang, verbose)` | `climasus_df` ou tabela Arrow preguiçosa com uma linha por registro e coluna de data | Audita cobranças repetidas de internação longa (AIH 3/5), datas fora do período pedido, data ausente/impossível, nascimento após o evento, saída antes da internação, idade impossível, município inválido e meses de faturamento ainda incompletos no SIH. **Não altera `df`** | Tibble com `check`, `n`, `pct`, `status` (`"ok"`, `"corrected"`, `"review"`) e `explanation` |
+| `sus_data_ts_quality(data, outcome_col = "n_obitos", muni_col = "code_muni", date_col = "date", min_completeness = 0.9, max_gap = 7L, break_alpha = 0.05, max_outlier_months = 3L, lang, verbose)` | `climasus_df` ou `data.frame` com série diária municipal (uma linha por data × município) | Calcula completitude, quebra estrutural (CUSUM via `strucchange`, opcional), meses atípicos (Tukey), lacunas de zero/ausente acima de `max_gap` e escore 0–100 | Objeto `climasus_ts_quality`: `$flags`, `$recommend_include`, `$recommend_exclude` (com motivos), `$params` |
+
+Para resultados de `sus_data_aggregate()`, informe `muni_col` explicitamente
+(ex.: `"codigo_municipio_residencia"`), pois o padrão é `"code_muni"`. Use a
+série **sem estratificação adicional** (uma linha por data e município) para o
+controle de qualidade; com faixas etárias ou múltiplos municípios por data, a
+completitude e as lacunas não têm a interpretação pretendida. Para
+`sus_data_plot_demographics()` (perfil demográfico em oito tipos de tabela/gráfico),
+veja o Tutorial 3.
+
+```{r check-tsql}
+# Registros individuais: o que a agregação vai tratar ou apenas alertar
+sus_data_check(obitos_vars, lang = "pt")
+
+# Série diária municipal: completitude, lacunas, quebras e outliers
+qc <- sus_data_ts_quality(
+  serie_diaria,
+  outcome_col      = "n_obitos",
+  muni_col         = "codigo_municipio_residencia",
+  min_completeness = 0.90,
+  max_gap          = 7L,
+  lang             = "pt"
+)
+```
 
 # Fórmulas
 
 A **contagem agregada** de um desfecho no período $t$ (com `fun = "count"`) é
-simplesmente o número de registros cuja data cai naquele período:
+simplesmente o número de registros elegíveis cuja data cai naquele período:
 
 $$
-Y_t \;=\; \sum_{i=1}^{N} \mathbf{1}\!\left[\,\lfloor d_i \rfloor_{u} = t\,\right]
+Y_t \;=\; \sum_{i=1}^{N} w_i\,\mathbf{1}\!\left[\,\lfloor d_i \rfloor_{u} = t\,\right]
 $$
 
 onde $d_i$ é a data do evento $i$, $\lfloor \cdot \rfloor_{u}$ arredonda para o
 início do período na unidade $u$ (`time_unit`), e $\mathbf{1}[\cdot]$ é a função
-indicadora.
+indicadora. O peso $w_i = 1$ para registros elegíveis; no SIH, $w_i = 0$ para
+AIH de continuação (tipos 3 e 5) quando `count_continuations = FALSE` (padrão),
+e $w_i = 1$ para todas as AIH quando `count_continuations = TRUE`. Registros
+fora de `period` (ou dos meses solicitados no import) também ficam com
+$w_i = 0$. Para `fun = "sum"` (custos, dias de permanência), as continuações
+sempre entram.
 
 A figura de **tendência anual** (`plot_type = "trend"`) reporta a variação
 percentual ano a ano (YoY):
@@ -394,11 +591,18 @@ $$
 \Delta\%_{a} \;=\; \left( \frac{Y_{a}}{Y_{a-1}} - 1 \right) \times 100
 $$
 
-Quando `rate_per_100k = TRUE` no mapa, a **taxa de incidência** por município é
+Quando `rate_per_100k = TRUE` no mapa, a **taxa** por município é
 
 $$
-\text{taxa}_{m} \;=\; \frac{\text{casos}_{m}}{\text{pop}_{m}} \times 10^{5}
+\text{taxa}_{m} \;=\; \frac{\text{casos}_{m}}{a \cdot \text{pop}_{m}} \times 10^{5}
 $$
+
+onde $\text{pop}_{m}$ é o denominador escolhido (`population`, a população da
+faixa `age_range` ou `pop_25`) e $a = 1$ para a taxa acumulada no período
+(`n_years = NULL`) ou $a =$ `n_years` para a taxa anual. Para desfechos
+restritos a uma faixa etária (como idosos 60+), use o denominador da mesma faixa
+(`age_range` ou `population`), pois a população total faz municípios mais jovens
+ou mais velhos parecerem artificialmente de maior ou menor risco.
 
 # Resultados ilustrados
 
@@ -409,7 +613,8 @@ fig_ou_nota("figuras/agg_serie_diaria.png", .nota_gerar)
 **Figura 1.** Curva epidêmica diária de óbitos respiratórios em idosos (60+) na
 Região Metropolitana de São Paulo, 2014–2019, gerada por
 `sus_data_plot_aggregate_ts(plot_type = "epidemic")`. A área e a linha mostram a
-contagem diária; a curva suavizada (loess) destaca a tendência de fundo.
+contagem diária somada entre os municípios para cada data; a curva suavizada
+(loess) destaca a tendência de fundo.
 
 ```{r fig-sazonal, eval=TRUE, echo=FALSE}
 fig_ou_nota("figuras/agg_sazonalidade.png", .nota_gerar)
@@ -417,16 +622,18 @@ fig_ou_nota("figuras/agg_sazonalidade.png", .nota_gerar)
 
 **Figura 2.** Distribuição sazonal mensal
 (`sus_data_plot_aggregate_ts(plot_type = "seasonal")`). Os boxplots por mês
-evidenciam a sazonalidade de inverno (junho–agosto) da mortalidade respiratória
-de idosos — o ponto de partida da hipótese clima–saúde do caso condutor.
+resumem os totais diários da RMSP (soma por data) ao longo dos anos e evidenciam
+a sazonalidade de inverno (junho–agosto) da mortalidade respiratória de idosos —
+o ponto de partida da hipótese clima–saúde do caso condutor.
 
 ```{r fig-faixa, eval=TRUE, echo=FALSE}
 fig_ou_nota("figuras/agg_serie_faixa.png", .nota_gerar)
 ```
 
 **Figura 3.** Série mensal estratificada pelas faixas etárias criadas em
-`sus_data_create_variables()` (60–69, 70–79, 80+). É esta estrutura
-estratificada que se salva em `caso_serie.rds` para os próximos tutoriais.
+`sus_data_create_variables()` (60–69, 70–79, 80+), somando os municípios da RMSP
+por data e faixa etária. A série salva em `caso_serie.rds` mantém a estratificação
+também por município, para a junção espacial e a modelagem.
 
 ```{r fig-mapa, eval=TRUE, echo=FALSE}
 fig_ou_nota("figuras/agg_mapa_municipios.png",
@@ -459,9 +666,15 @@ tbl_ou_nota("dados/agg_resumo.rds", .nota_gerar,
   386(9991), 369–375.
 - Instituto Brasileiro de Geografia e Estatística (IBGE). (2010). *Censo
   Demográfico 2010*. Rio de Janeiro: IBGE.
+- Instituto Brasileiro de Geografia e Estatística (IBGE). (2023). *Censo
+  Demográfico 2022: população e domicílios — primeiros resultados*. Rio de
+  Janeiro: IBGE.
 - World Health Organization (WHO). (2014). *Quantitative risk assessment of the
   effects of climate change on selected causes of death, 2030s and 2050s*.
   Geneva: WHO.
+- Zeileis, A., Leisch, F., Hornik, K., & Kleiber, C. (2002). strucchange: An R
+  package for testing for structural change in linear regression models.
+  *Journal of Statistical Software*, 7(2), 1–38. <https://doi.org/10.18637/jss.v007.i02>.
 
 ---
 

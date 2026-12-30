@@ -111,7 +111,7 @@ pre.r, pre.sourceCode {
   border-radius: 12px;
   padding: 1.5rem;
   margin: 1.5rem 0;
-  border: 1px solid var(--fc-border);
+  border: 1px solid #dce8e1;
   overflow-x: auto;
 }
 
@@ -294,10 +294,12 @@ knitr::opts_chunk$set(
 
 ::: {.callout-box}
 **Sobre este tutorial**  
-Este documento demonstra o pipeline completo do pacote **climasus4r** para geração de
+Este documento demonstra o pipeline do pacote **climasus4r** para geração de
 índices bioclimáticos a partir de dados horários INMET: download → preenchimento de
 lacunas → cálculo de 15 indicadores → visualização e categorização regional de risco
-térmico.
+térmico. A implementação pressupõe um objeto `climasus_df` em estágio `"climate"`
+ou posterior, com coluna de data/hora (`date`) e identificador de estação
+(`station_code`).
 :::
 
 ---
@@ -306,35 +308,50 @@ térmico.
 
 ## Por que índices bioclimáticos?
 
-A temperatura do ar (`T`) isoladamente não representa adequadamente o estresse térmico humano. O sistema termorregulatório responde a um **balanço energético complexo** que integra:
+A temperatura do ar (`T`) isoladamente não representa adequadamente o estresse
+térmico humano. O sistema termorregulatório responde a um **balanço energético complexo** que integra:
 
 *   **Temperatura do ar** (`T`, °C)
 *   **Umidade relativa** (`RH`, %): afeta a eficiência da evaporação do suor.
 *   **Velocidade do vento** (`WS`, m/s): modifica a camada limite de convecção.
-*   **Radiação solar** (`SR`, W/m²): adiciona carga térmica radiante.
+*   **Radiação solar** (`SR`, kJ/m² na entrada; convertida para W/m² dividindo por 3,6): adiciona carga térmica radiante.
 
 Índices como WBGT, UTCI e PET traduzem essa interação em um valor escalar com significado fisiológico direto, sendo ferramentas padrão em saúde ocupacional, vigilância de ondas de calor e planejamento urbano.
 
 ## 📊 Indicadores Bioclimáticos e de Estresse Térmico
 
-| Código | Nome | Variáveis de Entrada | Domínio de Validade | Referência Principal |
-|:---|:---|:---|:---|:---|
-| `wbgt` | *Wet-Bulb Globe Temperature* | T, RH, SR, WS | Geral | Liljegren *et al.* (2008) |
-| `hi` | *Heat Index* | T, RH | T ≥ 26.7 °C | Rothfusz (1990); NWS |
-| `thi` | *Temperature-Humidity Index* | T, RH | Geral | Thom (1959) |
-| `wcet` | *Wind Chill Equivalent Temp.* (CA) | T, WS | T ≤ 0 °C | Environment Canada (2001) |
-| `wct` | *Wind Chill Temp.* (NWS) | T, WS | T ≤ 10 °C | NWS (2001) |
-| `et` | *Effective Temperature* | T, RH, WS | Geral | Missenard (1937) *apud* Auliciems (2007) |
-| `utci` | *Universal Thermal Climate Index* | T, RH, WS, SR | -60 a +50 °C | Bröde *et al.* (2012) |
-| `pet` | *Physiological Equivalent Temp.* | T, RH, WS, SR | Geral | Matzarakis *et al.* (1999) |
-| `cdd` | *Cooling Degree Days* | T | T > T_base | ASHRAE (2021) |
-| `hdd` | *Heating Degree Days* | T | T < T_base | ASHRAE (2021) |
-| `gdd` | *Growing Degree Days* | T | T_base < T < T_upper | McMaster & Wilhelm (1997) |
-| `diurnal_range` | Amplitude Térmica Diurna | T (min, max) | Geral | - |
-| `vapor_pressure` | Pressão de Vapor Atual | T, RH | Geral | Magnus-Tetens (1930) |
-| `heat_stress_risk` | Risco de Estresse Térmico | WBGT, UTCI | Categórico | OSHA/ACGIH (2017) |
-| `koppen_humidity` | Classe de Umidade (Köppen) | RH | Categórico | Köppen (1936) |
+| Código | Nome | Coluna de saída | Variáveis de entrada | Domínio de validade / observação | Referência principal |
+|:---|:---|:---|:---|:---|:---|
+| `wbgt` | *Wet-Bulb Globe Temperature* | `wbgt_c` (°C) | T, RH, SR, WS | Geral (bandas ocupacionais) | Liljegren *et al.* (2008); Bernard & Pourmoghani (1999) |
+| `hi` | *Heat Index* | `hi_c` (°C) | T, RH | Máscara T ≥ 26,7 °C e RH ≥ 40% só com `region = "none"`; limiares regionais 24–26 °C e RH 30–40% definidos na tabela, mas não aplicados no código atual (ver nota) | Rothfusz (1990); NWS |
+| `thi` | *Temperature-Humidity Index* | `thi_c` (°C) | T, RH | Geral | Thom (1959) |
+| `wcet` | *Wind Chill Equivalent Temperature* (Canadá) | `wcet_c` (°C) | T, WS | T ≤ 10 °C e WS > 1,3 m/s (4,7 km/h) | Environment Canada (2001) |
+| `wct` | *Wind Chill Temperature* (NWS) | `wct_c` (°C) | T, WS | T ≤ 10 °C e WS > 1,3 m/s (4,7 km/h) | Joint Action Group for Temperature Indices (2001) |
+| `et` | *Effective Temperature* | `et_c` (°C) | T, RH, WS | Geral; vento com piso de 0,04 m/s | Missenard (1937) *apud* Auliciems & Szokolay (2007) |
+| `utci` | *Universal Thermal Climate Index* | `utci_c` (°C) | T, RH, WS, SR | Aproximação polinomial; saída limitada a −60 a +50 °C | Bröde *et al.* (2012) |
+| `pet` | *Physiological Equivalent Temperature* | `pet_c` (°C) | T, RH, WS, SR | Aproximação simplificada (ver limitações) | Matzarakis *et al.* (1999) |
+| `cdd` | *Cooling Degree Days* | `cdd_c` (°C por hora, na saída horária) | T | T > T_base regional (18–20 °C) | ASHRAE (2021) |
+| `hdd` | *Heating Degree Days* | `hdd_c` (°C por hora, na saída horária) | T | T < T_base regional (14–18 °C) | ASHRAE (2021) |
+| `gdd` | *Growing Degree Days* | `gdd_c` (°C por hora, na saída horária) | T | T_base regional (8–15 °C) < T < T_upper (30–35 °C) | McMaster & Wilhelm (1997) |
+| `diurnal_range` | Amplitude térmica diurna | `diurnal_range_c` (°C) | `tair_max_c`, `tair_min_c` (ou T horária) | Agregado diário replicado às linhas horárias | — |
+| `vapor_pressure` | Pressão de vapor atual | `vapor_pressure_kpa` (kPa) | T, RH | Geral | Tetens (1930); Alduchov & Eskridge (1996) |
+| `heat_stress_risk` | Risco de estresse térmico | `heat_stress_risk` (categórico) | WBGT calculado de T, RH, WS, SR | Categorias fixas: None, Low, Moderate, High, Very High, Extreme | OSHA (2017); ACGIH |
+| `koppen_humidity` | Classe simplificada de umidade | `koppen_humidity` (categórico) | RH | Arid (< 30%), Semi-arid (30–50%), Humid (50–70%), Perhumid (≥ 70%) | Köppen (1936) |
 
+*Onde: T = `tair_dry_bulb_c`, RH = `rh_mean_porc`, SR = `sr_kj_m2`, WS = `ws_2_m_s`.*
+Indicadores cuja coluna de entrada está ausente recebem `NA` com aviso. Os
+valores padrão de `indicators = "all"` calculam os 15 códigos da tabela.
+
+::: callout-warning
+**⚠️ Máscara de validade do HI.** `apply_validity_mask = TRUE` (padrão) só tem
+efeito quando `region = "none"`: nesse caso `hi_c` (e `wcet_c`/`wct_c`) recebe
+`NA` fora do domínio com os valores padrão (HI: T < 26,7 °C ou RH < 40%;
+frio: T > 10 °C ou WS ≤ 1,3 m/s). Com qualquer região ativa (inclusive
+`"auto"`), o HI é calculado para todas as condições e **não** é mascarado, e os
+campos `hi_min_temp`/`hi_min_rh` da tabela regional não são usados. Se a
+máscara for necessária, use `region = "none"` ou aplique o filtro de T/RH em
+pós-processamento.
+:::
 
 ## Fórmulas Matemáticas
 
@@ -344,66 +361,127 @@ Modelo implementado para ambiente externo sob carga solar direta.
 
 <div class="equation-card">
 
-**WBGT<sub>out</sub>** = 0.7 × T<sub>nwb</sub> + 0.2 × T<sub>g</sub> + 0.1 × T<sub>db</sub>
+**WBGT<sub>out</sub>** = 0,7 × T<sub>nwb</sub> + 0,2 × T<sub>g</sub> + 0,1 × T<sub>db</sub>
 
 Onde:
 
-*   **T<sub>db</sub>** = Temperatura de bulbo seco (°C).
-*   **T<sub>nwb</sub>** = Temperatura de bulbo úmido natural (°C). Para robustez numérica, utiliza-se a média de duas estimações:
+*   **T<sub>db</sub>** = temperatura de bulbo seco (°C), `tair_dry_bulb_c`.
+*   **T<sub>nwb</sub>** = temperatura de bulbo úmido natural (°C). Para robustez numérica, utiliza-se a média de duas estimações:
     *   *Liljegren*: `T_nwb_lilj = T * atan(0.16 * sqrt(e_a + 0.1)) + 3.0`
     *   *Bernard & Pourmoghani*: `T_nwb_bp = T + 0.33 * (RH/100) * exp(0.0514 * T) - 4.0`
     *   `T_nwb = (T_nwb_lilj + T_nwb_bp) / 2`
-    *   Onde `e_a` é a pressão de vapor atual (kPa), calculada a partir de T e RH.
-*   **T<sub>g</sub>** = Temperatura de globo (°C), que modela a carga radiante:
+    *   Onde `e_a` é a pressão de vapor atual (kPa), calculada a partir de T e RH pela fórmula de Tetens com `e_a = max(e_a, 0.01)` no termo da raiz.
+*   **T<sub>g</sub>** = temperatura de globo (°C), que modela a carga radiante:
     *   `T_g = T + 0.0144 * max(G_0, 0)^0.6 / WS^0.2 - 2.0`
-    *   `G_0` é a irradiância solar em W/m², convertida de SR (kJ/m²) por `SR / 3.6`.
-
-**Ponderação:** Os coeficientes 0.7, 0.2 e 0.1 representam a contribuição relativa do resfriamento evaporativo (bulbo úmido), da carga radiante (globo) e do calor sensível (bulbo seco) para o estresse térmico em trabalhadores ao ar livre.
+    *   `G_0` é a irradiância solar em W/m², convertida de SR (kJ/m²) por `SR / 3.6`; `WS` usa piso de 0,1 m/s e `NA` em SR ou WS é tratado como 0 (sem carga solar / calmaria).
+*   **Ponderação:** os coeficientes 0,7, 0,2 e 0,1 representam a contribuição relativa do resfriamento evaporativo (bulbo úmido), da carga radiante (globo) e do calor sensível (bulbo seco) para o estresse térmico em trabalhadores ao ar livre. A saída é arredondada em 0,01 °C.
 </div>
 
 ### 2. *Heat Index* (HI)
 
-Implementação do modelo de regressão polinomial do *National Weather Service* (NWS), com ajustes para condições de umidade extrema.
+Implementação do modelo de regressão polinomial do *National Weather Service* (NWS), com ajustes para condições de umidade extrema, em graus Fahrenheit (convertidos para °C ao final).
 
 <div class="equation-card">
 
-**HI<sub>°F</sub>** = −42.379 + 2.04901523·T + 10.14333127·RH − 0.22475541·T·RH − 0.00683783·T² − 0.05481717·RH² + 0.00122874·T²·RH + 0.00085282·T·RH² − 0.00000199·T²·RH²
+**HI<sub>°F</sub>** = −42,379 + 2,04901523·T + 10,14333127·RH − 0,22475541·T·RH − 0,00683783·T² − 0,05481717·RH² + 0,00122874·T²·RH + 0,00085282·T·RH² − 0,00000199·T²·RH²
 
-O valor final é convertido para Celsius: `HI = (HI°F - 32) * 5/9`.
+com T em °F (`T_°F = T_°C × 9/5 + 32`) e RH em %.
 
-**Limiar de Validade Adaptado por Bioma:**
-*   Padrão: T ≥ 26.7 °C.
-*   Regiões tropicais (Amazônia, Mata Atlântica): T ≥ 24.0 °C, devido à aclimatação das populações locais.
+O valor final é convertido para Celsius: `HI = (HI°F − 32) × 5/9`, com limite
+físico superior de 60 °C.
 
-**Ajustes Pós-Cálculo:**
-*   Se RH < 13% e 26.7 ≤ T ≤ 44.4 °C: `HI = HI - ((13 - RH)/4) * sqrt((17 - |T - 95|) / 17)`.
-*   Se RH > 85% e 26.7 ≤ T ≤ 30.6 °C: `HI = HI + ((RH - 85)/10) * ((87 - T)/5)`.
+**Ajustes pós-cálculo (em °F):**
+*   Se RH < 13 % e 80 ≤ T<sub>°F</sub> ≤ 112: `HI = HI − ((13 − RH)/4) × sqrt((17 − |T − 95|)/17)`.
+*   Se RH > 85 % e 80 ≤ T<sub>°F</sub> ≤ 87: `HI = HI + ((RH − 85)/10) × ((87 − T)/5)`.
+
+**Limiares regionais de validade (tabela de regiões):** 24,0 °C (Amazônia),
+25,0 °C (Caatinga/Mata Atlântica), 25,5 °C (Cerrado/Sudeste), 26,0 °C
+(Pampa/Sul), 24,5 °C (Pantanal); RH mínimo entre 30% e 40%. Lembre que, no
+código atual, esses limiares só são aplicados quando `region = "none"` (com os
+padrões 26,7 °C e 40%) — com região ativa o HI não é mascarado.
 </div>
 
-### 3. *Universal Thermal Climate Index* (UTCI)
-
-Aproximação polinomial do modelo de referência Fiala, otimizada para aplicações operacionais em larga escala.
+### 3. THI e Temperatura Efetiva (ET)
 
 <div class="equation-card">
 
-1.  **Temperatura Radiante Média (T<sub>mrt</sub>):** `T_mrt = T + 0.07 * G_0 - 1.5` (aproximação para radiação de ondas curtas).
-2.  **Pressão de Vapor (VP, kPa):** `VP = 0.6108 * exp(17.27 * T / (T + 237.3)) * (RH / 100)` @Tetens1930.
-3.  **Velocidade do Vento a 10 m (WS<sub>10m</sub>):** `WS_10m = max(WS * 1.5, 0.5)` (conversão da altura padrão de 2m para 10m).
-
-**UTCI (°C) = T + 0.048 * ((VP*1000) - 1000)/100 - 0.29 * ln(WS_10m + 0.1) + 0.016 * ΔT_mrt + 0.010 * (ΔT_mrt²/10) - 6e-5 * ΔT_mrt² * WS_10m + δ<sub>regional</sub>**
-
-Onde `ΔT_mrt = T_mrt - T`. O termo `δ<sub>regional</sub>` é uma correção empírica calibrada para biomas brasileiros.
+*   **THI** (Thom, 1959): `THI = T − ((1 − RH/100) × (T − 14,4)) / 2`, com T em °C e RH em %.
+*   **ET** (Missenard, via Auliciems & Szokolay, 2007): `ET = T − 0,4 × (T − 10) × (1 − RH/100) − 1,1 × sqrt(max(WS, 0,04) − 0,2)`, com T em °C, RH em % e WS em m/s. O código usa piso de 0,04 m/s no vento; para ventos abaixo de 0,2 m/s, o termo da raiz pode gerar `NaN` (ver Limitações).
 </div>
 
-### 4. Graus-Dia (CDD, HDD, GDD)
+### 4. *Universal Thermal Climate Index* (UTCI)
+
+Aproximação polinomial inspirada no modelo de referência de Fiala, otimizada para aplicações operacionais em larga escala — **não** é o polinômio oficial de 210+ termos do UTCI (Bröde *et al.*, 2012).
 
 <div class="equation-card">
 
-*   **CDD** (*Cooling Degree Days*): `CDD = max(0, T - T_base_cdd)`. Base regional: 18–20 °C.
-*   **HDD** (*Heating Degree Days*): `HDD = max(0, T_base_hdd - T)`. Base regional: 14–18 °C.
-*   **GDD** (*Growing Degree Days*): `GDD = max(0, min(T, T_upper) - T_base_gdd)`. Base regional: 8–15 °C. Limite superior regional: 30–35 °C.
+1.  **Temperatura radiante média (T<sub>mrt</sub>):** `T_mrt = T + 0.07 * G_0 - 1.5` (aproximação para radiação de ondas curtas; `G_0 = SR/3.6` em W/m²).
+2.  **Pressão de vapor (VP, kPa):** `VP = 0.6108 * exp(17.27 * T / (T + 237.3)) * (RH / 100)` (Tetens, 1930).
+3.  **Velocidade do vento a 10 m (WS<sub>10m</sub>):** `WS_10m = max(WS * 1.5, 0.5)` (conversão da altura padrão de 2 m para 10 m; `WS` em m/s).
 
+**UTCI (°C) = T + 0.048 × ((VP × 1000) − 1000)/100 − 0.29 × ln(WS<sub>10m</sub> + 0.1) + 0.016 × ΔT<sub>mrt</sub> + 0.010 × (ΔT<sub>mrt</sub>²/10) − 6×10⁻⁵ × ΔT<sub>mrt</sub>² × WS<sub>10m</sub> + δ<sub>regional</sub>**
+
+Onde `ΔT_mrt = T_mrt − T`, `VP` em kPa e `δ_regional` é uma correção empírica
+da tabela regional (de −1,5 °C no Sul a +1,5 °C na Amazônia). A saída é limitada
+ao intervalo [−60, +50] °C e arredondada em 0,01 °C.
 </div>
+
+### 5. PET (*Physiological Equivalent Temperature*) — aproximação
+
+<div class="equation-card">
+
+Formulação linear simplificada usada no pacote (inspirada em abordagens de
+balanço energético tipo MEMI, mas **não** é o modelo MEMI/RAYMAN completo):
+
+1.  `T_mrt = T + 0.06 * G_0 - 2.0`, com `G_0 = SR/3.6` em W/m².
+2.  Fator de vestuário (`clo`) por estação do hemisfério sul, multiplicado pelo `clothing_factor` regional: `0,5` em DJF (verão), `0,7` em MAM e SON (outono/primavera), `0,9` em JJA (inverno). Ex.: `clothing_factor = 0,6` no Sudeste → clo efetivo 0,30–0,54.
+3.  `WS_eff = max(WS, 0.1)` (m/s).
+4.  `PET = T + 0.10 × (RH − 50)/10 − 0.30 × WS_eff + 0.05 × (T_mrt − T) + 0.50 × (1 − clo) + ε_regional`
+
+Onde `ε_regional` é a correção da tabela regional (−1,2 a +1,0 °C). Saída
+arredondada em 0,01 °C.
+</div>
+
+### 6. Índices de frio (WCET e WCT)
+
+<div class="equation-card">
+
+*   **WCET (Environment Canada, 2001):** `WCET = 13.12 + 0.6215·T − 11.37·v^0.16 + 0.3965·T·v^0.16`, com T em °C e **v em km/h** (`WS × 3.6`). Máscara: `T > 10 °C` ou `WS ≤ 1,3 m/s` → `NA`.
+*   **WCT (NWS, 2001):** `WCT_°F = 35.74 + 0.6215·T_°F − 35.75·v^0.16 + 0.4275·T_°F·v^0.16`, com T em °F e **v em mph** (`WS × 0.621371`); convertido para °C por `(WCT_°F − 32) × 5/9`. Mesma máscara: `T > 10 °C` ou `WS ≤ 1,3 m/s` → `NA`.
+</div>
+
+### 7. Graus-dia (CDD, HDD, GDD)
+
+<div class="equation-card">
+
+*   **CDD** (*Cooling Degree Days*): `CDD = max(0, T − T_base_cdd)`. Base regional: 18–20 °C.
+*   **HDD** (*Heating Degree Days*): `HDD = max(0, T_base_hdd − T)`. Base regional: 14–18 °C.
+*   **GDD** (*Growing Degree Days*): `GDD = max(0, min(T, T_upper) − T_base_gdd)`. Base regional: 8–15 °C; limite superior regional: 30–35 °C.
+
+**Escala temporal importante:** com entrada horária (INMET), cada linha calcula
+o excesso para aquela hora, em **°C por hora** (a coluna mantém o nome `_c`).
+Para obter graus-dia em **°C·dia** a partir de dados horários, agregue por dia e
+divida a soma horária por 24 (ou use a temperatura média diária). Somar as
+linhas horárias como se fossem dias superestima o resultado em cerca de 24×.
+Com dados já diários, o valor da linha é o grau-dia do dia.
+</div>
+
+### 8. Pressão de vapor e classificação de umidade
+
+<div class="equation-card">
+
+*   **Pressão de saturação (Magnus, 1844; Tetens, 1930, kPa):** `e_s = 0.6108 × exp(17.27 × T / (T + 237.3))`, T em °C.
+*   **Pressão de vapor atual (kPa):** `e_a = e_s × RH / 100`, arredondada em 0,001 kPa.
+*   **Classe simplificada de umidade (`koppen_humidity`):** `Arid` se RH < 30%; `Semi-arid` se 30% ≤ RH < 50%; `Humid` se 50% ≤ RH < 70%; `Perhumid` se RH ≥ 70%. É uma classificação prática por **RH horária**, não a classificação climática Köppen–Geiger.
+*   **Amplitude térmica diurna (`diurnal_range_c`):** usa `tair_max_c` e `tair_min_c` do dia se representarem extremos diários genuínos (desvio-padrão entre dias > 0,5 °C); caso contrário, usa o máximo e o mínimo horários de `tair_dry_bulb_c` no dia. O valor é replicado em todas as linhas horárias daquele dia.
+</div>
+
+### 9. Categorias de risco térmico (`heat_stress_risk`)
+
+Categórico derivado do WBGT calculado internamente, com limiares fixos:
+`None` (≤ 20 °C), `Low` (20–25 °C), `Moderate` (25–28 °C), `High` (28–30 °C),
+`Very High` (30–33 °C) e `Extreme` (> 33 °C). As categorias **não** mudam com
+o argumento `region`.
 
 ---
 
@@ -418,8 +496,8 @@ library(dplyr)
 # Amazônia (AM), Caatinga (CE), Mata Atlântica (SP), Pampa (RS)
 
 df_am <- sus_climate_inmet(
-  years   = 2023,
-  uf      = "AM",          # Amazônia
+  years    = 2023,
+  uf       = "AM",          # Amazônia
   parallel = TRUE,
   workers  = 4,
   verbose  = TRUE
@@ -451,31 +529,34 @@ df_sp_filled <- df_sp |> sus_climate_fill_inmet(target_var = "all")
 df_rs_filled <- df_rs |> sus_climate_fill_inmet(target_var = "all")
 ```
 
+**Elegibilidade e lacunas.** Estações com > 40% de faltantes em uma variável
+não são imputadas nessa variável, mas permanecem no objeto com lacunas; o
+`sus_climate_aggregate()` posterior só casa estações com ≤ 40% de faltantes na
+variável climática usada (na temperatura do ar, as colunas `tair_*`).
 
 ## Passo 3 · Cálculo dos Indicadores
 
 ```{r step3-indicators, eval=FALSE}
-# ── Carregar função ───────────────────────────────────────────────────────────
-# Em produção: já disponível via library(climasus4r)
-# Aqui: source do arquivo do pacote
-# source("sus_climate_compute_indicators.R")  # descomente se necessário
-
 # ── Configuração de indicadores por bioma ────────────────────────────────────
+# keep_source_vars = TRUE mantém T, RH, WS e SR no objeto de saída: útil para
+# conferência e obrigatório para ondas de calor/frio (WHO/WMO/INMET/EHF).
 
 # Amazônia — adaptação tropical, foco em estresse por calor e umidade
 ind_am <- df_am_filled |>
   sus_climate_compute_indicators(
-    region           = "amazon",
-    confidence_flags = TRUE,
-    verify_physics   = TRUE,
-    verbose          = FALSE
+    region              = "amazon",
+    confidence_flags    = TRUE,
+    verify_physics      = TRUE,
+    keep_source_vars    = TRUE,
+    verbose             = FALSE
   )
 
-# Caatinga — semiárido, limiares rebaixados para RH
+# Caatinga — semiárido, limiares regionais próprios
 ind_ce <- df_ce_filled |>
   sus_climate_compute_indicators(
     region           = "caatinga",
     confidence_flags = TRUE,
+    keep_source_vars = TRUE,
     verbose          = FALSE
   )
 
@@ -484,6 +565,7 @@ ind_sp <- df_sp_filled |>
   sus_climate_compute_indicators(
     region           = "atlantic_forest",
     confidence_flags = TRUE,
+    keep_source_vars = TRUE,
     verbose          = FALSE
   )
 
@@ -492,20 +574,82 @@ ind_rs <- df_rs_filled |>
   sus_climate_compute_indicators(
     region           = "pampa",
     confidence_flags = TRUE,
+    keep_source_vars = TRUE,
     verbose          = FALSE
   )
 
 # ── Combinar todos os biomas ──────────────────────────────────────────────────
 ind_all <- bind_rows(
-  mutate(ind_am, bioma = "Amazônia",      regiao = "Norte"),
-  mutate(ind_ce, bioma = "Caatinga",      regiao = "Nordeste"),
-  mutate(ind_sp, bioma = "Mata Atlântica",regiao = "Sudeste"),
-  mutate(ind_rs, bioma = "Pampa",         regiao = "Sul")
+  mutate(ind_am, bioma = "Amazônia",       regiao = "Norte"),
+  mutate(ind_ce, bioma = "Caatinga",       regiao = "Nordeste"),
+  mutate(ind_sp, bioma = "Mata Atlântica", regiao = "Sudeste"),
+  mutate(ind_rs, bioma = "Pampa",          regiao = "Sul")
 )
 
 glimpse(ind_all |> select(date, bioma, wbgt_c, hi_c, thi_c, utci_c,
                            pet_c, heat_stress_risk, koppen_humidity))
 ```
+
+## Assinatura e regiões válidas de `sus_climate_compute_indicators()`
+
+```{r assinatura, eval=FALSE}
+sus_climate_compute_indicators(
+  df,
+  indicators          = "all",      # 15 códigos ou vetor (ex.: c("wbgt", "hi", "utci"))
+  region              = "auto",     # "auto", "none" ou uma das 8 regiões abaixo
+  datetime_col        = NULL,       # autodetectado se NULL
+  station_col         = NULL,       # autodetectado se NULL
+  apply_validity_mask = TRUE,       # só efetivo com region = "none"
+  confidence_flags    = NULL,       # NULL = TRUE se região ativa; FALSE se "none"
+  custom_thresholds   = NULL,       # lista nomeada que sobrescreve parâmetros regionais
+  keep_source_vars    = FALSE,      # TRUE mantém T, RH, WS, SR e outras entradas
+  verify_physics      = TRUE,       # precisa de latitude e sr_kj_m2
+  compute_uncertainty = FALSE,      # TRUE adiciona <ind>_ci_low/_ci_high (200 MC)
+  verbose             = TRUE,
+  lang                = "pt",       # "pt", "en", "es"
+  use_cache           = TRUE,       # cache do station_meta (GitHub -> cache_dir)
+  cache_dir           = "~/.climasus4r_cache/spatial"  # cache do station_meta
+)
+```
+
+**Valores de `region`.** `"auto"` (padrão) detecta a região a partir da UF mais
+frequente (`UF`) ou, na falta dela, da latitude média: AC/AM/AP/PA/RO/RR/TO →
+`amazon`; AL/BA/CE/MA/PB/PE/PI/RN/SE → `caatinga`; ES/RJ/SP →
+`atlantic_forest`; RS → `pampa`; PR/SC → `south`; MG → `southeast`; DF/GO →
+`cerrado`; MT/MS → `pantanal` se longitude média entre −58 e −55, senão
+`cerrado`. `"none"` desativa a adaptação regional (parâmetros padrão e máscara
+de validade ativa). Valor desconhecido gera aviso e usa `"southeast"`.
+
+| **Região** | `hi_min_temp` (°C) | `hi_min_rh` (%) | `gdd_base` / `gdd_upper` (°C) | `cdd_base` / `hdd_base` (°C) | Correção UTCI / PET (°C) | `clothing_factor` |
+|------------|-------------------|-----------------|-------------------------------|------------------------------|--------------------------|-------------------|
+| `amazon` | 24,0 | 40 | 15 / 35 | 20 / 18 | +1,5 / +1,0 | 0,5 |
+| `cerrado` | 25,5 | 35 | 12 / 32 | 19 / 16 | +0,5 / +0,3 | 0,6 |
+| `caatinga` | 25,0 | 30 | 12 / 34 | 20 / 14 | −0,5 / −0,3 | 0,4 |
+| `atlantic_forest` | 25,0 | 40 | 12 / 32 | 19 / 15 | +1,0 / +0,8 | 0,5 |
+| `pampa` | 26,0 | 40 | 8 / 30 | 18 / 15 | −1,0 / −0,8 | 0,7 |
+| `pantanal` | 24,5 | 35 | 14 / 34 | 20 / 16 | +0,5 / +0,4 | 0,5 |
+| `southeast` | 25,5 | 40 | 10 / 32 | 19 / 16 | 0,0 / 0,0 | 0,6 |
+| `south` | 26,0 | 40 | 8 / 30 | 18 / 14 | −1,5 / −1,2 | 0,7 |
+
+Os parâmetros regionais entram em GDD (`gdd_base`, `gdd_upper`), CDD/HDD
+(`cdd_base`, `hdd_base`), UTCI (`utci_correction`) e PET (`pet_correction`,
+`clothing_factor`). As colunas `hi_min_temp` e `hi_min_rh` constam da tabela,
+mas não afetam `hi_c` no código atual (ver nota acima). Eles não alteram WBGT,
+`heat_stress_risk` nem as bandeiras fixas de confiança.
+`custom_thresholds` é uma lista nomeada que sobrescreve esses campos via
+`utils::modifyList()` e é ignorada quando `region = "none"`. **Atenção:** no
+código atual, `hi_min_temp` e `hi_min_rh` não têm efeito sobre `hi_c`, porque a
+máscara só é aplicada com `region = "none"`, quando não há parâmetros regionais
+(valem os padrões 26,7 °C e 40%). Para mascarar HI por T/RH, filtre o resultado
+em pós-processamento.
+
+**Metadados e dependências.** `verify_physics = TRUE` zera radiação negativa e
+avisa quando `sr_kj_m2` excede 110% da irradiância extraterrestre estimada
+(requer colunas `latitude` e `date`); não mascara os valores excedentes. A
+função baixa (na primeira vez) a tabela `station_meta` do repositório GitHub do
+pacote para `cache_dir` e a une por `station_code` ao resultado; `use_cache =
+FALSE` força novo download. O retorno é `climasus_df` com `stage = "climate"`,
+`type = "indicators"`, `system = NULL` e `temporal$indicators_requested`.
 
 ---
 
@@ -520,7 +664,7 @@ library(ggplot2)
 library(ggridges)
 library(patchwork)
 library(scales)
-
+library(lubridate)
 
 bioma_colors <- c(
   "Amazônia"       = "#1a7a4a",
@@ -556,14 +700,14 @@ ggplot(ind_long, aes(x = valor, y = bioma, fill = bioma)) +
   facet_wrap(~indice, scales = "free_x", ncol = 3) +
   labs(
     title    = "Distribuição dos Índices Bioclimáticos por Bioma — 2023",
-    subtitle = "Linhas internas = quartis (Q1, mediana, Q3)",
+    subtitle = "Linhas internas = quartis (Q1, mediana, Q3); linhas horárias",
     x = "Valor do índice", y = NULL,
     caption  = "Fonte: INMET / climasus4r | Dados horários 2023"
   ) +
   theme(strip.background = element_rect(fill = "#eaf4fb", colour = "grey80"))
 ```
 
-*Nota: o bloco acima usa `ggridges`; instale com `install.packages("ggridges")` se necessário.*
+*Nota: o bloco acima usa `ggridges`; instale com `install.packages("ggridges")` se necessário. Note que as distribuições são de linhas horárias (cada dia contribui com 24 observações), não de dias.*
 
 ```{r vis-overview-fallback, fig.height=8, eval=FALSE}
 # Versão alternativa sem ggridges
@@ -583,16 +727,18 @@ ggplot(ind_long |> filter(!is.na(valor)),
 ## 4.2 Série Temporal Sazonal
 
 ```{r vis-temporal, fig.height=8, eval=FALSE}
-# ── Média diária de WBGT por bioma ───────────────────────────────────────────
+# ── Média diária de WBGT, UTCI e temperatura do ar por bioma ────────────────
 diario <- ind_all |>
   mutate(data_d = as.Date(date)) |>
   group_by(bioma, data_d) |>
   summarise(
-    wbgt_med  = mean(wbgt_c,  na.rm = TRUE),
-    utci_med  = mean(utci_c,  na.rm = TRUE),    .groups   = "drop"
+    wbgt_med  = mean(wbgt_c, na.rm = TRUE),
+    utci_med  = mean(utci_c, na.rm = TRUE),
+    tair_med  = mean(tair_dry_bulb_c, na.rm = TRUE),
+    .groups   = "drop"
   )
 
-# Bandas de risco WBGT (OSHA/ACGIH)
+# Bandas de risco WBGT (OSHA/ACGIH), mesmo esquema de heat_stress_risk
 bandas_wbgt <- tibble(
   ymin  = c(-Inf, 20, 25, 28, 30, 33),
   ymax  = c(20,   25, 28, 30, 33, Inf),
@@ -618,25 +764,24 @@ p1 <- ggplot() +
     alpha = 0.25
   ) +
   scale_fill_manual(values = cores_risco, name = "Risco WBGT") +
-  #new_scale_fill() +
   geom_line(data = diario,
             aes(x = data_d, y = wbgt_med, colour = bioma), linewidth = 0.8) +
   scale_colour_manual(values = bioma_colors, name = "Bioma") +
   scale_x_date(date_labels = "%b", date_breaks = "1 month") +
   labs(
     title    = "WBGT Médio Diário — Biomas Brasileiros 2023",
-    subtitle = "Bandas de risco: OSHA/ACGIH (adaptadas por bioma)",
+    subtitle = "Bandas fixas de risco ocupacional (OSHA/ACGIH)",
     x = NULL, y = "WBGT (°C)",
-    caption  = "Zonas de risco: Baixo = 20–25°C | Moderado = 25–28°C | Alto = 28–30°C | Muito Alto = 30–33°C | Extremo > 33°C"
+    caption  = "Nenhum < 20 °C | Baixo 20–25 °C | Moderado 25–28 °C | Alto 28–30 °C | Muito Alto 30–33 °C | Extremo > 33 °C"
   )
 
-# UTCI e WBGT sobrepostos para Caatinga
+# UTCI, WBGT e temperatura do ar sobrepostos para Caatinga
 p2 <- diario |>
   filter(bioma == "Caatinga") |>
-  pivot_longer(c(wbgt_med, utci_med),
+  pivot_longer(c(wbgt_med, utci_med, tair_med),
                names_to = "var", values_to = "val") |>
   mutate(var = recode(var,
-    wbgt_med = "WBGT", utci_med = "UTCI")) |>
+    wbgt_med = "WBGT", utci_med = "UTCI", tair_med = "T ar")) |>
   ggplot(aes(data_d, val, colour = var)) +
   geom_line(linewidth = 0.9) +
   scale_colour_manual(values = c("WBGT"="#c0392b","UTCI"="#8e44ad","T ar"="#2980b9"),
@@ -644,15 +789,14 @@ p2 <- diario |>
   scale_x_date(date_labels = "%b", date_breaks = "2 months") +
   labs(
     title    = "Caatinga — WBGT vs UTCI vs T ar",
-    subtitle = "WBGT e UTCI consistentemente acima da temperatura seca",
+    subtitle = "Comparação entre índices de estresse térmico e temperatura do ar",
     x = NULL, y = "°C"
   )
 
 p1 / p2
 ```
 
-
-## 4.4 Categorias de Risco Regional
+## 4.3 Categorias de Risco Regional
 
 ```{r vis-risco, fig.height=7, eval=FALSE}
 # ── Distribuição mensal das categorias de risco por bioma ────────────────────
@@ -694,27 +838,28 @@ ggplot(risco_mensal, aes(mes, pct, fill = risco_label)) +
   facet_wrap(~bioma, ncol = 2) +
   labs(
     title    = "Composição Mensal do Risco de Estresse Térmico (WBGT-base)",
-    subtitle = "Adaptado por bioma: limiares OSHA/ACGIH + correção regional",
+    subtitle = "Classificação fixa OSHA/ACGIH aplicada ao WBGT calculado",
     x = NULL, y = "% horas por categoria",
-    caption  = paste("Caatinga: pico de risco Extremo em set–out (seca)",
-                     "| Amazônia: risco Alto-Muito Alto persistente",
-                     "| Pampa: dominado por Nenhum no inverno",
+    caption  = paste("Categorias fixas: Nenhum ≤ 20 °C; Baixo 20–25; Moderado 25–28;",
+                     "Alto 28–30; Muito Alto 30–33; Extremo > 33 °C",
                      sep = "\n")
   ) +
   theme(axis.text.x = element_text(angle = 45, hjust = 1))
 ```
 
-## 4.5 Graus-Dia Agrícolas
+## 4.4 Graus-Dia Agrícolas
 
 ```{r vis-gdd, fig.height=5, eval=FALSE}
 # ── Acumulado de GDD, CDD e HDD por bioma ────────────────────────────────────
+# Entrada horária: cada linha é °C·hora; somamos no dia e dividimos por 24
+# para obter graus-dia (°C·dia).
 grausdia <- ind_all |>
   mutate(data_d = as.Date(date)) |>
   group_by(bioma, data_d) |>
   summarise(
-    cdd = sum(cdd_c, na.rm = TRUE),
-    hdd = sum(hdd_c, na.rm = TRUE),
-    gdd = sum(gdd_c, na.rm = TRUE),
+    cdd = sum(cdd_c, na.rm = TRUE) / 24,
+    hdd = sum(hdd_c, na.rm = TRUE) / 24,
+    gdd = sum(gdd_c, na.rm = TRUE) / 24,
     .groups = "drop"
   ) |>
   group_by(bioma) |>
@@ -730,8 +875,8 @@ p_gdd1 <- grausdia |>
   select(bioma, data_d, cdd_acum, hdd_acum) |>
   pivot_longer(c(cdd_acum, hdd_acum), names_to = "tipo", values_to = "val") |>
   mutate(tipo = recode(tipo,
-    cdd_acum = "CDD (resfriamento)",
-    hdd_acum = "HDD (aquecimento)"
+    cdd_acum = "CDD (graus-dia de resfriamento)",
+    hdd_acum = "HDD (graus-dia de aquecimento)"
   )) |>
   ggplot(aes(data_d, val, colour = bioma, linetype = tipo)) +
   geom_line(linewidth = 0.9) +
@@ -740,8 +885,8 @@ p_gdd1 <- grausdia |>
   scale_x_date(date_labels = "%b") +
   labs(
     title = "Graus-dia Acumulados — CDD e HDD",
-    subtitle = "Base regional (ASHRAE adaptado): 18–20°C para CDD | 14–18°C para HDD",
-    x = NULL, y = "Graus-dia acumulados"
+    subtitle = "Base regional: 18–20 °C para CDD | 14–18 °C para HDD",
+    x = NULL, y = "Graus-dia acumulados (°C·dia)"
   )
 
 p_gdd2 <- grausdia |>
@@ -751,39 +896,40 @@ p_gdd2 <- grausdia |>
   scale_x_date(date_labels = "%b") +
   labs(
     title = "GDD Acumulados — Potencial Agrícola",
-    subtitle = "Base 8–15°C (regional) | Limite superior 30–35°C",
-    x = NULL, y = "GDD acumulados"
+    subtitle = "Base 8–15 °C (regional) | Limite superior 30–35 °C",
+    x = NULL, y = "GDD acumulados (°C·dia)"
   )
 
 p_gdd1 | p_gdd2
 ```
 
-
-## 4.7 Amplitude Térmica e Vapor
+## 4.5 Amplitude Térmica e Vapor
 
 ```{r vis-diurnal-vapor, fig.height=5, eval=FALSE}
+# ── Relação diária entre amplitude térmica e pressão de vapor ────────────────
+# diurnal_range_c é diária e replicada a cada hora; vapor_pressure_kpa é
+# horária. Resumimos por bioma × dia para não dar peso 24x a dias com mais
+# horas válidas.
 vapor_dtr <- ind_all |>
-  mutate(
-    mes = month(date),
-    trimestre = case_when(
-      mes %in% 1:3  ~ "T1 (Jan–Mar)",
-      mes %in% 4:6  ~ "T2 (Abr–Jun)",
-      mes %in% 7:9  ~ "T3 (Jul–Set)",
-      TRUE          ~ "T4 (Out–Dez)"
-    )
+  mutate(dia = as.Date(date)) |>
+  group_by(bioma, dia) |>
+  summarise(
+    diurnal_range_c    = first(na.omit(diurnal_range_c)),
+    vapor_pressure_kpa = mean(vapor_pressure_kpa, na.rm = TRUE),
+    .groups = "drop"
   ) |>
-  filter(!is.na(diurnal_range_c), !is.na(vapor_pressure_kpa))
+  filter(is.finite(diurnal_range_c), is.finite(vapor_pressure_kpa))
 
 p_vap <- ggplot(vapor_dtr,
        aes(diurnal_range_c, vapor_pressure_kpa, colour = bioma)) +
-  geom_point(alpha = 0.08, size = 0.6) +
+  geom_point(alpha = 0.15, size = 0.7) +
   geom_smooth(method = "lm", se = FALSE, linewidth = 1.1) +
   scale_colour_manual(values = bioma_colors, name = "Bioma") +
   scale_y_continuous(labels = label_number(suffix = " kPa")) +
   labs(
     title    = "Amplitude Térmica Diurna × Pressão de Vapor Atual",
     subtitle = "Caatinga: alta amplitude + baixa pressão de vapor (aridez)\nAmazônia: baixa amplitude + alta pressão (carga evaporativa máxima)",
-    x = "DTR — Amplitude Diurna (°C)", y = "Pressão de vapor ea (kPa)"
+    x = "DTR — Amplitude Diurna (°C)", y = "Pressão de vapor e_a (kPa)"
   ) +
   facet_wrap(~bioma, ncol = 2) +
   theme(legend.position = "none")
@@ -791,10 +937,10 @@ p_vap <- ggplot(vapor_dtr,
 p_vap
 ```
 
-## 4.8 Classificações Categóricas
+## 4.6 Classificações Categóricas
 
 ```{r vis-categorias, fig.height=5, eval=FALSE}
-# ── Köppen Humidity e Heat Stress Risk — proporção anual por bioma ────────────
+# ── Classe simplificada de umidade e risco de estresse térmico ───────────────
 
 koppen_prop <- ind_all |>
   count(bioma, koppen_humidity) |>
@@ -817,13 +963,13 @@ p_kopp <- ggplot(koppen_prop, aes(bioma, pct, fill = koppen_humidity)) +
   scale_fill_manual(
     values = c("Arid"="#f0b27a","Semi-arid"="#f9e79f",
                "Humid"="#82e0aa","Perhumid"="#2ecc71"),
-    name = "Classe Köppen"
+    name = "Classe de umidade (RH)"
   ) +
   scale_y_continuous(labels = percent_format(scale = 1)) +
   coord_flip() +
   labs(
-    title = "Classificação Köppen de Umidade",
-    subtitle = "% horas anuais por classe",
+    title = "Classe Simplificada de Umidade (RH horária)",
+    subtitle = "% de horas anuais por classe (não é Köppen–Geiger)",
     x = NULL, y = "% horas"
   )
 
@@ -856,7 +1002,11 @@ p_kopp | p_risk
 ## Efeito do Limiar Regional no HI
 
 ```{r regional-hi-effect, fig.height=5, eval=FALSE}
-# ── Demonstração do efeito do limiar regional no HI ──────────────────────────
+# ── Demonstração didática do efeito do limiar de validade no HI ──────────────
+# ATENÇÃO: na função, a máscara por hi_min_temp/hi_min_rh não é aplicada com
+# região ativa; com region = "none" valem os padrões 26,7 °C e 40%. Este bloco
+# ilustra o efeito conceitual de limiares regionais, não o comportamento atual
+# de sus_climate_compute_indicators().
 t_seq  <- seq(22, 38, 0.2)
 rh_val <- 65
 
@@ -871,7 +1021,7 @@ calc_hi_vec <- function(airT, rh, min_temp) {
 
 df_hi_reg <- tibble(
   airT = rep(t_seq, 3),
-  bioma = rep(c("Sul/Pampa (26°C)","Padrão (26.7°C)","Amazônia (24°C)"), each = length(t_seq)),
+  bioma = rep(c("Sul/Pampa (26 °C)","Padrão (26.7 °C)","Amazônia (24 °C)"), each = length(t_seq)),
   hi    = c(
     calc_hi_vec(t_seq, rh_val, 26.0),
     calc_hi_vec(t_seq, rh_val, 26.7),
@@ -885,19 +1035,19 @@ ggplot(df_hi_reg, aes(airT, hi, colour = bioma)) +
              linetype = "dotted", colour = c("#1a7a4a","#7d3c98","#2471a3"),
              linewidth = 0.8) +
   annotate("text", x = c(24.2, 26.2, 26.9), y = 22,
-           label = c("Amazônia\n24°C","Sul\n26°C","Padrão\n26.7°C"),
+           label = c("Amazônia\n24 °C","Sul\n26 °C","Padrão\n26.7 °C"),
            hjust = 0, size = 3, colour = c("#1a7a4a","#7d3c98","#2471a3")) +
   scale_colour_manual(
-    values = c("Sul/Pampa (26°C)"="#7d3c98",
-               "Padrão (26.7°C)"="#2471a3",
-               "Amazônia (24°C)"="#1a7a4a"),
-    name = "Limiar regional"
+    values = c("Sul/Pampa (26 °C)"="#7d3c98",
+               "Padrão (26.7 °C)"="#2471a3",
+               "Amazônia (24 °C)"="#1a7a4a"),
+    name = "Limiar de validade"
   ) +
   labs(
-    title    = "Impacto do Limiar Regional no Heat Index (RH = 65%)",
-    subtitle = "Populações tropicais aclimatadas percebem desconforto a T mais baixas",
+    title    = "Sensibilidade do Heat Index ao limiar de validade (RH = 65%)",
+    subtitle = "Exemplo didático: T abaixo do limiar recebe NA no cálculo do HI",
     x = "Temperatura do ar (°C)", y = "Heat Index (°C)",
-    caption  = "Rothfusz (1990) — limiar padrão 26.7°C | adaptado: 24–26°C para trópicos"
+    caption  = "Rothfusz (1990) — exemplo didático de limiares de validade (24–26,7 °C). Na função, a máscara só atua com region = 'none' (padrões 26,7 °C e 40%)."
   )
 ```
 
@@ -913,13 +1063,15 @@ ind_sp_unc <- df_sp_filled |>
   sus_climate_compute_indicators(
     indicators          = c("wbgt", "hi", "utci"),
     region              = "atlantic_forest",
-    compute_uncertainty = TRUE,      # ← 200 simulações MC
+    compute_uncertainty = TRUE,      # ← 200 simulações MC (semente fixa)
     confidence_flags    = TRUE,
     verbose             = TRUE
   )
 
-# Colunas geradas: wbgt_c, wbgt_c_ci_low, wbgt_c_ci_high
-# Interpretação: IC 95% propagando incertezas T±0.5°C, RH±3%, WS±0.3 m/s, SR±10%
+# Colunas geradas: wbgt_c, wbgt_c_ci_low, wbgt_c_ci_high (idem para hi e utci)
+# Interpretação: IC 95% (quantis 2,5% e 97,5%) propagando incertezas
+# T ± 0,5 °C (normal), RH ± 3% (normal, limitada a 0–100), WS ± 0,3 m/s
+# (normal, não negativa), SR ± 10% (multiplicativa, não negativa)
 
 ind_sp_unc |>
   filter(!is.na(wbgt_c_ci_low)) |>
@@ -927,6 +1079,10 @@ ind_sp_unc |>
   summary()
 ```
 
+As colunas de intervalo são geradas apenas para indicadores numéricos com
+parâmetros de incerteza definidos (todos os 13 numéricos; os dois categóricos,
+`heat_stress_risk` e `koppen_humidity`, não têm IC). A simulação redefine a
+semente (`2024L`) a cada indicador e avalia sem máscara de validade.
 
 ## Flags de Confiança
 
@@ -945,9 +1101,9 @@ flags_summary <- ind_all |>
   pivot_longer(-bioma, names_to = "flag", values_to = "pct") |>
   mutate(
     flag = recode(flag,
-      pct_extreme = "Flag: Extremo (> 31°C)",
-      pct_high    = "Flag: Alto (> 28°C)",
-      pct_low     = "Flag: Frio (< 15°C)"
+      pct_extreme = "Flag: Extremo (> 31 °C)",
+      pct_high    = "Flag: Alto (> 28 °C)",
+      pct_low     = "Flag: Frio (< 15 °C)"
     )
   )
 
@@ -955,21 +1111,44 @@ ggplot(flags_summary, aes(bioma, pct, fill = flag)) +
   geom_col(position = "dodge", width = 0.7,
            colour = "white", linewidth = 0.3) +
   scale_fill_manual(
-    values = c("Flag: Extremo (> 31°C)"="#922b21",
-               "Flag: Alto (> 28°C)"   ="#e67e22",
-               "Flag: Frio (< 15°C)"  ="#2980b9"),
+    values = c("Flag: Extremo (> 31 °C)"="#922b21",
+               "Flag: Alto (> 28 °C)"   ="#e67e22",
+               "Flag: Frio (< 15 °C)"   ="#2980b9"),
     name = NULL
   ) +
   scale_y_continuous(labels = percent_format(scale = 1)) +
   labs(
     title    = "Frequência dos Flags de Confiança WBGT por Bioma",
-    subtitle = "Flags: _flag_extreme | _flag_high | _flag_low — gerados automaticamente",
+    subtitle = "Flags: _flag_extreme | _flag_high | _flag_low — limiares fixos do pacote",
     x = NULL, y = "% horas com flag ativo",
-    caption  = paste("Limiares adaptados por bioma:",
-                     "Amazônia: extremo>31°C | Caatinga: extremo>33°C | Sul: frio<15°C",
-                     sep = "\n")
+    caption  = "WBGT: extremo > 31 °C, alto > 28 °C, frio < 15 °C — os limiares não variam por região."
   )
 ```
+
+**Como as flags são definidas.** `confidence_flags = TRUE` (padrão quando há
+região ativa) acrescenta `_flag_extreme`, `_flag_high` e `_flag_low` aos
+indicadores numéricos com limiares cadastrados, usando **limiares fixos**:
+
+- `wbgt_c`: extremo > 31 °C; alto > 28 °C; frio < 15 °C
+- `hi_c`: extremo > 54 °C; alto > 41 °C (sem limiar de frio)
+- `utci_c`: extremo > 46 °C; alto > 32 °C; frio < 9 °C
+- `pet_c`: apenas `_flag_extreme` tem limiar (> 41 °C); `_flag_high` e
+  `_flag_low` saem todas `FALSE` (os limiares `moderate_heat`/`slight_cold` da
+  tabela do indicador não são mapeados pelo gerador de flags)
+- `et_c`: sem limiar extremo; alto > 35 °C; frio < 15 °C
+- `thi_c`: alto > 28 °C; demais flags sem limiar (FALSE)
+- `wcet_c` e `wct_c`: apenas `_flag_extreme` é criada, com regra `valor > −35 °C`
+  (o limiar de risco de frio foi mapeado como se fosse limiar superior); as
+  demais saem `FALSE`. **Não use essas flags para frio** — classifique pelos
+  valores (ex.: < −10, < −20, < −35 °C).
+
+Alguns indicadores recebem colunas de flag todas `FALSE` (ou só alguma delas)
+porque seus limiares usam chaves/unidades diferentes das mapeadas no gerador:
+é o caso de `vapor_pressure_kpa` e `diurnal_range_c` (todas `FALSE`), de
+`pet_c` (só extremo), de `thi_c` e `et_c` (sem extremo) e de `wcet_c`/`wct_c`
+(só extremo, com regra imprópria para frio). Essas colunas não indicam ausência
+de extremos — use os valores para classificar você mesmo. Indicadores
+categóricos não recebem flags.
 
 ---
 
@@ -1000,13 +1179,15 @@ df_filled <- df_raw |>
   )
 
 # 3. Indicadores com adaptação regional automática
+# keep_source_vars = TRUE guarda T, RH, WS e SR (necessário para ondas de
+# calor/frio pelos métodos WHO, WMO, INMET e EHF)
 df_indicators <- df_filled |>
   sus_climate_compute_indicators(
-    region              = "auto",       # detecta bioma por UF/latitude
+    region              = "auto",       # detecta região por UF/latitude
     confidence_flags    = TRUE,
     verify_physics      = TRUE,
     compute_uncertainty = FALSE,        # TRUE para análise de sensibilidade
-    keep_source_vars    = FALSE
+    keep_source_vars    = TRUE
   )
 
 # 4. Resumo mensal por estação — para linkage com dados de mortalidade SIM
@@ -1025,11 +1206,56 @@ resumo_mensal <- df_indicators |>
     horas_risco_alto    = sum(heat_stress_risk %in% c("High","Very High","Extreme"),
                               na.rm = TRUE),
     horas_risco_extremo = sum(heat_stress_risk == "Extreme", na.rm = TRUE),
-    cdd_acum            = sum(cdd_c, na.rm = TRUE),
-    gdd_acum            = sum(gdd_c, na.rm = TRUE),
+    cdd_acum            = sum(cdd_c, na.rm = TRUE) / 24,  # °C·dia
+    gdd_acum            = sum(gdd_c, na.rm = TRUE) / 24,  # °C·dia
     .groups             = "drop"
   )
 ```
+
+## Ondas de calor e frio a partir dos indicadores
+
+```{r ondas-keep-source, eval=FALSE}
+# ── Regra de keep_source_vars ─────────────────────────────────────────────────
+# A saída de sus_climate_compute_indicators() contém apenas data, estação,
+# indicadores (e flags/IC). Os métodos WHO, WMO, INMET e EHF precisam de
+# tair_max_c, tair_min_c e/ou tair_dry_bulb_c; portanto, quando a entrada das
+# funções de ondas é a saída de indicadores, use keep_source_vars = TRUE.
+# Sem temperatura do ar, esses métodos param com erro pedindo
+# keep_source_vars = TRUE. Já UTCI, WBGT e HI usam apenas utci_c/wbgt_c/hi_c.
+
+ind_sp <- df_sp_filled |>
+  sus_climate_compute_indicators(
+    indicators       = c("wbgt", "hi", "utci"),
+    region           = "atlantic_forest",
+    keep_source_vars = TRUE,       # mantém tair_* e demais variáveis-fonte
+    verbose          = FALSE
+  )
+
+hw <- sus_climate_compute_heatwaves(
+  df             = ind_sp,
+  method         = c("WHO", "WBGT", "HI"),  # UTCI/WBGT/HI usam os índices
+  baseline_start = "2000-01-01",
+  baseline_end   = "2020-12-31",
+  lang           = "pt"
+)
+
+cw <- sus_climate_compute_coldwaves(
+  df             = ind_sp,
+  method         = c("WHO", "INMET"),      # mesmos nomes dos métodos de calor:
+  # "WHO", "WMO", "INMET", "EHF", "UTCI", "WBGT", "HI"
+  baseline_start = "2000-01-01",
+  baseline_end   = "2020-12-31",
+  lang           = "pt"
+)
+```
+
+> Nota: os métodos disponíveis para calor e frio são `"WHO"`, `"WMO"`,
+> `"INMET"`, `"EHF"`, `"UTCI"`, `"WBGT"` e `"HI"`. Os quatro primeiros exigem
+> alguma coluna `tair_*` (a agregação diária usa `tair_max_c`/`tair_min_c` se
+> existirem ou, na falta, máximo/mínimo de `tair_dry_bulb_c`); por isso
+> `keep_source_vars = TRUE` só resolve se ao menos um indicador solicitado
+> depender de temperatura (como `wbgt`, `hi` ou `utci`). Quando nenhum evento é
+> encontrado, as funções devolvem uma tabela vazia em vez de falhar.
 
 ## Custom Thresholds para Pesquisa
 
@@ -1039,11 +1265,15 @@ ind_custom <- df_am_filled |>
   sus_climate_compute_indicators(
     region = "amazon",
     custom_thresholds = list(
-      hi_min_temp = 22.0,   # limiar ainda mais conservador
-      hi_min_rh   = 35,
-      cdd_base    = 22,     # base climática local calibrada
-      gdd_base    = 18,
-      gdd_upper   = 33
+      cdd_base          = 22,   # base climática local calibrada (°C)
+      hdd_base          = 18,
+      gdd_base          = 18,
+      gdd_upper         = 33,
+      utci_correction   = 1.0,  # substitui a correção regional de UTCI (°C)
+      pet_correction    = 0.5,
+      clothing_factor   = 0.5
+      # hi_min_temp/hi_min_rh existem na tabela, mas não afetam hi_c no
+      # código atual (ver nota acima)
     ),
     confidence_flags = TRUE
   )
@@ -1088,25 +1318,32 @@ cat("Colunas geradas (ocupacional):", names(ind_ocupacional), "\n")
 
 ### 🌡️ Classificação de Risco Térmico por Índices Bioclimáticos
 
-| Índice | Categoria | Limiar (°C) | Significado Fisiológico | Fonte |
-|--------|----------|-------------|--------------------------|-------|
-| WBGT | Nenhum | < 20 | Sem risco térmico perceptível | OSHA/ACGIH |
-| WBGT | Baixo | 20–25 | Leve estresse em atividade intensa | OSHA/ACGIH |
-| WBGT | Moderado | 25–28 | Pausas recomendadas para trabalhadores | OSHA/ACGIH |
-| WBGT | Alto | 28–30 | Risco real de distúrbios térmicos | OSHA/ACGIH |
-| WBGT | Muito Alto | 30–33 | Redução severa do tempo de trabalho | OSHA/ACGIH |
-| WBGT | Extremo | > 33 | Risco de colapso por calor | OSHA/ACGIH |
-| UTCI | Frio extremo | < −27 | Hipotermia iminente | Bröde et al. (2012) |
-| UTCI | Neutro | 9–26 | Zona de conforto térmico | Bröde et al. (2012) |
-| UTCI | Calor leve | 26–32 | Estresse leve por calor | Bröde et al. (2012) |
-| UTCI | Calor forte | 32–38 | Estresse moderado por calor | Bröde et al. (2012) |
-| UTCI | Calor extremo | > 46 | Estresse térmico extremo | Bröde et al. (2012) |
-| PET | Frio extremo | < 4 | Desconforto térmico por frio | Matzarakis et al. (1999) |
-| PET | Conforto | 18–23 | Zona térmica neutra | Matzarakis et al. (1999) |
-| PET | Calor leve | 23–29 | Leve desconforto por calor | Matzarakis et al. (1999) |
-| PET | Calor extremo | > 41 | Estresse térmico muito forte | Matzarakis et al. (1999) |
+| Índice | Categoria | Faixa / limiar (°C) | Significado fisiológico | Fonte |
+|--------|-----------|---------------------|--------------------------|-------|
+| WBGT | Nenhum / Baixo | ≤ 20 / 20–25 | Sem risco perceptível / leve estresse em atividade intensa | OSHA (2017); ACGIH |
+| WBGT | Moderado | 25–28 | Pausas recomendadas para trabalhadores | OSHA (2017); ACGIH |
+| WBGT | Alto | 28–30 | Risco real de distúrbios térmicos | OSHA (2017); ACGIH |
+| WBGT | Muito Alto | 30–33 | Redução severa do tempo de trabalho | OSHA (2017); ACGIH |
+| WBGT | Extremo | > 33 | Risco de colapso por calor | OSHA (2017); ACGIH |
+| UTCI | Frio extremo | < −27 | Hipotermia iminente | Bröde *et al.* (2012) |
+| UTCI | Frio moderado a forte | −27 a 0 | Estresse por frio moderado a forte | Bröde *et al.* (2012) |
+| UTCI | Neutro | 9–26 | Zona de conforto térmico | Bröde *et al.* (2012) |
+| UTCI | Calor leve | 26–32 | Estresse leve por calor | Bröde *et al.* (2012) |
+| UTCI | Calor forte | 32–38 | Estresse moderado a forte por calor | Bröde *et al.* (2012) |
+| UTCI | Calor extremo | > 46 | Estresse térmico extremo | Bröde *et al.* (2012) |
+| PET | Frio extremo a forte | < 8 | Desconforto térmico por frio | Matzarakis *et al.* (1999) |
+| PET | Conforto | 18–23 | Zona térmica neutra | Matzarakis *et al.* (1999) |
+| PET | Calor leve | 23–29 | Leve desconforto por calor | Matzarakis *et al.* (1999) |
+| PET | Calor moderado a forte | 29–41 | Desconforto por calor | Matzarakis *et al.* (1999) |
+| PET | Calor extremo | > 41 | Estresse térmico muito forte | Matzarakis *et al.* (1999) |
 | HI | Cautela | 27–32 | Fadiga possível com exposição prolongada | NWS |
-| HI | Extremo perigo | > 54 | Insolação altamente provável | NWS |
+| HI | Cautela extrema | 32–41 | Cãibras e exaustão possíveis | NWS |
+| HI | Perigo | 41–54 | Exaustão provável; insolação possível | NWS |
+| HI | Perigo extremo | ≥ 54 | Insolação altamente provável | NWS |
+
+*As faixas de UTCI e PET acima seguem a interpretação clássica dos índices; as
+bandeiras automáticas do pacote usam subconjuntos fixos (ver seção de flags).*
+
 ---
 
 # Considerações Científicas e Limitações
@@ -1114,80 +1351,101 @@ cat("Colunas geradas (ocupacional):", names(ind_ocupacional), "\n")
 ::: {.warning-box}
 **⚠️ Limitações Importantes a Reportar**
 
-1. **UTCI e PET são aproximações** — o UTCI completo (Fiala) exige um polinômio de
-   210+ termos; esta implementação pode divergir 3–5°C em condições extremas
-   (Bröde et al., 2012). Para estudos epidemiológicos críticos, use `reticulate` +
-   `pythermalcomfort` para o UTCI completo.
+1. **UTCI e PET são aproximações** — o UTCI oficial (Fiala/Bröde *et al.*, 2012)
+   é um polinômio de 210+ termos; esta implementação usa uma regressão
+   polinomial simplificada e pode divergir do UTCI operacional, especialmente em
+   condições extremas de vento ou radiação. O PET é uma aproximação linear
+   inspirada em MEMI, não o modelo MEMI/RAYMAN completo. Para estudos
+   epidemiológicos críticos, compare com `pythermalcomfort` (via `reticulate`)
+   ou reporte a simplificação.
 
-2. **Radiação solar noturna = 0** — valores NA em `sr_kj_m2` durante a noite
-   são imputados como 0 (sem carga solar). WBGT noturno reflete apenas
-   temperatura, umidade e vento — fisicamente correto.
+2. **Radiação solar** — na etapa de cálculo, `sr_kj_m2` ausente ou negativo é
+   tratado como 0 nos índices WBGT/UTCI/PET (sem carga solar). O
+   `verify_physics = TRUE` apenas zera radiação negativa e avisa quando o valor
+   excede 110% da irradiância extraterrestre estimada; ele **não** converte
+   esses excessos em `NA`. A radiação noturna (18 h–6 h) é zerada apenas em
+   `sus_climate_fill_inmet()` ao imputar `sr_kj_m2`.
 
-3. **PET e vestuário** — o modelo simplificado assume vestuário médio sazonal
-   (clo 0.5–0.9); populações com hábitos muito distintos (ex: mineradores,
-   trabalhadores rurais) requerem calibração específica.
+3. **PET e vestuário** — o fator de vestuário (`clo`) é sazonal e multiplicado
+   pelo `clothing_factor` regional (0,4–0,7); não modela atividade metabólica
+   nem resistência de roupas específicas (ex.: trabalhadores rurais, EPI).
+   Populações com hábitos muito distintos requerem calibração própria.
 
-4. **Adaptações regionais são empíricas** — os offsets (+1.5°C Amazônia,
-   −0.5°C Caatinga etc.) refletem consenso bibliográfico; validação local
-   contra medições de globo termômetro é recomendada para publicações.
+4. **Adaptações regionais são empíricas** — os deslocamentos de UTCI/PET
+   (−1,5 a +1,5 °C), os limiares de HI e as bases de graus-dia da tabela
+   regional são parâmetros internos de trabalho, sem validação publicada
+   específica para cada bioma; documente a região escolhida e teste a
+   sensibilidade em análise secundária. As bandeiras de confiança e as
+   categorias de `heat_stress_risk` usam limiares fixos e **não** variam por
+   região; várias bandeiras saem todas `FALSE` ou com regra inadequada (ver
+   seção de flags) — não trate ausência de flag como ausência de risco.
 
-5. **Dados INMET** — estações automáticas apresentam problemas de manutenção;
-   o gap-filling XGBoost reduz lacunas mas não elimina incerteza de medição.
-   Use `compute_uncertainty = TRUE` para propagar esta incerteza.
+5. **Graus-dia em série horária** — `cdd_c`, `hdd_c` e `gdd_c` são calculados
+   por linha; com INMET horário, cada valor é °C·hora. Divida a soma diária por
+   24 para obter °C·dia; caso contrário, os acumulados ficam ~24× maiores.
+
+6. **Máscara de validade do HI e do frio** — `apply_validity_mask` só atua com
+   `region = "none"`; com região ativa, HI é calculado em todo o domínio de
+   T/RH e WCET/WCT em todo T/WS (a máscara de frio `T > 10 °C` ou
+   `WS ≤ 1,3 m/s` também depende de `apply_mask = TRUE`, isto é, apenas com
+   `region = "none"`).
+
+7. **ET com vento fraco** — a formulação usa `sqrt(max(WS, 0,04) − 0,2)`;
+   para `WS < 0,2 m/s` o radicando é negativo e pode retornar `NaN`. Verifique
+   essa faixa em regiões de vento calmo.
+
+8. **`koppen_humidity`** é uma classificação simplificada por limiares de RH
+   horária, não a classificação climática de Köppen–Geiger.
+
+9. **Dados INMET** — estações automáticas apresentam problemas de manutenção;
+   o gap-filling XGBoost reduz lacunas mas não elimina incerteza de medição, e
+   estações com > 40% de faltantes na variável climática não são usadas por
+   `sus_climate_aggregate()`. Use `compute_uncertainty = TRUE` para propagar a
+   incerteza de medição assumida nos indicadores numéricos.
 :::
 
 ---
 
 # Referências
 
-- Alduchov, O. A., & Eskridge, R. E. (1996).
-  Improved Magnus form approximation of saturation vapor pressure. Journal of Applied Meteorology, 35, 601–609.
+- ACGIH. *Threshold Limit Values (TLVs) and Biological Exposure Indices (BEIs)*. Cincinnati: American Conference of Governmental Industrial Hygienists. (referência de bandas de WBGT citada por OSHA, 2017).
 
-- Bernard, T. E., & Pourmoghani, M. (1999).  
-  Prediction of workplace wet bulb globe temperature. *AIHAJ, 60*(1), 32–37.  
+- Alduchov, O. A., & Eskridge, R. E. (1996). Improved Magnus form approximation of saturation vapor pressure. *Journal of Applied Meteorology*, 35, 601–609.
 
-- Bröde, P., Fiala, D., Błażejczyk, K., Holmér, I., Jendritzky, G., Kampmann, B., et al. (2012).  
-  Deriving the operational procedure for the Universal Thermal Climate Index (UTCI). *International Journal of Biometeorology, 56*(4), 481–494.  
+- ASHRAE. (2021). *ASHRAE Handbook — Fundamentals* (graus-dia de resfriamento e aquecimento). Atlanta: ASHRAE.
 
-- International Organization for Standardization. (1989).  
-  *ISO 7243: Hot environments—Estimation of the heat stress on working man based on the WBGT-index*.  
+- Auliciems, A., & Szokolay, S. V. (2007). *Thermal comfort* (Design Tools and Techniques, PLEA Note 3). Passive and Low Energy Architecture International.
 
-- Joint Action Group for Temperature Indices. (2001). Development of the wind chill temperature index.
+- Bernard, T. E., & Pourmoghani, M. (1999). Prediction of workplace wet bulb globe temperature. *AIHAJ, 60*(1), 32–37.
 
-- Liljegren, J. C., Carhart, R. A., Lawday, P., Tschopp, S., & Sharp, R. (2008).
-  Modeling the wet bulb globe temperature using standard meteorological measurements. Journal of Occupational and Environmental Hygiene, 5(10), 645–655.
+- Bröde, P., Fiala, D., Błażejczyk, K., Holmér, I., Jendritzky, G., Kampmann, B., et al. (2012). Deriving the operational procedure for the Universal Thermal Climate Index (UTCI). *International Journal of Biometeorology, 56*(4), 481–494.
 
-- Magnus, G. (1844). Versuche über die spannkräfte des wasserdampfs.
+- Environment Canada. (2001). *Wind Chill Index*. Meteorological Service of Canada. (atualização do índice de sensação térmica pelo vento).
 
-- Matzarakis, A., Mayer, H., & Iziomon, M. G. (1999).
-  Applications of a universal thermal index: Physiological equivalent temperature. International Journal of Biometeorology, 43, 76–84.
+- Joint Action Group for Temperature Indices. (2001). *Development of the wind chill temperature index*. National Weather Service / Environment Canada.
 
-- Missenard, A. (1937).  
-  *Température sensible*.  
+- Köppen, W. (1936). Das geographische System der Klimate. In W. Köppen & R. Geiger (Eds.), *Handbuch der Klimatologie* (Vol. 1, Part C). Berlin: Borntraeger.
 
-- McMaster, G. S., & Wilhelm, W. W. (1997).
-  Growing degree-days: One equation, two interpretations. Agricultural and Forest Meteorology, 87, 291–300. 
+- Liljegren, J. C., Carhart, R. A., Lawday, P., Tschopp, S., & Sharp, R. (2008). Modeling the wet bulb globe temperature using standard meteorological measurements. *Journal of Occupational and Environmental Hygiene, 5*(10), 645–655.
 
-- Missenard, A. (1937). Température sensible. 
+- Magnus, G. (1844). Versuche über die Spannkräfte des Wasserdampfs. *Annalen der Physik und Chemie*, 61, 225–247.
 
-- National Weather Service. (n.d.).
-  Heat index equation. https://www.wpc.ncep.noaa.gov/html/heatindex_equation.shtml
+- Matzarakis, A., Mayer, H., & Iziomon, M. G. (1999). Applications of a universal thermal index: Physiological equivalent temperature. *International Journal of Biometeorology, 43*, 76–84.
 
-- Occupational Safety and Health Administration. (2017). Protecting workers from the effects of heat (OSHA 3154).
+- McMaster, G. S., & Wilhelm, W. W. (1997). Growing degree-days: One equation, two interpretations. *Agricultural and Forest Meteorology, 87*, 291–300.
 
-- Rothfusz, L. P. (1990).
-  The heat index equation (Technical Attachment SR/SSD 90-23). National Weather Service.
+- Missenard, A. (1937). *Température sensible*. (Trabalho original; formulação de temperatura efetiva discutida em Auliciems & Szokolay, 2007).
 
-- Tetens, O. (1930).
-  Über einige meteorologische Begriffe. Zeitschrift für Geophysik, 6, 297–309.
+- National Weather Service. (n.d.). *The heat index equation*. Weather Prediction Center. <https://www.wpc.ncep.noaa.gov/html/heatindex_equation.shtml>
 
-- Thom, E. C. (1959). The discomfort index. Weatherwise, 12(2), 57–59.
+- Occupational Safety and Health Administration. (2017). *Protecting workers from the effects of heat* (OSHA 3154). Washington, DC: U.S. Department of Labor.
+
+- Rothfusz, L. P. (1990). *The heat index equation* (Technical Attachment SR/SSD 90-23). National Weather Service, Southern Region.
+
+- Tetens, O. (1930). Über einige meteorologische Begriffe. *Zeitschrift für Geophysik, 6*, 297–309.
+
+- Thom, E. C. (1959). The discomfort index. *Weatherwise, 12*(2), 57–59.
 ---
-
-## 🌲 Tem feedback ou sugestões?
-
-Você tem alguma ideia de melhoria ou encontrou algum erro? Clique no botão abaixo para abrir uma nova *issue* no GitHub e compartilhar suas sugestões diretamente conosco.
-
 
 ```{=html}
 <a href='https://github.com/ByMaxAnjos/climasus4r/issues/new' class="github-feedback-btn">

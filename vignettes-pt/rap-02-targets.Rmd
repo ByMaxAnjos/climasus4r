@@ -1,6 +1,6 @@
 ---
 title: "Pipelines com Cache Inteligente usando targets"
-subtitle: "Gerar `_targets.R`, executar com paralelismo dinamico e monitorar com `sus_rap_targets()` e `sus_rap_make()`"
+subtitle: "Gerar `_targets.R`, executar com paralelismo dinâmico e monitorar com `sus_rap_targets()` e `sus_rap_make()`"
 author:
   - name: "Dr. Max Anjos"
 date: "`r format(Sys.Date(), '%d %B, %Y')`"
@@ -72,16 +72,42 @@ knitr::opts_chunk$set(
 
 # Introdução — Por que usar `targets`?
 
-Análises epidemiológicas com dados climáticos raramente são lineares. Ao longo do ciclo de pesquisa, é comum alterar um filtro de CID-10, substituir a janela de agregação climática ou incluir um novo estado no conjunto de dados. Sem um sistema de cache inteligente, qualquer dessas mudanças força a re-execução de **todo** o pipeline — incluindo etapas custosas como o download do DATASUS, a padronização de encoding e a junção espacial, que podem levar horas.
+Análises epidemiológicas com dados climáticos raramente são lineares. Ao longo
+do ciclo de pesquisa, é comum alterar um filtro de CID-10, substituir a janela de
+agregação climática ou incluir um novo estado no conjunto de dados. Sem um
+sistema de cache inteligente, qualquer dessas mudanças força a reexecução de
+**todo** o pipeline — incluindo etapas custosas como o download do DATASUS, a
+padronização de encoding e a junção espacial, que podem levar horas.
 
-O pacote `targets` (Landau, 2021) resolve esse problema com **rastreamento automático de dependências**: cada etapa do pipeline é um *target* (alvo), e o `targets` só re-executa os alvos cujas entradas mudaram desde a última execução. Os resultados intermediários ficam em cache no diretório `_targets/`, prontos para serem carregados instantaneamente.
+O pacote `targets` (Landau, 2021) resolve esse problema com **rastreamento
+automático de dependências**: cada etapa do pipeline é um *target* (alvo), e o
+`targets` só reexecuta os alvos cujas entradas mudaram desde a última execução.
+Os resultados intermediários ficam em cache no diretório `_targets/`, prontos
+para serem carregados com `targets::tar_load()`.
 
-A função `sus_rap_targets()` faz a ponte entre os objetos RAP do `climasus4r` e o ecossistema `targets`, gerando automaticamente o arquivo `_targets.R` com toda a estrutura necessária. A função `sus_rap_make()` então executa esse pipeline de forma reproduzível, com suporte a paralelismo e monitoramento.
+A função `sus_rap_targets()` faz a ponte entre os objetos RAP do `climasus4r` e o
+ecossistema `targets`, gerando um arquivo `_targets.R` com a estrutura de
+parâmetros, importação e controle de qualidade. A função `sus_rap_make()` então
+executa esse pipeline com `targets::tar_make()`, repassando número de workers e
+reporter.
+
+```{=html}
+<div class="callout callout-warning">
+<strong>Escopo atual do gerador:</strong> nesta versão,
+<code>sus_rap_targets()</code> escreve alvos para os parâmetros, para
+<code>sus_data_import()</code> (com <code>year = params_years</code>) e,
+quando <code>include_qc = TRUE</code>, para
+<code>sus_data_quality_report()</code>. As demais etapas do pipeline cotado
+(<code>clean_encoding</code>, <code>standardize</code>, filtros, agregação) ainda
+não são gravadas automaticamente no <code>_targets.R</code>; inclua-as como
+alvos no arquivo gerado se quiser cacheá-las com o <code>targets</code>.
+</div>
+```
 
 ```{=html}
 <div class="workflow-container">
   <div class="workflow-steps">
-    <span class="workflow-step">rap_object</span>
+    <span class="workflow-step">rap_object ou quote()</span>
     <span class="workflow-arrow">→</span>
     <span class="workflow-step">sus_rap_targets()</span>
     <span class="workflow-arrow">→</span>
@@ -89,68 +115,102 @@ A função `sus_rap_targets()` faz a ponte entre os objetos RAP do `climasus4r` 
     <span class="workflow-arrow">→</span>
     <span class="workflow-step">sus_rap_make()</span>
     <span class="workflow-arrow">→</span>
-    <span class="workflow-step">resultados com cache</span>
+    <span class="workflow-step">cache em _targets/</span>
   </div>
 </div>
 ```
 
 ## Funções abordadas neste tutorial
 
-Este tutorial cobre duas funções exportadas do `climasus4r`:
-
 | Função | Descrição |
 |---|---|
-| `sus_rap_targets()` | Gera o arquivo `_targets.R` a partir de um objeto RAP |
-| `sus_rap_make()` | Executa o pipeline via `targets::tar_make()` |
+| `sus_rap_targets()` | Gera o arquivo `_targets.R` a partir de um `rap_object` ou de uma expressão de pipeline |
+| `sus_rap_make()` | Executa o pipeline via `targets::tar_make()` e devolve um objeto `sus_targets_run` |
 
 # Pré-requisitos
 
 ## Instalação das dependências
 
-O pacote `targets` é listado em `Suggests` do `climasus4r`. Instale antes de usar as funções deste tutorial:
+Os pacotes `targets` e `tarchetypes` não são dependências obrigatórias do
+`climasus4r`. O `_targets.R` gerado carrega ambos com `library()`, então instale
+os dois antes de executar o pipeline:
 
 ```{r install-deps}
-# Dependencias necessarias
+# Dependências necessárias
 install.packages("targets")
-install.packages("tarchetypes")  # opcional: helpers adicionais
+install.packages("tarchetypes")  # carregado pelo _targets.R gerado
 ```
 
 ```{=html}
 <div class="callout callout-warning">
-**Pacote targets necessario:** `targets` esta listado em `Suggests` do climasus4r. Instale antes de usar `sus_rap_targets()` e `sus_rap_make()`. O `climasus4r` verificara automaticamente a disponibilidade do pacote ao chamar essas funcoes.
+<strong>Pacotes necessários:</strong> <code>sus_rap_targets()</code> e
+<code>sus_rap_make()</code> verificam se <code>targets</code> está instalado e
+abortam com mensagem explicativa caso contrário. O arquivo <code>_targets.R</code>
+gerado também chama <code>library(tarchetypes)</code>.
 </div>
 ```
 
-## Ponto de partida: o objeto RAP
+## Ponto de partida: o objeto RAP ou a expressão de pipeline
 
-As funções deste tutorial operam sobre um **objeto RAP** — uma expressão de pipeline criada com as funções do `climasus4r`. Você pode obtê-lo de duas formas:
+As funções deste tutorial aceitam duas formas de entrada:
 
 ```{r prereq-rap}
 library(climasus4r)
+library(magrittr)
 
-# Opcao A: ler um RAP existente (criado com sus_rap_export())
+# Opção A: ler um RAP existente (criado com sus_rap_export())
 rap <- sus_rap_read("analise_dengue_nordeste.R")
 
-# Opcao B: usar uma expressao de pipeline diretamente
+# Opção B: usar uma expressão de pipeline diretamente
 pipeline <- quote(
   sus_data_import(uf = c("CE", "RN", "PB", "PE", "AL"),
-                  years = 2018:2022, system = "SINAN") |>
-    sus_data_clean_encoding() |>
-    sus_data_standardize() |>
-    sus_data_filter_cid(cid_group = "dengue") |>
-    sus_data_aggregate(by = "month")
+                  year = 2018:2022, system = "SINAN-DENGUE") %>%
+    sus_data_clean_encoding() %>%
+    sus_data_standardize() %>%
+    sus_data_aggregate(time_unit = "month")
 )
 ```
 
 ```{=html}
 <div class="callout callout-note">
-**Sobre o objeto RAP:** O Tutorial RAP 1 — *Exportar e Executar* — explica em detalhes como criar, exportar e carregar objetos RAP com `sus_rap_export()` e `sus_rap_read()`. Consulte-o se precisar criar o objeto do zero.
+<strong>Sobre o sistema SINAN:</strong> <code>sus_data_import()</code> exige um
+código de subsistema SINAN, como <code>"SINAN-DENGUE"</code>,
+<code>"SINAN-CHIKUNGUNYA"</code> ou <code>"SINAN-ZIKA"</code>; o valor genérico
+<code>"SINAN"</code> não é aceito. Como os dados do SINAN não têm coluna CID-10,
+não use <code>sus_data_filter_cid()</code> nesse pipeline: a própria escolha do
+subsistema já restringe o agravo. Para remover notificações descartadas no
+SINAN, use <code>sus_data_filter_classification()</code> em etapas analíticas
+posteriores.
+</div>
+```
+
+```{=html}
+<div class="callout callout-tip">
+<strong>Ponto importante sobre o pipe:</strong> no exemplo acima usamos
+<code>%&gt;%</code>. O operador nativo <code>|&gt;</code> é transformado em
+chamadas aninhadas antes de <code>quote()</code> capturar a expressão, e o
+extrator atual só reconhece o operador de pipe textual; com
+<code>|&gt;</code>, apenas a última chamada seria detectada. O
+<code>_targets.R</code> gerado, por sua vez, pode usar <code>|&gt;</code>
+normalmente.
+</div>
+```
+
+```{=html}
+<div class="callout callout-note">
+<strong>Sobre o objeto RAP:</strong> o Tutorial RAP 1 — <em>Exportar e Executar</em>
+— explica como criar, exportar e carregar objetos RAP com
+<code>sus_rap_export()</code> e <code>sus_rap_read()</code>. Consulte-o se
+precisar criar o objeto do zero.
 </div>
 ```
 
 # `sus_rap_targets()` — Gerar o `_targets.R`
 
-A função `sus_rap_targets()` recebe um pipeline do `climasus4r` e gera um arquivo `_targets.R` pronto para ser executado com o pacote `targets`.
+A função `sus_rap_targets()` aceita um `rap_object` ou uma expressão de pipeline e
+gera um arquivo `_targets.R` pronto para o pacote `targets`. Ela também cria o
+diretório `data/` ao lado do arquivo gerado e aborta se o arquivo já existir e
+`overwrite = FALSE`.
 
 ## Assinatura da função
 
@@ -166,6 +226,18 @@ sus_rap_targets(
 )
 ```
 
+| Argumento | Descrição |
+|---|---|
+| `pipeline` | `rap_object` ou expressão de pipeline capturada com `quote()` (com `uf`, `year`/`years` e `system` literais na importação) |
+| `file_path` | Caminho do arquivo gerado (padrão `"_targets.R"`) |
+| `branching` | `"none"` (padrão), `"uf"`, `"year"` ou `"cross"` |
+| `workers` | Número de workers gravado nas opções do script (`clustermq.scheduler` fica `"sequential"` com 1 e `"multicore"` com mais de 1) |
+| `include_qc` | Se `TRUE` (padrão), adiciona o alvo `<pipeline>_qc` com `sus_data_quality_report()` |
+| `lang` | Idioma das mensagens (`"pt"`, `"en"`, `"es"`) |
+| `overwrite` | Se `TRUE`, sobrescreve arquivo existente; padrão `FALSE` |
+
+**Retorno:** invisivelmente, o caminho do arquivo gerado (`character`).
+
 ## Uso básico
 
 ```{r basic-targets}
@@ -177,15 +249,24 @@ sus_rap_targets(
   include_qc = TRUE,
   lang       = "pt"
 )
-#> i Gerando _targets.R para 'Pipeline SINAN' (branching: none)...
-#> v Pipeline targets criado: /path/to/_targets.R
 ```
 
-O arquivo `_targets.R` gerado contém toda a estrutura necessária para o `targets` rastrear dependências e gerenciar o cache. Veja um extrato simplificado:
+Saída:
+
+```
+#> ℹ Gerando _targets.R para 'Pipeline Generico' (branching: none)...
+#> ✔ Pipeline targets criado: /caminho/do/projeto/_targets.R
+```
+
+O nome do alvo é derivado do tipo inferido do pipeline (minúsculo, com
+caracteres não alfanuméricos substituídos por `_`). No exemplo, o tipo inferido é
+`Pipeline Generico` e o alvo se chama `pipeline_generico`. O arquivo
+`_targets.R` gerado contém toda a estrutura de parâmetros e os alvos de
+importação e controle de qualidade:
 
 ```{r generated-targets-R}
-# _targets.R -- Generated by climasus4r::sus_rap_targets()
-# Pipeline: Pipeline SINAN
+# Generated by climasus4r::sus_rap_targets()
+# Pipeline: Pipeline Generico
 # Created : 2026-06-18 10:30:00
 
 library(targets)
@@ -198,36 +279,38 @@ options(clustermq.scheduler = "sequential")
 list(
   tar_target(params_uf,        c("CE", "RN", "PB", "PE", "AL")),
   tar_target(params_years,     2018:2022),
-  tar_target(params_system,    "SINAN"),
+  tar_target(params_system,    "SINAN-DENGUE"),
   tar_target(params_time_unit, "month"),
-  tar_target(params_lang,      "pt"),
-
-  tar_target(pipeline_sinan,
+  tar_target(params_lang,       "pt"),
+  tar_target(pipeline_generico,
     climasus4r::sus_data_import(
-      uf     = params_uf,
-      year   = params_years,
-      system = params_system,
-      lang   = params_lang
+      uf = params_uf,
+      year = params_years,
+      system   = params_system,
+      parallel = TRUE,
+      lang     = params_lang
     )
   ),
-
-  tar_target(pipeline_sinan_qc,
-    climasus4r::sus_data_quality_report(pipeline_sinan)
+  tar_target(pipeline_generico_qc,
+    climasus4r::sus_data_quality_report(pipeline_generico)
   ),
-
   NULL
 )
 ```
 
 ```{=html}
 <div class="callout callout-tip">
-**include_qc = TRUE:** Quando ativado (padrao), `sus_rap_targets()` adiciona automaticamente um alvo de controle de qualidade (`_qc`) apos cada etapa principal. Isso registra metricas de integridade dos dados no cache sem custo adicional de execucao.
+<strong>include_qc = TRUE:</strong> quando ativado (padrão), é adicionado um alvo
+de controle de qualidade (<code>&lt;pipeline&gt;_qc</code>) que chama
+<code>sus_data_quality_report()</code> sobre o objeto importado. Na versão atual
+ele é único para o alvo de importação, e não um alvo por etapa.
 </div>
 ```
 
 ## O parâmetro `overwrite`
 
-Por padrão, `overwrite = FALSE` protege arquivos existentes. Se um `_targets.R` ja existir no caminho indicado, a funcao emite um aviso e para. Use `overwrite = TRUE` para substituir:
+Por padrão, `overwrite = FALSE` protege arquivos existentes: se o arquivo já
+existir, a função aborta com erro. Use `overwrite = TRUE` para substituir:
 
 ```{r overwrite}
 # Substituir um _targets.R existente
@@ -236,35 +319,36 @@ sus_rap_targets(
   file_path = "_targets.R",
   overwrite = TRUE
 )
-#> ! Arquivo _targets.R existente sera substituido (overwrite = TRUE).
-#> v Pipeline targets criado: /path/to/_targets.R
+#> ℹ Gerando _targets.R para 'Pipeline Generico' (branching: none)...
+#> ✔ Pipeline targets criado: /caminho/do/projeto/_targets.R
 ```
 
-# As 4 Estratégias de Branching
+# As 4 estratégias de branching
 
-O parâmetro `branching` define como o pipeline é dividido em *branches* paralelos. Cada estratégia tem um caso de uso ideal:
+O parâmetro `branching` define como o alvo de importação é ramificado. As
+estratégias disponíveis são:
 
 ```{=html}
 <div class="feature-grid">
   <div class="feature-card">
     <div class="feature-icon">1️⃣</div>
     <h3>"none"</h3>
-    <p>Analise unica. Todos os UFs e anos processados juntos. Ideal para analises nacionais ou prototipagem rapida.</p>
+    <p>Análise única. Todos os UFs e anos são passados em uma única chamada. Ideal para prototipagem.</p>
   </div>
   <div class="feature-card">
     <div class="feature-icon">🗺️</div>
     <h3>"uf"</h3>
-    <p>Um branch por estado (UF). Ideal para comparacoes inter-estaduais com cache independente por unidade federativa.</p>
+    <p>Um branch por estado (UF), com <code>branch_uf</code> e <code>pattern = map(branch_uf)</code>.</p>
   </div>
   <div class="feature-card">
     <div class="feature-icon">📅</div>
     <h3>"year"</h3>
-    <p>Um branch por ano. Util para series temporais longas onde anos anteriores raramente mudam apos a coleta.</p>
+    <p>Um branch por ano, com <code>branch_year</code> e <code>pattern = map(branch_year)</code>.</p>
   </div>
   <div class="feature-card">
     <div class="feature-icon">⚡</div>
     <h3>"cross"</h3>
-    <p>Produto cartesiano UF x ano. Maximo paralelismo. Requer mais workers e espaco em disco.</p>
+    <p>Grade cartesiana UF × ano criada com <code>tidyr::crossing()</code> em <code>analysis_grid</code>.</p>
   </div>
 </div>
 ```
@@ -278,36 +362,41 @@ sus_rap_targets(
   branching = "uf",
   workers   = 4L
 )
-#> i Gerando _targets.R para 'Pipeline SINAN' (branching: uf)...
-#> i Estrategia: 1 branch por UF (5 UFs detectados)
-#> v Pipeline targets criado: /path/to/_targets_uf.R
 ```
 
-Com `branching = "uf"`, o `_targets.R` gerado utiliza `targets::tar_map()` para criar um branch independente por estado. O trecho relevante do arquivo gerado se parece com:
+Com `branching = "uf"`, o `_targets.R` gerado inclui o alvo
+`branch_uf` e o alvo de importação passa a receber `uf = branch_uf` com
+`pattern = map(branch_uf)`:
 
 ```{r branching-uf-generated}
 # Extrato do _targets_uf.R gerado
 list(
-  tar_target(params_uf,    c("CE", "RN", "PB", "PE", "AL")),
-  tar_target(params_years, 2018:2022),
-
-  tar_map(
-    values = list(uf = c("CE", "RN", "PB", "PE", "AL")),
-    tar_target(pipeline_sinan,
-      climasus4r::sus_data_import(
-        uf     = uf,
-        year   = params_years,
-        system = "SINAN"
-      ),
-      pattern = map(params_uf)
-    )
+  tar_target(params_uf,        c("CE", "RN", "PB", "PE", "AL")),
+  tar_target(params_years,     2018:2022),
+  tar_target(params_system,    "SINAN-DENGUE"),
+  tar_target(params_time_unit, "month"),
+  tar_target(params_lang,       "pt"),
+  tar_target(branch_uf,   params_uf,   pattern = map(params_uf)),
+  tar_target(pipeline_generico,
+    climasus4r::sus_data_import(
+      uf = branch_uf,
+      year = params_years,
+      system   = params_system,
+      parallel = TRUE,
+      lang     = params_lang
+    ),
+    pattern = map(branch_uf)
   ),
-
+  tar_target(pipeline_generico_qc,
+    climasus4r::sus_data_quality_report(pipeline_generico)
+  ),
   NULL
 )
 ```
 
-Cada UF tem seu próprio cache: se os dados de `"CE"` mudarem, apenas o branch `"CE"` é re-executado. Os demais permanecem em cache.
+Com `targets`, cada branch tem seu próprio registro no cache: se os dados de
+`"CE"` mudarem, apenas o branch `"CE"` é reexecutado e os demais permanecem em
+cache.
 
 ## Branching cruzado (`"cross"`)
 
@@ -318,30 +407,38 @@ sus_rap_targets(
   branching = "cross",
   workers   = 8L
 )
-#> i Gerando _targets.R para 'Pipeline SINAN' (branching: cross)...
-#> i Estrategia: produto cartesiano UF x ano (5 UFs x 5 anos = 25 branches)
-#> ! Aviso: 25 branches com workers = 8 pode exigir bastante memoria RAM.
-#> v Pipeline targets criado: /path/to/_targets_cross.R
 ```
+
+O arquivo gerado cria `analysis_grid` com `tidyr::crossing(uf = params_uf,
+year = params_years)` e usa `pattern = map(analysis_grid)` no alvo de
+importação.
 
 ```{=html}
 <div class="callout callout-warning">
-**Uso de recursos com "cross":** O produto cartesiano UF x ano pode gerar muitos branches simultaneamente. Para 10 UFs e 10 anos, sao 100 branches. Monitore o uso de RAM e ajuste `workers` de acordo com os recursos disponíveis na maquina.
+<strong>Uso de recursos com "cross":</strong> o produto cartesiano UF × ano pode
+gerar muitos branches simultaneamente. Para 10 UFs e 10 anos, são 100 branches.
+Monitore o uso de RAM e ajuste <code>workers</code> de acordo com os recursos
+disponíveis na máquina. Na versão atual, confira também o alvo gerado: a grade
+é criada em <code>analysis_grid</code>, mas os argumentos da importação
+continuam usando <code>params_uf</code>/<code>params_years</code>; ajuste-os
+para <code>analysis_grid$uf</code>/<code>analysis_grid$year</code> se necessário.
 </div>
 ```
 
 ## Comparação das estratégias
 
-| Estrategia | Branches | Quando usar | Workers recomendados |
+| Estratégia | Branches | Quando usar | Workers recomendados |
 |---|---|---|---|
-| `"none"` | 1 | Prototipagem, analises unicas | 1 |
-| `"uf"` | 1 por UF | Comparacoes estaduais | n_UFs |
-| `"year"` | 1 por ano | Series longas, dados historicos | n_years |
-| `"cross"` | UFs × anos | Paineis espaco-temporais completos | n_UFs × n_years |
+| `"none"` | 1 | Prototipagem, análises únicas | 1 |
+| `"uf"` | 1 por UF | Comparações estaduais | n_UFs |
+| `"year"` | 1 por ano | Séries longas, dados históricos | n_years |
+| `"cross"` | UFs × anos | Painéis espaço-temporais completos | n_UFs × n_years |
 
 # `sus_rap_make()` — Executar o Pipeline
 
-A função `sus_rap_make()` executa o pipeline gerado com `sus_rap_targets()` chamando `targets::tar_make()` internamente, com integração ao sistema de metadados do `climasus4r`.
+A função `sus_rap_make()` executa o pipeline gerado com `sus_rap_targets()`
+chamando `targets::tar_make()` internamente. Ela aceita um `rap_object` ou o
+caminho de um arquivo `_targets.R`.
 
 ## Assinatura da função
 
@@ -356,104 +453,173 @@ sus_rap_make(
 )
 ```
 
+| Argumento | Descrição |
+|---|---|
+| `rap` | `rap_object` ou caminho (`character`) para um `_targets.R` |
+| `workers` | Número de workers repassado a `targets::tar_make()` |
+| `reporter` | Reporter do `targets` (ex.: `"verbose"`, `"silent"`, `"summary"`, `"timestamp"`) |
+| `branching` | Estratégia usada apenas quando `rap` é um `rap_object` (quando `rap` é caminho, o arquivo já contém a estratégia) |
+| `lang` | Idioma das mensagens |
+| `...` | Argumentos adicionais repassados a `targets::tar_make()` |
+
+**Retorno:** uma lista de classe `sus_targets_run` com três componentes:
+
+- `$results`: conteúdo do alvo `climasus_pipeline_results` (via `targets::tar_read()`), ou `NULL` se esse alvo não existir no `_targets.R`;
+- `$rap`: o `rap_object` original (ou obtido ao reler o caminho, se possível);
+- `$store`: caminho do diretório de cache `_targets`.
+
+```{=html}
+<div class="callout callout-note">
+<strong>Importante:</strong> o <code>_targets.R</code> gerado por
+<code>sus_rap_targets()</code> não define o alvo
+<code>climasus_pipeline_results</code>, de modo que
+<code>resultado$results</code> tende a ser <code>NULL</code> no fluxo padrão.
+Para recuperar resultados, use a API nativa do <code>targets</code>
+(<code>tar_load()</code>/<code>tar_read()</code> dos alvos existentes) ou crie
+esse alvo no <code>_targets.R</code>.
+</div>
+```
+
+```{=html}
+<div class="callout callout-warning">
+<strong>Onde o cache fica gravado:</strong> quando <code>rap</code> é um
+<code>rap_object</code>, <code>sus_rap_make()</code> gera um
+<code>_targets.R</code> temporário (<code>tempfile()</code>) e executa o
+<code>targets</code> nesse diretório temporário; o cache
+<code>_targets/</code> também é temporário. Para manter o cache no projeto,
+gere o <code>_targets.R</code> com <code>sus_rap_targets()</code> e passe o
+caminho do arquivo a <code>sus_rap_make()</code>.
+</div>
+```
+
 ## Execução básica
 
 ```{r basic-make}
 resultado <- sus_rap_make(
-  rap      = rap,
+  rap      = "_targets.R",
   workers  = 1L,
   reporter = "verbose",
   lang     = "pt"
 )
-#> i Executando via targets::tar_make()...
-#> * Target params_uf
-#> * Target params_years
-#> * Target params_system
-#> * Target params_time_unit
-#> * Target pipeline_sinan [10.3s]
-#> * Target pipeline_sinan_qc [0.8s]
-#> v Execucao targets concluida.
 ```
+
+As mensagens da função são:
+
+```
+#> ℹ Executando via targets::tar_make()...
+#> * Target params_uf ...
+#> * Target params_years ...
+#> * Target params_system ...
+#> * Target params_time_unit ...
+#> * Target params_lang ...
+#> * Target pipeline_generico ...
+#> * Target pipeline_generico_qc ...
+#> ✔ Execucao targets concluida.
+```
+
+As linhas de progresso são produzidas pelo reporter do `targets`; o tempo e a
+ordem dependem do pipeline e do ambiente.
 
 ## Acessando os resultados
 
-O objeto retornado por `sus_rap_make()` é uma lista com três componentes:
-
 ```{r access-results}
-# Acessar resultados
-head(resultado$results)  # data.frame final do pipeline
-resultado$store          # caminho do diretorio de cache (_targets/)
-resultado$rap            # rap_object original com metadados atualizados
+# Componentes do objeto sus_targets_run
+resultado$results  # alvo climasus_pipeline_results, se existir; caso contrário NULL
+resultado$store    # caminho do diretório de cache (_targets/)
+resultado$rap      # rap_object original
 
-# Tambem pode usar a API nativa do targets
-targets::tar_load(pipeline_sinan)
-targets::tar_read("pipeline_sinan_qc")
-targets::tar_visnetwork()  # grafo visual de dependencias
+# API nativa do targets
+targets::tar_load(pipeline_generico)
+targets::tar_read("pipeline_generico_qc")
+targets::tar_visnetwork()  # grafo visual de dependências
+```
+
+O objeto também tem um método de impressão:
+
+```{r print-results}
+print(resultado)
+#> <sus_targets_run>
+#>   store   : /caminho/do/projeto/_targets
+#>   results : ? rows
 ```
 
 ```{=html}
 <div class="callout callout-tip">
-**Dica:** Para ver o grafo de dependencias do pipeline, use `targets::tar_visnetwork()` apos gerar o `_targets.R`. Isso ajuda a identificar gargalos e otimizar a ordem de execucao dos alvos.
+<strong>Dica:</strong> para ver o grafo de dependências do pipeline, use
+<code>targets::tar_visnetwork()</code> após gerar o <code>_targets.R</code>.
+Isso ajuda a identificar gargalos e a ordem de execução dos alvos.
 </div>
 ```
 
 ## O poder do cache: segunda execução
 
-Na segunda execução do mesmo pipeline, o `targets` verifica o hash de cada alvo. Se nada mudou nas entradas, o alvo é marcado como `[skipped]` e carregado diretamente do cache — sem re-executar o codigo:
+Na segunda execução do mesmo pipeline, o `targets` verifica o hash de cada alvo.
+Se nada mudou nas entradas, o alvo é marcado como `[skipped]` e carregado do
+cache, sem reexecutar o código:
 
 ```{r second-run}
-# Segunda execucao: apenas o que mudou e re-executado
-resultado2 <- sus_rap_make(rap, workers = 1L)
-#> i Executando via targets::tar_make()...
-#> * Target params_uf         [skipped]
-#> * Target params_years      [skipped]
-#> * Target params_system     [skipped]
-#> * Target params_time_unit  [skipped]
-#> * Target pipeline_sinan    [skipped]  # cache valido!
-#> * Target pipeline_sinan_qc [skipped]  # cache valido!
-#> v Execucao targets concluida.
+# Segunda execução: apenas o que mudou é reexecutado
+resultado2 <- sus_rap_make(
+  rap      = "_targets.R",
+  workers  = 1L,
+  reporter = "verbose"
+)
 ```
 
-Isso significa que, ao alterar apenas o filtro de CID-10, apenas as etapas a partir de `sus_data_filter_cid()` são re-executadas. As etapas de importação e encoding permanecem em cache.
+```
+#> ℹ Executando via targets::tar_make()...
+#> * Target params_uf         [skipped]
+#> * Target params_years      [skipped]
+#> * Target pipeline_generico [skipped]
+#> * Target pipeline_generico_qc [skipped]
+#> ✔ Execucao targets concluida.
+```
+
+Se você adicionar as etapas de padronização, filtro e agregação como alvos no
+`_targets.R`, a mesma lógica se aplica: ao alterar apenas o filtro de CID-10,
+somente os alvos a partir do filtro são reexecutados; os de importação e
+qualidade permanecem em cache.
 
 ## Execução com paralelismo
 
-Para pipelines com `branching = "uf"` ou `"cross"`, o paralelismo é habilitado com `workers > 1`. O `climasus4r` usa o `future`/`furrr` internamente:
+Para pipelines com `branching = "uf"`, `"year"` ou `"cross"`, o paralelismo é
+solicitado com `workers > 1`. O número é repassado a
+`targets::tar_make(workers = ...)` e o `_targets.R` gerado define
+`options(clustermq.scheduler = "multicore")` quando `workers > 1`:
 
 ```{r parallel-make}
-# Executar com 4 workers em paralelo
+# Executar com 4 workers em paralelo (usando o _targets_uf.R já gerado)
 resultado_paralelo <- sus_rap_make(
-  rap      = rap,
-  workers  = 4L,
-  reporter = "verbose",
-  branching = "uf",
-  lang     = "pt"
+  rap       = "_targets_uf.R",
+  workers   = 4L,
+  reporter  = "verbose",
+  lang      = "pt"
 )
-#> i Executando via targets::tar_make() com 4 workers (future::multisession)...
-#> * Target pipeline_sinan_CE [3.1s]
-#> * Target pipeline_sinan_RN [2.8s]  # executando em paralelo com CE
-#> * Target pipeline_sinan_PB [3.4s]
-#> * Target pipeline_sinan_PE [3.0s]  # executando em paralelo com PB
-#> * Target pipeline_sinan_AL [2.5s]
-#> v Execucao targets concluida em 7.2s (vs ~14s sequencial).
 ```
 
 ```{=html}
 <div class="callout callout-note">
-**Controle do plano de paralelismo:** O `climasus4r` nunca define o plano `future` globalmente. Se voce ja definiu `future::plan(multisession, workers = 8)` antes de chamar `sus_rap_make()`, esse plano sera respeitado. O parametro `workers` em `sus_rap_make()` e usado apenas quando nenhum plano customizado esta ativo.
+<strong>Controle do plano de paralelismo:</strong> o <code>climasus4r</code> não
+define <code>future::plan()</code> dentro de <code>sus_rap_make()</code>. O
+paralelismo desta função vem do argumento <code>workers</code> repassado ao
+<code>targets::tar_make()</code> e da configuração
+<code>clustermq.scheduler</code> escrita no <code>_targets.R</code> gerado.
 </div>
 ```
 
 # Workflow com `targets` + `renv`
 
-Para máxima reprodutibilidade, combine o cache inteligente do `targets` com o gerenciamento de dependências do `renv`. Essa combinação garante que tanto o **ambiente de pacotes** quanto os **resultados intermediários** sejam reproduzíveis:
+Para máxima reprodutibilidade, combine o cache inteligente do `targets` com o
+gerenciamento de dependências do `renv` (Marwick et al., 2018). Essa combinação
+ajuda a fixar tanto o **ambiente de pacotes** quanto os **resultados
+intermediários**:
 
 ```{r renv-workflow}
-# 1. Inicializar renv e criar snapshot das dependencias
+# 1. Inicializar renv e criar snapshot das dependências
 renv::init()
 renv::snapshot()
 
-# 2. Gerar _targets.R com estrategia de branching adequada
+# 2. Gerar _targets.R com estratégia de branching adequada
 sus_rap_targets(
   pipeline  = pipeline,
   file_path = "_targets.R",
@@ -461,45 +627,52 @@ sus_rap_targets(
   workers   = 4L
 )
 
-# 3. Executar o pipeline (usa o _targets.R gerado no passo anterior)
-sus_rap_make(rap, workers = 4L)
+# 3. Executar o pipeline usando o arquivo gerado (mantém o cache no projeto)
+sus_rap_make(rap = "_targets.R", workers = 4L)
 
 # 4. Verificar status do pipeline a qualquer momento
-targets::tar_progress()   # status de cada alvo
-targets::tar_outdated()   # alvos desatualizados
-targets::tar_visnetwork() # grafo interativo de dependencias
+targets::tar_progress()     # status de cada alvo
+targets::tar_outdated()     # alvos desatualizados
+targets::tar_visnetwork()   # grafo interativo de dependências
 ```
 
 ```{=html}
 <div class="callout callout-note">
-**Para projetos completos:** Use `sus_rap_template()` (RAP Tutorial 3) que cria automaticamente a estrutura do projeto com `renv`, `_targets.R`, Quarto e GitHub Actions em uma so chamada. Ideal para iniciar um projeto do zero com todas as boas praticas ja configuradas.
+<strong>Para projetos completos:</strong> use <code>sus_rap_template()</code>
+(RAP 3) para criar automaticamente a estrutura do projeto com <code>renv</code>,
+<code>_targets.R</code>, Quarto e GitHub Actions em uma só chamada. Ideal para
+iniciar um projeto do zero com as boas práticas já configuradas.
 </div>
 ```
 
 ## Estrutura recomendada de projeto
 
-Um projeto `climasus4r` com `targets` e `renv` bem organizado segue esta estrutura de diretórios:
+Um projeto `climasus4r` com `targets` e `renv` bem organizado segue a estrutura abaixo:
 
 ```{r project-structure}
 # Estrutura recomendada de um projeto climasus4r + targets
 # meu_projeto_dengue/
 # ├── _targets.R              # gerado por sus_rap_targets()
-# ├── _targets/               # cache do targets (nao versionar no git)
+# ├── _targets/               # cache do targets (não versionar no git)
 # ├── renv/                   # ambiente renv
-# ├── renv.lock               # snapshot das dependencias (versionar)
+# ├── renv.lock               # snapshot das dependências (versionar)
 # ├── R/
-# │   └── funcoes_aux.R       # funcoes auxiliares do projeto
+# │   └── funcoes_aux.R       # funções auxiliares do projeto
 # ├── data/
-# │   └── dados_brutos/       # dados originais (nao versionar)
+# │   └── dados_brutos/       # dados originais (não versionar)
 # ├── output/
 # │   ├── figuras/
 # │   └── tabelas/
-# └── relatorio.Rmd           # relatorio final que carrega do cache
+# └── relatorio.Rmd           # relatório final que carrega do cache
 ```
 
 ```{=html}
 <div class="callout callout-tip">
-**Git e cache:** Adicione `_targets/` ao seu `.gitignore`. O cache pode ser gigabytes e nao deve ser versionado. O que deve ir para o git e o `_targets.R` (gerado por `sus_rap_targets()`) e o `renv.lock` — esses dois arquivos permitem que qualquer colaborador reproduza os resultados do zero.
+<strong>Git e cache:</strong> Adicione <code>_targets/</code> ao seu
+<code>.gitignore</code>. O cache pode ser gigabyte e não deve ser versionado. O
+que deve ir para o git é o <code>_targets.R</code> (gerado por
+<code>sus_rap_targets()</code>) e o <code>renv.lock</code> — esses dois arquivos
+permitem que qualquer colaborador reproduza os resultados do zero.
 </div>
 ```
 
@@ -511,15 +684,15 @@ Um projeto `climasus4r` com `targets` e `renv` bem organizado segue esta estrutu
 
 ---
 
-**Navegacao:**
-[Anterior: RAP 1 - Exportar e Executar](rap-01-exportar-executar.html) | [Proximo: RAP 3 - Compartilhar e Scaffolding](rap-03-compartilhar.html)
+**Navegação:**
+[Anterior: RAP 1 — Exportar e Executar](rap-01-exportar-executar.html) | [Próximo: RAP 3 — Compartilhar e Scaffolding](rap-03-compartilhar.html)
 
 ```{=html}
 <div style="text-align: center; margin-top: 3rem; padding-top: 2rem; border-top: 2px solid #e1e1e1;">
 
-<p><strong>climasus4r</strong> · Analise integrada saude-clima-ambiente no Brasil</p>
+<p><strong>climasus4r</strong> · Análise integrada saúde–clima–ambiente no Brasil</p>
 
-<p>Encontrou um problema ou tem sugestoes para este tutorial?</p>
+<p>Encontrou um problema ou tem sugestões para este tutorial?</p>
 
 <a href="https://github.com/ByMaxAnjos/climasus4r/issues" class="github-feedback-btn" target="_blank">
   &#x1F41B; Reportar no GitHub

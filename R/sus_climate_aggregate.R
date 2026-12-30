@@ -18,11 +18,20 @@
 #'   [sus_spatial_join()] (other stages raise an error; a plain tibble is
 #'   rejected). Must contain columns `date` (Date), `code_muni` (character), and
 #'   geometry column `geom`.
-#' @param climate_data A `climasus_df` at stage `"climate"` (e.g. from
-#'   [sus_climate_fill_inmet()] or [sus_climate_compute_indicators()]).
-#'   Must contain `date` (Date or POSIXct), `station_code`, `latitude`, `longitude`,
-#'   and climate variables. Its date range must overlap the health data
-#'   (no overlap is an error; partial overlap is a warning).
+#' @param climate_data A `climasus_df` at stage `"climate"`, from one of two
+#'   sources. Its date range must overlap the health data (no overlap is an
+#'   error; partial overlap is a warning).
+#'   \itemize{
+#'     \item Weather stations (e.g. [sus_climate_fill_inmet()] or
+#'       [sus_climate_compute_indicators()]): `date` (Date or POSIXct),
+#'       `station_code`, `latitude`, `longitude` and climate variables. Each
+#'       municipality is matched to its nearest station.
+#'     \item Municipality grids (`sus_grid_*()`, e.g. [sus_grid_brdwgd()]):
+#'       `code_muni`, `date` and the variables, recognised by having
+#'       `code_muni` and no `station_code`. They are joined by `code_muni`, with
+#'       no spatial matching. Keep them daily to use windows and lags, which are
+#'       counted in days.
+#'   }
 #' @param climate_var Character vector of climate columns to aggregate, e.g.
 #'   `"tair_max_c"` or `c("tair_max_c", "rh_mean_porc")`, or `"all"` (default;
 #'   `NULL` is treated as `"all"`) to use every known variable present in
@@ -80,19 +89,29 @@
 #'   - Derived and index variables depend on prior processing with
 #'     `sus_climate_fill_inmet()` or feature engineering steps.
 #' @param time_unit Single character string: temporal unit to which climate
-#'   data are aggregated before the join. Default `"day"`. Other values:
-#'   `"week"`, `"month"`, `"year"`, `"season"` (Brazilian DJF/MAM/JJA/SON), or a
-#'   lubridate unit string such as `"2 months"`. Hourly input is always
-#'   aggregated to day first. Note that the health `date` is still matched
-#'   against the start date of each period; `"quarter"` is not implemented and
-#'   silently falls back to daily resolution.
+#'   data are aggregated before the join. Hourly input is always aggregated to
+#'   day first. Periods are dated by their first day, as in
+#'   [sus_data_aggregate()]:
+#'   \itemize{
+#'     \item `"day"` (default), `"week"` (Sunday to Saturday) or `"epiweek"`
+#'       (same weeks, plus `epi_year` and `epi_week`, the Brazilian
+#'       epidemiological week).
+#'     \item `"month"`, `"bimonth"`, `"quarter"`, `"halfyear"`, `"year"`.
+#'     \item `"season"`: DJF, MAM, JJA, SON (December starts the summer of the
+#'       following January and February).
+#'     \item Multiples such as `"5 days"`, `"14 days"` or `"3 months"`.
+#'   }
+#'   The health `date` is matched against the start date of each period, so
+#'   aggregate the health data with the same unit.
 #' @param temporal_strategy Single character string, temporal matching
 #'   strategy (partial matching allowed; invalid values error). Default
 #'   `"exact"`. Options:
 #'   \describe{
 #'     \item{`"exact"`}{Exact date match (same-day temperature for acute heat-related mortality).}
 #'     \item{`"discrete_lag"`}{Climate value exactly L days before event.}
-#'     \item{`"moving_window"`}{Mean/sum of sliding window (t-W, t). **RECOMMENDED** for cumulative exposure.}
+#'     \item{`"moving_window"`}{Sliding window (t-W, t): the total for rainfall and solar
+#'       radiation (`<var>_sum_w<W>`), the mean for the others (`<var>_mean_w<W>`).
+#'       Missing days are left out of the total, within the `min_obs` limit. **RECOMMENDED** for cumulative exposure.}
 #'     \item{`"offset_window"`}{Aggregates historical interval (t-W2, t-W1), ignoring recent days.}
 #'     \item{`"distributed_lag"`}{Creates lag matrix 0 to L for DLNM modeling.}
 #'     \item{`"degree_days"`}{Calculates Growing Degree Days (GDD) for thermal stress.}
@@ -294,6 +313,7 @@ sus_climate_aggregate <- function(
   }
   
   msg <- .get_messages(lang)
+  .check_time_unit(time_unit, "day", lang)
 
   # ===========================================================================
   # 1. HEALTH DATA VALIDATION
@@ -311,15 +331,31 @@ sus_climate_aggregate <- function(
   # ---------------------------------------------------------------------------
   .validate_date_overlap(health_data, climate_data, lang)
 
+  # gridded data already comes by municipality: each one acts as its own "station"
+  is_grid <- .is_grid_climate(climate_data)
+  if (is_grid) {
+    native <- sus_meta(climate_data, "temporal")$unit
+    if (!identical(time_unit, "day") && !is.null(native) && native %in% names(.time_unit_levels)) {
+      .check_time_unit(time_unit, native, lang)
+    }
+    climate_data <- .grid_as_stations(climate_data, health_data, lang)
+  }
+
   # ---------------------------------------------------------------------------
   # 4. TARGET CLIMATE VARIABLES VALIDATION
   # ---------------------------------------------------------------------------
-  climate_var <- .validate_climate_var(climate_data, climate_var, lang)
+  climate_var <- .validate_climate_var(
+    climate_data, climate_var, lang,
+    extra = if (is_grid) names(climate_data)[vapply(climate_data, is.numeric, logical(1))]
+  )
 
   # ---------------------------------------------------------------------------
   # DETECT OR VALIDATE CLIMATE REGION
   # ---------------------------------------------------------------------------
-  climate_region <- .detect_climate_region(climate_data, climate_region, verbose, lang)
+  climate_region <- .detect_climate_region(
+    if (is_grid && climate_region == "auto") .health_latitude(health_data, lang) else climate_data,
+    climate_region, verbose, lang
+  )
   
   if (verbose) {
     cli::cli_alert_info("Climate region: {climate_region}")
@@ -416,21 +452,31 @@ sus_climate_aggregate <- function(
   # ---------------------------------------------------------------------------
   if (verbose) cli::cli_progress_step(msg$spatial_match)
 
-  climate_matched <- .match_spatial(
-    df          = .usable_stations(
-      climate_data,
-      if (temporal_strategy == "degree_days") gdd_temp_var else climate_var,
-      verbose = verbose
-    ),
-    spatial_obj = health_data,
-    verbose     = verbose
-  )
+  climate_matched <- if (is_grid) {
+    dplyr::mutate(climate_data, code_muni = .data$station_code)
+  } else {
+    .match_spatial(
+      df          = .usable_stations(
+        climate_data,
+        if (temporal_strategy == "degree_days") gdd_temp_var else climate_var,
+        verbose = verbose
+      ),
+      spatial_obj = health_data,
+      verbose     = verbose
+    )
+  }
   if (verbose) cli::cli_progress_done()
 
   # ---------------------------------------------------------------------------
   # 8. TEMPORAL JOIN
   # ---------------------------------------------------------------------------
   if (verbose) cli::cli_progress_step(msg$temporal_join)
+
+  # these strategies cannot join sf tables (sus_spatial_join(sf_object = TRUE));
+  # the result is a plain table with the `geom` column, as for the other strategies
+  if (temporal_strategy %in% c("discrete_lag", "distributed_lag", "threshold_exceedance")) {
+    class(health_data) <- setdiff(class(health_data), "sf")
+  }
 
   df_agg <- switch(
     temporal_strategy,
@@ -654,7 +700,7 @@ sus_climate_aggregate <- function(
   # emite aviso em vez de abortar — compatibilidade com pipelines externos.
   temporal_meta <- sus_meta(climate_data, "temporal")
   valid_sources <- c("INMET", "compute_indicators", "indicators")
-  if (!is.null(temporal_meta) &&
+  if (!.is_grid_climate(climate_data) && !is.null(temporal_meta) &&
       !is.null(temporal_meta$source) &&
       !temporal_meta$source %in% valid_sources) {
     cli::cli_warn(paste0(
@@ -666,6 +712,47 @@ sus_climate_aggregate <- function(
   if (verbose) cli::cli_alert_success(.msg_stage_validated(lang))
 }
 
+
+# sus_grid_* tables: one row per municipality and date, no stations
+#' @noRd
+.is_grid_climate <- function(climate_data) {
+  !"station_code" %in% names(climate_data) && "code_muni" %in% names(climate_data)
+}
+
+# Keeps the municipalities of the health data, written with its own codes (grids
+# may carry 6 or 7 digits), in the station columns the pipeline groups by
+#' @noRd
+.grid_as_stations <- function(climate_data, health_data, lang) {
+  codes <- unique(as.character(health_data$code_muni))
+  grid <- as.data.frame(climate_data)
+  code <- codes[match(substr(as.character(grid$code_muni), 1L, 6L), substr(codes, 1L, 6L))]
+  grid <- grid[!is.na(code), !names(grid) %in% c("code_muni", "geom", "geometry", .time_unit_cols)]
+  if (nrow(grid) == 0) {
+    cli::cli_abort(switch(lang,
+      en = "No {.field code_muni} of {.arg health_data} is in {.arg climate_data}.",
+      es = "Ning\u00fan {.field code_muni} de {.arg health_data} est\u00e1 en {.arg climate_data}.",
+      "Nenhum {.field code_muni} de {.arg health_data} est\u00e1 em {.arg climate_data}."))
+  }
+  grid$station_code <- grid$station_name <- code[!is.na(code)]
+  structure(tibble::as_tibble(grid), sus_meta = attr(climate_data, "sus_meta"),
+            class = c("climasus_df", "tbl_df", "tbl", "data.frame"))
+}
+
+# Grids have no station coordinates: the region comes from the municipalities
+#' @noRd
+.health_latitude <- function(health_data, lang) {
+  lat <- tryCatch({
+    box <- sf::st_bbox(sf::st_as_sf(health_data))
+    mean(c(box[["ymin"]], box[["ymax"]]))
+  }, error = function(e) NA_real_)
+  if (!is.finite(lat)) {
+    cli::cli_abort(switch(lang,
+      en = "No geometry in {.arg health_data}: give {.arg climate_region}.",
+      es = "{.arg health_data} no tiene geometr\u00eda: indique {.arg climate_region}.",
+      "{.arg health_data} sem geometria: informe {.arg climate_region}."))
+  }
+  list(latitude = lat)
+}
 
 #' Validates temporal overlap between health and climate data
 #' @keywords internal
@@ -699,7 +786,7 @@ sus_climate_aggregate <- function(
 #' Validates and resolves target climate variables
 #' @keywords internal
 #' @noRd
-.validate_climate_var <- function(climate_data, climate_var, lang) {
+.validate_climate_var <- function(climate_data, climate_var, lang, extra = NULL) {
   known_climate_cols <- c(
     #Variavies INMET
     "patm_mb", "patm_max_mb", "patm_min_mb",
@@ -717,7 +804,7 @@ sus_climate_aggregate <- function(
     #Umidade derivada
     "vapor_pressure_kpa" 
   )
-  available <- intersect(known_climate_cols, colnames(climate_data))
+  available <- intersect(union(known_climate_cols, extra), colnames(climate_data))
   if (length(available) == 0) cli::cli_abort(.msg_no_climate_vars(lang))
   if (identical(climate_var, "all") || is.null(climate_var)) return(available)
 
@@ -1462,8 +1549,14 @@ sus_climate_aggregate <- function(
   health_work <- health_data %>% dplyr::mutate(.row_id = dplyr::row_number())
   health_valid <- health_work[!is.na(health_work$date), ]
   
+  agg_rule <- .build_agg_rules(climate_var)
+
   result_list <- list()
   for (var in climate_var) {
+    # totals (rain, radiation) are summed over the window, not averaged
+    rule <- agg_rule$agg_type[agg_rule$climate_var == var]
+    fun <- switch(rule, sum = sum, mean_circular = function(x, na.rm) .circular_mean(x), mean)
+    suffix <- if (rule == "sum") "_sum_w" else "_mean_w"
     climate_dt <- data.table::as.data.table(climate_data[, c("code_muni", "date", var)])
     data.table::setnames(climate_dt, var, "value")
     climate_dt[, `:=`(d1 = as.integer(date), d2 = as.integer(date))]
@@ -1478,10 +1571,10 @@ sus_climate_aggregate <- function(
     joined <- data.table::foverlaps(health_dt, climate_dt, by.x=c("code_muni", "start", "end"), by.y=c("code_muni", "d1", "d2"))
     
     res <- joined[, .(
-      avg = if(sum(!is.na(value))/window_size >= min_obs) mean(value, na.rm=TRUE) else NA_real_
+      avg = if(sum(!is.na(value))/window_size >= min_obs) fun(value, na.rm=TRUE) else NA_real_
     ), by = .row_id]
     
-    data.table::setnames(res, "avg", paste0(var, "_mean_w", window_days))
+    data.table::setnames(res, "avg", paste0(var, suffix, window_days))
     result_list[[var]] <- res
   }
   
@@ -2010,7 +2103,7 @@ sus_climate_aggregate <- function(
   dplyr::tibble(
     climate_var = vars,
     agg_type    = dplyr::case_when(
-      vars %in% c("rainfall_mm", "sr_kj_m2") ~ "sum",
+      vars %in% c("sr_kj_m2", .time_unit_sums) ~ "sum",
       vars == "wd_degrees"                    ~ "mean_circular",
       TRUE                                    ~ "mean"
     )

@@ -170,20 +170,20 @@ output:
 ```{=html}
 <p><a href="https://bymaxanjos.github.io/climasus4r/pt/articles/tutorials.html">← Voltar para Tutoriais</a></p>
 
-<p class="section-intro">Esta trilha percorre o fluxo analitico do <code>climasus4r</code>, da preparacao dos dados do DATASUS ate a integracao ambiental e a modelagem epidemiologica. Cada etapa corresponde a uma decisao metodologica auditavel: origem dos dados, padronizacao, filtros, unidade espacial, exposicao climatica, janela temporal e modelo estatistico.</p>
+<p class="section-intro">Esta trilha percorre o fluxo analítico do <code>climasus4r</code>, da preparação dos dados do DATASUS até a integração ambiental e a modelagem epidemiológica. Cada etapa corresponde a uma decisão metodológica auditável: origem dos dados, padronização, filtros, unidade espacial, exposição climática, janela temporal e modelo estatístico.</p>
 
 <table>
-<thead><tr><th>Etapa</th><th>Titulo</th><th>Funcoes Principais</th></tr></thead>
+<thead><tr><th>Etapa</th><th>Título</th><th>Funções Principais</th></tr></thead>
 <tbody>
-<tr><td>1</td><td>Importacao</td><td>sus_data_import()</td></tr>
-<tr><td>2</td><td>Encoding &amp; Padronizacao</td><td>sus_data_clean_encoding(), sus_data_standardize()</td></tr>
-<tr><td>3</td><td>Filtragem</td><td>sus_data_filter_cid(), sus_data_filter_demographics()</td></tr>
-<tr><td>4</td><td>Variaveis &amp; Agregacao</td><td>sus_data_create_variables(), sus_data_aggregate()</td></tr>
-<tr><td>5</td><td>Juncao Espacial</td><td>sus_spatial_join()</td></tr>
-<tr><td>6</td><td>Vinculo Socioeconomico</td><td>sus_socio_add_census()</td></tr>
-<tr><td>7</td><td>Clima por Estacoes (INMET)</td><td>sus_climate_inmet(), sus_climate_fill_inmet()</td></tr>
-<tr><td>8</td><td>Clima em Grade &amp; Ambiental</td><td>sus_grid_era5(), sus_grid_chirps(), sus_grid_join()</td></tr>
-<tr><td>9</td><td>Modelagem Epidemiologica</td><td>sus_mod_dlnm(), sus_mod_plot_*()</td></tr>
+<tr><td>1</td><td>Importação</td><td>sus_data_import(), sus_data_read(), sus_data_export()</td></tr>
+<tr><td>2</td><td>Encoding &amp; Padronização</td><td>sus_data_clean_encoding(), sus_data_standardize()</td></tr>
+<tr><td>3</td><td>Filtragem</td><td>sus_data_filter_cid(), sus_data_filter_demographics(), sus_data_filter_classification(), sus_data_cid_select()</td></tr>
+<tr><td>4</td><td>Variáveis &amp; Agregação</td><td>sus_data_create_variables(), sus_data_aggregate(), sus_data_check()</td></tr>
+<tr><td>5</td><td>Junção Espacial</td><td>sus_spatial_join(), sus_grid_join()</td></tr>
+<tr><td>6</td><td>Vínculo Socioeconômico</td><td>sus_census_join(), sus_socio_compute_indicators()</td></tr>
+<tr><td>7</td><td>Clima por Estações (INMET)</td><td>sus_climate_inmet(), sus_climate_uniplu(), sus_climate_fill_inmet(), sus_climate_aggregate(), sus_climate_normals()</td></tr>
+<tr><td>8</td><td>Clima em Grade &amp; Ambiental</td><td>sus_grid_era5(), sus_grid_brdwgd(), sus_grid_chirps(), sus_grid_join()</td></tr>
+<tr><td>9</td><td>Modelagem Epidemiológica</td><td>sus_mod_dlnm(), sus_mod_casecrossover(), sus_mod_its(), sus_mod_pool()</td></tr>
 </tbody>
 </table>
 
@@ -196,9 +196,9 @@ output:
       </div>
       <span class="card-badge is-step">Etapa 1</span>
     </div>
-    <h3 class="card-title">Importacao</h3>
-    <p class="card-description">Baixe e leia dados de saude do DATASUS (SIM, SIH, SINAN, SINASC) e series climaticas, preparando a base do pipeline.</p>
-    <a href="https://bymaxanjos.github.io/climasus4r/pt/articles/01-importacao.html" class="card-cta-button">Comecar Agora →</a>
+    <h3 class="card-title">Importação</h3>
+    <p class="card-description">Baixe e leia microdados do DATASUS (SIM, SIH, SINAN, SINASC, CNES, SIA), com cache configurável, recorte por UF, região ou município e backend tibble ou lazy (Arrow/DuckDB).</p>
+    <a href="https://bymaxanjos.github.io/climasus4r/pt/articles/01-importacao.html" class="card-cta-button">Começar Agora →</a>
   </div>
 
   <div class="tutorial-card">
@@ -208,8 +208,8 @@ output:
       </div>
       <span class="card-badge is-step">Etapa 2</span>
     </div>
-    <h3 class="card-title">Encoding &amp; Padronizacao</h3>
-    <p class="card-description">Corrija a codificacao de caracteres e padronize nomes e valores das variaveis para um formato consistente.</p>
+    <h3 class="card-title">Encoding &amp; Padronização</h3>
+    <p class="card-description">Corrija a codificação de caracteres e padronize nomes e categorias das variáveis (pt, en, es) para um formato consistente.</p>
     <a href="https://bymaxanjos.github.io/climasus4r/pt/articles/02-encoding-padronizacao.html" class="card-cta-button">Ver Tutorial →</a>
   </div>
 
@@ -221,7 +221,7 @@ output:
       <span class="card-badge is-step">Etapa 3</span>
     </div>
     <h3 class="card-title">Filtragem</h3>
-    <p class="card-description">Selecione casos por codigo CID-10 e por criterios demograficos (idade, sexo) para definir a populacao de estudo.</p>
+    <p class="card-description">Selecione casos por código CID-10, por critérios demográficos (idade, sexo, raça/cor) e, no SINAN, remova notificações descartadas pela classificação final.</p>
     <a href="https://bymaxanjos.github.io/climasus4r/pt/articles/03-filtragem.html" class="card-cta-button">Ver Tutorial →</a>
   </div>
 
@@ -232,8 +232,8 @@ output:
       </div>
       <span class="card-badge is-step">Etapa 4</span>
     </div>
-    <h3 class="card-title">Variaveis &amp; Agregacao</h3>
-    <p class="card-description">Crie variaveis derivadas e agregue os registros no tempo e no espaco para formar series analiticas.</p>
+    <h3 class="card-title">Variáveis &amp; Agregação</h3>
+    <p class="card-description">Crie variáveis derivadas, verifique a consistência dos registros com sus_data_check() e agregue no tempo e no espaço para formar séries analíticas.</p>
     <a href="https://bymaxanjos.github.io/climasus4r/pt/articles/04-variaveis-agregacao.html" class="card-cta-button">Ver Tutorial →</a>
   </div>
 
@@ -244,8 +244,8 @@ output:
       </div>
       <span class="card-badge is-step">Etapa 5</span>
     </div>
-    <h3 class="card-title">Juncao Espacial</h3>
-    <p class="card-description">Vincule os dados a malhas geograficas (municipios, estados) para analises e mapeamentos espaciais.</p>
+    <h3 class="card-title">Junção Espacial</h3>
+    <p class="card-description">Vincule os dados a malhas geográficas (municípios, estados, setores censitários, biomas) e integre dados ambientais em grade com sus_grid_join().</p>
     <a href="https://bymaxanjos.github.io/climasus4r/pt/articles/05-juncao-espacial.html" class="card-cta-button">Ver Tutorial →</a>
   </div>
 
@@ -256,8 +256,8 @@ output:
       </div>
       <span class="card-badge is-step">Etapa 6</span>
     </div>
-    <h3 class="card-title">Vinculo Socioeconomico</h3>
-    <p class="card-description">Integre indicadores do Censo e dados socioeconomicos para contextualizar vulnerabilidades da populacao.</p>
+    <h3 class="card-title">Vínculo Socioeconômico</h3>
+    <p class="card-description">Integre variáveis do Censo e indicadores socioeconômicos (como os de vulnerabilidade) para contextualizar a população de estudo.</p>
     <a href="https://bymaxanjos.github.io/climasus4r/pt/articles/06-socioeconomico.html" class="card-cta-button">Ver Tutorial →</a>
   </div>
 
@@ -268,8 +268,8 @@ output:
       </div>
       <span class="card-badge is-step">Etapa 7</span>
     </div>
-    <h3 class="card-title">Clima por Estacoes (INMET)</h3>
-    <p class="card-description">Obtenha series meteorologicas das estacoes do INMET, com controle de qualidade e preenchimento de falhas.</p>
+    <h3 class="card-title">Clima por Estações (INMET)</h3>
+    <p class="card-description">Obtenha séries meteorológicas das estações do INMET (ou séries pluviométricas do UNIPLU-BR com sus_climate_uniplu()), com controle de qualidade, preenchimento de falhas via machine learning, alinhamento temporal e normais climatológicas.</p>
     <a href="https://bymaxanjos.github.io/climasus4r/pt/articles/07-clima-estacoes.html" class="card-cta-button">Ver Tutorial →</a>
   </div>
 
@@ -281,7 +281,7 @@ output:
       <span class="card-badge is-step">Etapa 8</span>
     </div>
     <h3 class="card-title">Clima em Grade &amp; Ambiental</h3>
-    <p class="card-description">Use dados climaticos em grade (ERA5-Land) e camadas ambientais como alternativa e complemento as estacoes.</p>
+    <p class="card-description">Use dados climáticos em grade (ERA5-Land, BR-DWGD, CHIRPS) e camadas ambientais (poluição do ar, focos de fogo, PDSI, PRODES) como alternativa e complemento às estações.</p>
     <a href="https://bymaxanjos.github.io/climasus4r/pt/articles/08-clima-grade.html" class="card-cta-button">Ver Tutorial →</a>
   </div>
 
@@ -292,8 +292,8 @@ output:
       </div>
       <span class="card-badge is-step">Etapa 9</span>
     </div>
-    <h3 class="card-title">Modelagem Epidemiologica</h3>
-    <p class="card-description">Relacione exposicao climatica e desfechos de saude com modelos epidemiologicos (ex.: DLNM) e estime efeitos.</p>
+    <h3 class="card-title">Modelagem Epidemiológica</h3>
+    <p class="card-description">Relacione exposição climática e desfechos de saúde com DLNM, fração atribuível, case-crossover, séries temporais interrompidas e pooling multi-cidade.</p>
     <a href="https://bymaxanjos.github.io/climasus4r/pt/articles/09-modelagem.html" class="card-cta-button">Ver Tutorial →</a>
   </div>
 

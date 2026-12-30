@@ -309,36 +309,39 @@ knitr::opts_chunk$set(
 ```
 
 # Objetivo
+# Objetivo
 
-Este estudo de caso investiga a associação entre temperatura mínima e mortalidade por infecções respiratórias agudas (IRA) em crianças menores de 5 anos nos três estados mais populosos do Sudeste brasileiro — São Paulo (SP), Rio de Janeiro (RJ) e Minas Gerais (MG) — no período de 2018 a 2022. Ao final do pipeline, teremos uma base semanal integrada de óbitos pediátricos e temperatura pronta para uso em modelos de distribuição de lag não-linear (DLNM) ou análise de mortalidade atribuível.
+Este estudo de caso investiga a associação entre temperatura do ar e mortalidade por infecções respiratórias agudas (IRA) em crianças menores de 5 anos nos três estados mais populosos do Sudeste brasileiro — São Paulo (SP), Rio de Janeiro (RJ) e Minas Gerais (MG) — no período de 2018 a 2022. Ao final do pipeline, teremos uma base semanal integrada de óbitos pediátricos, agrupados por município e faixa etária, e variáveis climáticas com defasagens, pronta para modelagem de defasagem distribuída não linear (DLNM) ou análise de mortalidade atribuível.
 
-# Contexto Científico
+# Contexto científico
 
-As infecções respiratórias agudas (IRA) constituem a principal causa de mortalidade em crianças menores de 5 anos no mundo e no Brasil (Liu et al., 2016). Em regiões de clima subtropical e tropical úmido, como o Sudeste brasileiro, o comportamento sazonal dessas mortes é modulado pela temperatura do ar: a queda da temperatura mínima aumenta a replicação de vírus respiratórios (vírus sincicial respiratório, influenza A/B) e reduz a resposta imune de mucosas, elevando a suscetibilidade em lactentes e pré-escolares (Eccles, 2002; Nunes et al., 2013).
+As infecções respiratórias agudas, em especial a pneumonia, permanecem entre as principais causas de mortalidade em crianças menores de 5 anos no mundo (Liu et al., 2016). Em regiões subtropicais e tropicais úmidas, como o Sudeste brasileiro, o padrão sazonal dessas mortes é modulado por fatores meteorológicos e pela circulação de vírus respiratórios (vírus sincicial respiratório, influenza A/B). O ar frio pode reduzir a defesa mucociliar e favorecer a infecção das vias aéreas superiores (Eccles, 2002), o que torna plausível que quedas de temperatura precedam o aumento de óbitos respiratórios em lactentes e pré-escolares.
 
-O Sudeste concentra aproximadamente 42% da população brasileira e apresenta heterogeneidade climática expressiva: o litoral fluminense é quente e úmido durante todo o ano, enquanto o Planalto Paulista e o Sul de Minas registram amplitudes térmicas significativas entre os meses de inverno (junho–agosto) e verão (dezembro–fevereiro). Essa variação regional exige análises estratificadas por Unidade da Federação (UF), abordagem que o `climasus4r` facilita com o argumento `group_by = "uf"`.
+O Sudeste concentra aproximadamente 42% da população brasileira e apresenta heterogeneidade climática expressiva: o litoral fluminense é quente e úmido durante todo o ano, enquanto o Planalto Paulista e o Sul de Minas registram amplitudes térmicas maiores entre o inverno (junho–agosto) e o verão (dezembro–fevereiro). Essa variação exige que a exposição seja representada por município, a partir da estação meteorológica mais próxima, e que análises descritivas possam ser estratificadas por estado ou região de saúde.
 
-A integração temporal entre óbitos e clima utiliza a estratégia de *lag* discreto (7 dias), fundamentada na literatura epidemiológica que demonstra que o efeito do frio sobre a mortalidade respiratória pediátrica atinge seu pico entre 3 e 10 dias após a exposição (Gasparrini et al., 2015). A base resultante é adequada para modelagem DLNM de resposta-exposição não-linear com distribuição de lag.
+O efeito do frio sobre a mortalidade tende a ser retardado e distribuído ao longo de dias a semanas, diferentemente do efeito do calor, mais concentrado nos primeiros dias (Gasparrini et al., 2015). Em crianças, a evidência específica sobre a forma e o pico dessa defasagem é mais limitada. Por isso, o pipeline abaixo mantém a série semanal e gera defasagens de 1, 2 e 3 semanas (7, 14 e 21 dias), permitindo explorar hipóteses alternativas em vez de assumir um único *lag*.
 
-# Dados Utilizados
+# Dados utilizados
 
 | Fonte | Sistema | Variáveis | UFs | Período |
 |-------|---------|-----------|-----|---------|
-| DATASUS | SIM-DO | Óbito por CID-10 grupo J (J00–J99) | SP, RJ, MG | 2018–2022 |
-| INMET | Estacoes automaticas | Temperatura minima (tair_min_c), temperatura maxima (tair_max_c), precipitacao (prec_mm) | SP, RJ, MG | 2018–2022 |
+| DATASUS | SIM-DO | Óbito por CID-10 capítulo X (J00–J99) | SP, RJ, MG | 2018–2022 |
+| INMET | Estações automáticas | Temperatura mínima (`tair_min_c`, °C), temperatura máxima (`tair_max_c`, °C), precipitação (`rainfall_mm`, mm) | SP, RJ, MG | 2018–2022 |
+
+Os microdados de mortalidade são públicos e disponibilizados pelo DATASUS (Brasil, Ministério da Saúde, 2022).
 
 ```{=html}
 <div class="callout callout-note">
-  <strong>Nota sobre o SIM-DO:</strong> O Sistema de Informacoes sobre Mortalidade (SIM) disponibiliza microdados de obitos com data, municipio de residencia, causa basica (CID-10), sexo e idade. A resolucao temporal e diaria, o que permite agregacao em qualquer janela temporal (dia, semana epidemiologica, mes, ano).
+  <strong>Nota sobre o SIM-DO:</strong> O Sistema de Informações sobre Mortalidade (SIM) disponibiliza microdados de óbitos com data, município de residência, causa básica (CID-10), sexo e idade. A resolução temporal é diária, o que permite agregação em qualquer janela temporal (dia, semana epidemiológica, mês, ano).
 </div>
 ```
 
-# Pipeline Completo
+# Pipeline completo
 
 ```{r pipeline-ec01, eval=FALSE}
 library(climasus4r)
 
-# --- 1. Importacao e preparacao dos dados de saude ---
+# --- 1. Importação e preparação dos dados de saúde ---
 df_saude <- sus_data_import(
   uf     = c("SP", "RJ", "MG"),
   year   = 2018:2022,
@@ -356,124 +359,171 @@ df_saude <- sus_data_import(
     lang                 = "pt"
   ) |>
   sus_data_filter_demographics(
-    age_range = c(0, 5),
+    age_range = c(0, 4),   # limites inclusivos: 0 a 4 anos completos (< 5 anos)
     lang      = "pt"
   ) |>
   sus_data_aggregate(
-    time_unit = "week",
-    group_by  = c("uf", "age_group"),
-    lang      = "pt"
+    time_unit      = "week",
+    fun            = "count",
+    group_by       = "age_group",
+    complete_dates = TRUE,
+    lang           = "pt"
   )
 
-# --- 2. Dados climaticos INMET ---
+# --- 2. Junção espacial: geometria municipal (estágio "spatial") ---
+df_saude_esp <- sus_spatial_join(
+  df    = df_saude,
+  level = "munic",
+  lang  = "pt"
+)
+
+# --- 3. Dados climáticos INMET (horários) + preenchimento com XGBoost ---
 df_clima <- sus_climate_inmet(
+  years    = 2018:2022,
   uf       = c("SP", "RJ", "MG"),
-  year     = 2018:2022,
-  variable = c("tair_min_c", "tair_max_c", "prec_mm"),
+  parallel = TRUE,
+  workers  = 4,
   lang     = "pt"
 ) |>
-  sus_climate_fill_inmet(method = "random_forest", lang = "pt")
+  sus_climate_fill_inmet(
+    target_var        = c("tair_min_c", "tair_max_c", "rainfall_mm"),
+    quality_threshold = 0.4,
+    run_evaluation    = FALSE,
+    parallel          = TRUE,
+    workers           = 4,
+    lang              = "pt"
+  )
 
-# --- 3. Integracao saude + clima ---
+# --- 4. Integração saúde + clima (semana; defasagens em semanas) ---
 df_final <- sus_climate_aggregate(
-  df_health  = df_saude,
-  df_climate = df_clima,
-  strategy   = "discrete_lag",
-  lag_days   = 7,
-  group_by   = "uf",
-  lang       = "pt"
+  health_data       = df_saude_esp,
+  climate_data      = df_clima,
+  climate_var       = c("tair_min_c", "tair_max_c", "rainfall_mm"),
+  time_unit         = "week",
+  temporal_strategy = "discrete_lag",
+  lag_days          = c(7, 14, 21),
+  climate_region    = "subtropical",
+  lang              = "pt"
 )
 ```
 
-# Explicacao Etapa por Etapa
+# Explicação etapa por etapa
 
-## `sus_data_import()` — Importacao dos microdados SIM-DO
+## `sus_data_import()` — importação dos microdados SIM-DO
 
-A funcao `sus_data_import()` baixa os microdados diretamente do FTP do DATASUS via o pacote `microdatasus` (Saldanha et al., 2019). Os argumentos principais sao `uf` (vetor de siglas de UF), `year` (vetor de anos) e `system` (identificador do sistema DATASUS). Para o SIM-DO, cada arquivo anual por UF pode ter entre 50 mil e 500 mil registros; a importacao de 5 anos para 3 UFs soma aproximadamente 1,5 a 3 milhoes de linhas antes da filtragem. O argumento `parallel = TRUE` (padrao) utiliza o plano `future` ativo para paralelizar o download.
+A função `sus_data_import()` baixa os microdados do DATASUS via o pacote `microdatasus` (Saldanha et al., 2019). Os argumentos principais são `uf` (vetor de siglas de UF), `year` (vetor de anos; não `years`) e `system` (sistema DATASUS). Para o SIM-DO, cada arquivo anual por UF pode ter dezenas a centenas de milhares de registros; a importação de cinco anos para três UFs soma milhões de linhas antes da filtragem.
 
-## `sus_data_clean_encoding()` — Normalizacao de encoding
+O backend padrão é `backend = "arrow"`, que mantém os dados em formato preguiçoso (*lazy*) até a agregação. O download usa cache em disco (`use_cache = TRUE`), cuja validade é controlada por `cache_max_age_days` (padrão 30 dias; `Inf` nunca expira); `force_redownload = TRUE` ignora o cache. O argumento `parallel` tem padrão `FALSE`; com `parallel = TRUE` e `workers`, o download é paralelizado pelo plano `future` ativo. Por fim, `filter_residence_uf = TRUE` (padrão) mantém apenas registros cujo município de residência pertence às UFs solicitadas.
 
-Os arquivos DBC do DATASUS sao codificados em Latin-1 (ISO-8859-1). A funcao `sus_data_clean_encoding()` converte todos os campos de texto para UTF-8 e remove caracteres de controle e quebras de linha embutidas em campos de texto livre. Esta etapa e obrigatoria antes de qualquer manipulacao de strings com `stringr` ou `stringi`.
+## `sus_data_clean_encoding()` — normalização de codificação
 
-## `sus_data_standardize()` — Padronizacao de nomes de colunas
+Os arquivos do DATASUS podem conter texto em Latin-1/CP850. A função `sus_data_clean_encoding()` converte os campos de texto para UTF-8 e trata caracteres inválidos. No backend *lazy*, a verificação é feita por arquivo baixado e apenas os arquivos afetados são reparados em disco (em `<cache_dir>/raw_utf8`), sem carregar todo o conjunto em memória. Esta etapa é recomendada antes de qualquer manipulação de strings.
 
-Diferentes sistemas DATASUS usam nomenclaturas distintas para as mesmas variaveis (ex.: `DTOBITO` no SIM vs. `DT_NOTIFIC` no SINAN). A funcao `sus_data_standardize()` renomeia as colunas para um vocabulario controlado e uniforme: `date` (data do evento), `code_muni` (codigo IBGE do municipio de residencia), `age_years` (idade em anos), `sex` (sexo), `cid10` (causa basica). Apos esta etapa, o pipeline e identico independentemente do sistema importado.
+## `sus_data_standardize()` — padronização de nomes de colunas
 
-## `sus_data_filter_cid()` — Filtragem por grupo de doenca
+Diferentes sistemas DATASUS usam nomenclaturas distintas para as mesmas variáveis. Com `lang = "pt"`, a função renomeia, entre outras, `DTOBITO` para `data_obito`, `CAUSABAS` para `causa_basica`, `CODMUNRES` para `codigo_municipio_residencia` e `SEXO` para `sexo`. Os nomes padronizados dependem do idioma: use o mesmo `lang` nas funções seguintes. A partir daí, o pipeline é semelhante para qualquer sistema importado.
 
-O argumento `disease_group = "respiratory"` seleciona os obitos cuja causa basica pertence ao Capitulo X da CID-10: J00–J99 (Doencas do Aparelho Respiratorio). Isso inclui pneumonias (J12–J18), bronquiolites (J21), bronquites agudas (J20), gripe (J09–J11) e sindrome respiratoria aguda grave. O mapeamento completo dos grupos de doenca esta documentado em `?sus_data_filter_cid`.
+## `sus_data_filter_cid()` — filtragem por grupo de doença
 
-## `sus_data_create_variables()` — Criacao de variaveis derivadas
+O argumento `disease_group = "respiratory"` seleciona os óbitos cuja causa básica pertence ao capítulo X da CID-10: J00–J99 (doenças do aparelho respiratório), incluindo pneumonias (J12–J18), bronquiolite aguda (J21), bronquite aguda (J20), influenza (J09–J11) e outras infecções respiratórias. A coluna CID é detectada automaticamente (`causa_basica` no SIM). Os argumentos atuais são `icd_codes`, `disease_group`, `icd_column` e `match_type` (`"starts_with"`, `"exact"` ou `"range"`); quando ambos `icd_codes` e `disease_group` são informados, `disease_group` prevalece. Como sensibilidade, o grupo `"pediatric_respiratory"` restringe a J00–J06, J09–J18 e J20–J22.
 
-Com `create_age_groups = TRUE` e os breaks `c(0, 1, 2, 5, Inf)`, a funcao cria a coluna `age_group` com as categorias `"< 1 ano"`, `"1 ano"`, `"2-4 anos"` e `"5+ anos"`. Com `create_calendar_vars = TRUE`, sao adicionadas colunas de calendario: `year`, `month`, `epiweek` (semana epidemiologica CDC), `season` (estacao do ano) e `day_of_week`. Essas variaveis sao essenciais tanto para a agregacao quanto para o controle de sazonalidade nos modelos.
+## `sus_data_create_variables()` — criação de variáveis derivadas
 
-## `sus_data_filter_demographics()` — Filtragem demografica
+Com `create_age_groups = TRUE`, a função calcula `age_years` (idade em anos completos) e cria `age_group` com as categorias definidas por `age_breaks` e `age_labels`: `"< 1 ano"`, `"1 ano"`, `"2-4 anos"` e `"5+ anos"`. Com `create_calendar_vars = TRUE`, são adicionadas variáveis de calendário; no backend padrão (`arrow`), ficam disponíveis `ano`, `mes` e `trimestre`, enquanto o conjunto completo (incluindo `semana_epidemiologica`, `dia_semana` e `estacao_astronomica`) é obtido com `backend = "tibble"`. O argumento `create_climate_vars` (padrão `TRUE`) também cria variáveis sazonais, como `estacao_astronomica`; com `climate_region`, cria `estacao_climatica` e `estacao_seca_chuvosa`.
 
-`age_range = c(0, 5)` mantem apenas os registros de criancas com idade entre 0 e 4 anos completos (exclusive o limite superior), eliminando os registros da categoria `"5+ anos"` criada no passo anterior. A funcao aceita tambem filtros por `sex` (`"M"`, `"F"`, `"both"`) e por `code_muni`.
+## `sus_data_filter_demographics()` — filtragem demográfica
 
-## `sus_data_aggregate()` — Agregacao temporal
+`age_range = c(0, 4)` mantém apenas crianças com idade entre 0 e 4 anos completos. **Os dois limites são inclusivos** e a função exige a coluna `age_years` criada no passo anterior. Para selecionar sexo, use os rótulos padronizados no idioma adotado (por exemplo, `"Masculino"`, `"Feminino"`), e não códigos `"M"`/`"F"`. Também é possível filtrar por `race`, `education`, `region`, `city` e `municipality_code`.
 
-`time_unit = "week"` produz a contagem de obitos por semana epidemiologica (definicao CDC: semana comeca no domingo). `group_by = c("uf", "age_group")` estratifica a contagem por UF e faixa etaria, gerando uma linha por combinacao de semana × UF × faixa etaria. Semanas com zero obitos sao incluidas automaticamente (contagem zerada), o que e essencial para series temporais completas em modelos de series temporais.
+## `sus_data_aggregate()` — agregação temporal
 
-## `sus_climate_inmet()` — Download dos dados climaticos INMET
+`time_unit = "week"` produz a contagem de óbitos por semana iniciada no domingo (definição usada por `lubridate::floor_date(..., "week")`), estruturada por `age_group`. A coluna do município de residência é mantida automaticamente como chave de agrupamento, mesmo quando não declarada em `group_by`; o argumento `group_by` aceita apenas colunas existentes (não há coluna `uf` no SIM padronizado). A coluna de contagem é nomeada conforme o sistema e o idioma: `n_obitos` para SIM com `lang = "pt"`.
 
-Baixa as observacoes horarias das estacoes automaticas do INMET para as UFs e anos especificados. As variaveis solicitadas (`tair_min_c`, `tair_max_c`, `prec_mm`) sao agregadas para o nivel diario antes do retorno: `tair_min_c` = minimo diario, `tair_max_c` = maximo diario, `prec_mm` = soma diaria. O metadado das estacoes (localizacao, altitude, municipio) e automaticamente juntado ao dataset via o arquivo `inst/data_4r/station_meta.parquet`.
+Com `complete_dates = TRUE`, a função acrescenta as semanas do período solicitado e os municípios sem registro na grade, preenchendo a contagem com zero. Municípios sem nenhum óbito só são incluídos se tiverem sido informados em `sus_data_filter_demographics()` ou na importação por município; caso contrário, a função avisa que a grade cobre apenas municípios com casos. O argumento `period` permite restringir o intervalo de datas (`c("2018-01-01", "2022-12-31")` ou `"all"`), e `count_continuations` não se aplica ao SIM, apenas ao SIH.
 
-## `sus_climate_fill_inmet()` — Imputacao de falhas
+## `sus_spatial_join()` — vínculo com a geometria municipal
 
-Estacoes automaticas do INMET tem taxas de falha que variam de 2% a 30% dependendo da UF e do ano. O argumento `method = "random_forest"` usa o algoritmo missForest (baseado em random forests) para imputar valores ausentes a partir das variaveis meteorologicas vizinhas e da autocorrelacao temporal. Alternativas disponiveis: `"linear_interp"` (interpolacao linear), `"spline"`, `"mean_station"` (media da estacao no mesmo periodo), `"spatial_kriging"` (krigagem espacial — requer `sf` instalado).
+`sus_spatial_join(level = "munic")` vincula cada linha ao polígono do município (geobr/IBGE), renomeia a coluna municipal para `code_muni` (6 dígitos) e acrescenta atributos como `name_muni` e `abbrev_state`. O objeto retornado é um `climasus_df` no estágio `"spatial"`, com a coluna de geometria `geom` (o padrão é `sf_object = FALSE`; com `sf_object = TRUE`, retorna também um objeto `sf`). Esta etapa é obrigatória antes de `sus_climate_aggregate()`, que exige dados de saúde no estágio `"spatial"` com geometria para associar cada município à estação meteorológica mais próxima.
 
-## `sus_climate_aggregate()` — Integracao saude + clima com lag
+## `sus_climate_inmet()` — download dos dados climáticos INMET
 
-`strategy = "discrete_lag"` com `lag_days = 7` desloca as variaveis climaticas 7 dias para tras em relacao ao desfecho de saude. Isso significa que o valor de `tair_min_c` associado a semana epidemiologica W corresponde a temperatura minima registrada na semana W-1. O argumento `group_by = "uf"` garante que o lag e calculado separadamente para cada UF (usando as estacoes INMET daquela UF).
+Baixa as observações horárias das estações automáticas do INMET para as UFs e anos especificados (`years`, não `year`). A função não recebe o argumento `variable`: o retorno já contém as variáveis canônicas disponíveis, como `tair_min_c` (°C), `tair_max_c` (°C), `tair_dry_bulb_c` (°C), `rainfall_mm` (mm), `rh_mean_porc` (%) e `sr_kj_m2` (kJ/m²). A agregação para escala diária ocorre automaticamente em `sus_climate_aggregate()`, e o argumento `time_unit` (novo) permite obter diretamente séries diárias, semanais ou mensais para exploração; para preenchimento de lacunas e detecção de ondas, o ideal é manter os dados horários.
 
-# Output Esperado
+A função aplica controle de qualidade físico (faixas plausíveis de temperatura, pressão, umidade, precipitação e vento; consistência do ponto de orvalho; radiação noturna zerada) e os metadados da estação (nome, latitude, longitude, altitude, UF) acompanham o retorno.
 
-Apos a execucao do pipeline, `df_final` e um objeto `climasus_df` (subclasse de tibble) com as seguintes colunas principais:
+## `sus_climate_fill_inmet()` — preenchimento de lacunas com XGBoost
 
-| Coluna | Tipo | Descricao |
-|--------|------|-----------|
-| `date_week` | Date | Primeiro dia da semana epidemiologica |
-| `epiweek` | integer | Numero da semana epidemiologica (1–53) |
-| `uf` | character | Sigla da UF (SP, RJ, MG) |
-| `age_group` | factor | Faixa etaria pediátrica |
-| `n_deaths` | integer | Contagem de obitos na semana |
-| `tair_min_c_lag7` | double | Temperatura minima (°C) com lag de 7 dias |
-| `tair_max_c_lag7` | double | Temperatura maxima (°C) com lag de 7 dias |
-| `prec_mm_lag7` | double | Precipitacao (mm) com lag de 7 dias |
+O argumento `method` foi descontinuado. A versão atual ajusta um modelo XGBoost por estação e por variável, criando atributos temporais (hora, dia, mês, transformações cíclicas), defasagens e estatísticas móveis. Os argumentos essenciais são `target_var` (uma variável, um vetor ou `"all"` para as 17 variáveis canônicas do INMET), `quality_threshold` (fração máxima de faltantes por estação; padrão 0,4), `run_evaluation` (modo de avaliação com lacunas artificiais, retornando lista com `$data` e `$metrics`: RMSE, MAE, R², sMAPE, `slope_bias`) e `gap_percentage` (proporção de lacunas artificiais na avaliação; padrão 0,2). Em modo de produção, o retorno preserva as colunas originais, adiciona a flag lógica `is_imputed_<var>` e mantém no estágio `"climate"`, tipo `"filled"`.
+
+Estações que excedem o `quality_threshold` em uma variável **não são removidas** da tabela: permanecem com suas lacunas. Por isso, `sus_climate_aggregate()` só associa municípios a estações com no máximo 40% de faltantes nas variáveis de temperatura usadas. Duas limitações devem ser registradas: o preenchimento é uma interpolação (os atributos podem usar horas vizinhas passadas e futuras, não é previsão) e a imputação de precipitação horária com XGBoost é aproximada; para chuva acumulada, avalie sensibilidade com dados observados ou produtos em grade (por exemplo, `sus_grid_brdwgd()` ou `sus_grid_chirps()`).
+
+## `sus_climate_aggregate()` — integração saúde + clima com defasagem
+
+A assinatura atual exige `health_data` (estágio `"spatial"`) e `climate_data` (estágio `"climate"`). A função associa cada município à estação mais próxima (centroide do polígono municipal) e aplica a estratégia temporal. Com `time_unit = "week"`, os dados horários são primeiro agregados para semanas: precipitação e radiação são somadas, temperatura mínima usa o mínimo, máxima usa o máximo e as demais variáveis usam a média. O argumento `climate_region = "subtropical"` evita a detecção automática por latitude e fixa os padrões regionais do Sudeste.
+
+`temporal_strategy = "discrete_lag"` com `lag_days = c(7, 14, 21)` desloca a data de saúde em 7, 14 e 21 dias e busca o valor climático do período correspondente. Como a série climática foi agregada a semanas iniciadas no domingo, cada defasagem corresponde a uma, duas ou três semanas anteriores. As colunas geradas seguem o padrão `lag<dias>_<variável>` (por exemplo, `lag7_tair_min_c`, `lag14_tair_min_c`, `lag21_tair_min_c`, e equivalentes para `tair_max_c` e `rainfall_mm`). Além disso, estratégias diferentes de `"exact"` acrescentam as colunas do período corrente (`tair_min_c`, `tair_max_c`, `rainfall_mm`). Não existe mais o argumento `group_by`: a associação é feita por município e o agrupamento por estado ou faixa etária é preservado nas demais colunas.
 
 ```{=html}
-<div class="callout callout-tip">
-  <strong>Dica:</strong> Inspecione os metadados do objeto com <code>sus_meta(df_final)</code> para verificar o historico de processamento, sistema de origem, backend e estagio do pipeline registrados automaticamente.
+<div class="callout callout-warning">
+  <strong>Resolução temporal e DLNM:</strong> a agregação semanal suaviza o sinal e reduz a resolução das defasagens. Para um DLNM com defasagens diárias, mantenha a saúde em resolução diária (<code>time_unit = "day"</code>) e use <code>temporal_strategy = "distributed_lag"</code> com <code>lag_days = 21</code>, que cria as colunas <code>tair_min_c_lag0</code> até <code>tair_min_c_lag21</code>. Alternativamente, mantenha a série semanal e modele defasagens em semanas.
 </div>
 ```
 
-# Proximos Passos
+# Output esperado
 
-Com a base `df_final` pronta, os proximos passos naturais sao:
+Após a execução do pipeline, `df_final` é um objeto `climasus_df` com as seguintes colunas principais:
 
-- **Modelagem DLNM**: ajuste de modelos de distribuicao de lag nao-linear para estimar a funcao de resposta-exposição temperatura-mortalidade. Consulte o tutorial [Modelagem DLNM](mod-01-dlnm.html).
-- **Analise atribuivel**: estimativa do numero e fracao de obitos atribuiveis ao frio e ao calor, com intervalos de incerteza por bootstrapping. Consulte o tutorial [Mortalidade Atribuivel](mod-02-atribuivel.html).
-- **Visualizacao**: graficos de series temporais, mapas de calor por semana epidemiologica e UF, e curvas de resposta-exposicao.
+| Coluna | Tipo | Descrição |
+|--------|------|-----------|
+| `date` | Date | Primeiro dia da semana (domingo) |
+| `code_muni` | character | Código IBGE do município (6 dígitos) |
+| `name_muni`, `abbrev_state` | character | Nome do município e sigla da UF (da junção espacial) |
+| `age_group` | factor | Faixa etária pediátrica (`< 1 ano`, `1 ano`, `2-4 anos`) |
+| `n_obitos` | integer | Óbitos respiratórios na semana |
+| `tair_min_c`, `tair_max_c` | double | Temperatura mínima/máxima da semana (°C) |
+| `rainfall_mm` | double | Precipitação total da semana (mm) |
+| `lag7_tair_min_c`, `lag14_tair_min_c`, `lag21_tair_min_c` | double | Temperatura mínima com defasagem de 1, 2 e 3 semanas (°C) |
+| `lag7_tair_max_c`, `lag14_tair_max_c`, `lag21_tair_max_c` | double | Temperatura máxima com defasagem de 1, 2 e 3 semanas (°C) |
+| `lag7_rainfall_mm`, `lag14_rainfall_mm`, `lag21_rainfall_mm` | double | Precipitação total com defasagem de 1, 2 e 3 semanas (mm) |
 
-# Referencias
+```{=html}
+<div class="callout callout-tip">
+  <strong>Dica:</strong> inspecione os metadados do objeto com <code>sus_meta(df_final)</code> para verificar o histórico de processamento, sistema de origem, backend e estágio do pipeline. Use também <code>sus_data_check()</code> antes da agregação para conferir datas, idades e municípios inválidos, e <code>sus_data_plot_aggregate_ts()</code> para uma inspeção inicial da série.
+</div>
+```
 
-Liu, L., Oza, S., Hogan, D., et al. (2016). Global, regional, and national causes of under-5 mortality in 2000–15: an updated systematic analysis with implications for the Sustainable Development Goals. *Lancet*, 388(10063), 3027–3035.
+# Limitações e cuidados de interpretação
 
-Nunes, A. M. B., Nascimento, L. F. C., & Aquino, R. (2013). Influência de fatores climáticos sobre a mortalidade infantil por doenças respiratórias na regiao Sul do Brasil. *Cadernos de Saude Publica*, 29(9), 1763–1772.
+- **Desfecho raro e contagens pequenas.** Óbitos respiratórios em menores de 5 anos são eventos raros por município e semana, gerando excesso de zeros e sobredispersão. Avalie modelos quasi-Poisson/binomial negativo, agregação espacial (estado ou região de saúde) ou abordagens bayesianas; não interprete correlações fracas como ausência de efeito.
+- **Exposição ecológica.** A temperatura vem da estação mais próxima do centroide municipal; em estados com grande extensão e relevo acidentado (SP, RJ, MG), a distância, a altitude e a urbanização podem gerar erro de classificação da exposição.
+- **Confundidores.** Poluição do ar (PM2,5), circulação epidêmica de vírus respiratórios, prematuridade, baixo peso ao nascer, vulnerabilidade socioeconômica, acesso aos serviços de saúde e sazonalidade não são controlados pelo pipeline. A associação observada é ecológica e não deve ser interpretada como causal.
+- **Defasagem.** A escolha de 7, 14 ou 21 dias é uma hipótese de trabalho; compare as defasagens e avalie sensibilidade a janelas móveis e a estratégias alternativas.
+- **Cobertura da grade.** `complete_dates = TRUE` não cria municípios sem nenhum óbito a menos que eles tenham sido informados no filtro/importação; isso pode subestimar a fração de dias com zero em municípios de baixa incidência.
 
-Gasparrini, A., Guo, Y., Hashizume, M., et al. (2015). Mortality risk attributable to high and low ambient temperature: a multicountry observational study. *Lancet*, 386(9991), 369–375.
+# Próximos passos
 
-Eccles, R. (2002). An explanation for the seasonality of acute upper respiratory tract viral infections. *Acta Otolaryngologica*, 122(2), 183–191.
+Com a base `df_final` pronta, os próximos passos naturais são:
 
-Brasil, Ministerio da Saude (2022). *SIM — Sistema de Informacoes sobre Mortalidade*. Brasilia: DATASUS. Disponivel em: https://datasus.saude.gov.br/
+- **Modelagem DLNM**: ajuste de modelos de defasagem distribuída não linear para estimar a função de exposição-resposta temperatura–mortalidade. Consulte o tutorial [Modelagem DLNM](mod-01-dlnm.html).
+- **Análise atribuível**: estimativa do número e da fração de óbitos atribuíveis ao frio e ao calor, com intervalos de incerteza por *bootstrap*. Consulte o tutorial [Mortalidade Atribuível](mod-02-atribuivel.html).
+- **Visualização**: séries temporais, mapas de calor por semana e UF e curvas de exposição-resposta com `sus_data_plot_aggregate_ts()` e `sus_climate_plot_aggregate()`.
 
-Saldanha, R. F., Bastos, R. R., & Barcellos, C. (2019). Microdatasus: pacote para download e pre-processamento de microdados do Departamento de Informatica do SUS (DATASUS). *Cadernos de Saude Publica*, 35(3), e00032419.
+# Referências
+
+Brasil, Ministério da Saúde (2022). *SIM — Sistema de Informações sobre Mortalidade*. Brasília: DATASUS. Disponível em: https://datasus.saude.gov.br/
+
+Eccles, R. (2002). An explanation for the seasonality of acute upper respiratory tract viral infections. *Acta Oto-Laryngologica*, 122(2), 183–191.
+
+Gasparrini, A., Guo, Y., Hashizume, M., et al. (2015). Mortality risk attributable to high and low ambient temperature: a multicountry observational study. *The Lancet*, 386(9991), 369–375.
+
+Liu, L., Oza, S., Hogan, D., et al. (2016). Global, regional, and national causes of under-5 mortality in 2000–15: an updated systematic analysis with implications for the Sustainable Development Goals. *The Lancet*, 388(10063), 3027–3035.
+
+Saldanha, R. F., Bastos, R. R., & Barcellos, C. (2019). Microdatasus: pacote para download e pré-processamento de microdados do Departamento de Informática do SUS (DATASUS). *Cadernos de Saúde Pública*, 35(9), e00032419.
 
 ---
 
 ```{=html}
-<p><a href="tutorial_estudos_casos.html">&larr; Hub de Estudos de Caso</a> &nbsp;|&nbsp; <a href="ec-02-dengue-clima.html">Proximo: Estudo 2 &rarr;</a></p>
+<p><a href="tutorial_estudos_casos.html">&larr; Hub de Estudos de Caso</a> &nbsp;|&nbsp; <a href="ec-02-dengue-clima.html">Próximo: Estudo 2 &rarr;</a></p>
 ```
 
 ---

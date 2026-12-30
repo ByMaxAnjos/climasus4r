@@ -294,7 +294,7 @@ knitr::opts_chunk$set(
 **Tutorial Introdutório** — Este tutorial apresenta um guia prático para começar a utilizar o pacote `climasus4r`. O objetivo é demonstrar o fluxo básico de trabalho, desde a instalação do pacote até a criação de séries temporais a partir de dados de saúde do DATASUS, integrando informações de saúde, clima e meio ambiente.
 :::
 
-O Sistema Único de Saúde (SUS) disponibiliza grandes bases de dados públicos, como SIM, SIH, SINAN, CNES, SINASC. No entanto, esses dados geralmente exigem etapas de importação, limpeza, padronização e agregação antes de poderem ser utilizados em análises epidemiológicas.
+O Sistema Único de Saúde (SUS) disponibiliza grandes bases de dados públicos, como SIM, SIH, SINAN, CNES e SINASC, por meio do DATASUS (Brasil, Ministério da Saúde, DATASUS). O acesso programático aos arquivos `.dbc` é mediado pelo pacote `microdatasus` (Saldanha et al., 2019). No entanto, esses dados geralmente exigem etapas de importação, limpeza, padronização e agregação antes de poderem ser utilizados em análises epidemiológicas.
 
 O pacote `climasus4r` foi desenvolvido para automatizar e padronizar esse processo, permitindo análises reprodutíveis, rápidas e escaláveis em estudos de clima, ambiente e saúde pública.
 
@@ -400,6 +400,22 @@ remotes::install_local(
 )
 ```
 
+### Dependências opcionais
+
+As dependências opcionais são organizadas em grupos e podem ser instaladas com
+`sus_install_deps()`:
+
+```{r install-deps, eval=FALSE}
+# Instalar todos os grupos opcionais
+sus_install_deps()
+
+# Instalar apenas um grupo: "parquet", "spatial", "plot" ou "models"
+sus_install_deps("parquet")
+
+# Reinstalar mesmo que já estejam presentes
+sus_install_deps("parquet", force = TRUE)
+```
+
 ---
 
 ## 2. Carregando o Pacote
@@ -410,6 +426,18 @@ Após a instalação, carregue o pacote sempre que iniciar uma nova sessão no R
 library(climasus4r)
 ```
 
+Para ver um panorama das dez etapas do pipeline (importação, limpeza,
+padronização, filtragem, agregação, integração espacial, climática,
+socioeconômica, modelagem, visualização e exportação), use `sus_welcome()`:
+
+```{r welcome, eval=FALSE}
+# Resumo no console e abertura de página HTML (quando interativo)
+sus_welcome(lang = "pt")
+
+# Apenas no console
+sus_welcome(lang = "pt", output = "console")
+```
+
 ---
 
 ## 3. Importação de Dados com `sus_data_import()`
@@ -417,7 +445,7 @@ library(climasus4r)
 A primeira etapa do fluxo consiste na importação dos dados. A função `sus_data_import()` automatiza o download e a leitura dos microdados do DATASUS.
 
 ::: callout-tip
-O DATASUS possui diversos sistemas de informação. Neste tutorial, utilizaremos o **SIM-DO** (mortalidade) como exemplo.
+O DATASUS possui diversos sistemas de informação. Neste tutorial, utilizaremos o **SIM-DO** (mortalidade) como exemplo. Os códigos de sistema são específicos (por exemplo, `"SIM-DO"`, `"SIH-RD"`, `"SINAN-DENGUE"`, `"SINASC"`, `"SIA-AB"` ou `"CNES-LT"`): o código genérico `"SINAN"` não é aceito.
 :::
 
 ### Exemplo Básico
@@ -437,17 +465,21 @@ head(df_raw)
 
 ::: callout-note
 **O que aconteceu?** A função `sus_data_import()` realizou automaticamente:
-1. **Download**: Baixou os arquivos `.DBC` do FTP do DATASUS
-2. **Descompactação**: Extraiu os arquivos contidos nos `.DBC`
-3. **Leitura**: Leu todos os arquivos em um único `data.frame`
-4. **Metadados**: Adicionou informações sobre a origem dos dados
+1. **Download**: baixou os arquivos `.dbc` do DATASUS com `microdatasus`;
+2. **Leitura**: leu os arquivos (o formato DBC é descompactado pelo `microdatasus` durante a leitura);
+3. **Cache**: salvou uma cópia em Parquet (backend `"arrow"`, padrão) ou RDS (backend `"tibble"`);
+4. **Metadados**: registrou a origem no atributo `sus_meta` (`stage = "import"`, `type = "raw"`).
+
+Com o backend padrão `"arrow"`, o resultado é um dataset preguiçoso da classe `climasus_dataset`; use `dplyr::collect()` para materializá-lo em memória ou `backend = "tibble"` para obtê-lo diretamente como `climasus_df`.
 :::
+
+A função também aceita recortes espaciais por região predefinida (`region = "norte"`, `"nordeste"`, `"amazonia_legal"`, `"matopiba"`, entre outros), por município (`city = "Porto Velho"` ou `municipality_code = 110020`) e filtra residentes da UF por padrão (`filter_residence_uf = TRUE`). Para sistemas mensais (`SIH`, `SIA`, `CNES`), o argumento `month` é obrigatório; para sistemas anuais (`SIM`, `SINAN`, `SINASC`), `month` não se aplica. Vetores de anos são interpretados literalmente: `c(2020, 2024)` baixa exatamente 2020 e 2024; para o intervalo use `2020:2024`.
 
 ### Otimizando a Importação: Cache e Processamento Paralelo
 
 #### Usando Cache para Evitar Re-downloads
 
-Por padrão (`use_cache = TRUE`), a função salva uma cópia dos dados baixados. Na próxima execução com os **mesmos parâmetros**, os dados serão lidos diretamente do cache.
+Por padrão (`use_cache = TRUE`), a função salva uma cópia dos dados baixados. Na próxima execução com os **mesmos parâmetros**, os dados serão lidos diretamente do cache. O argumento `cache_max_age_days` (padrão `30`) define a idade máxima do arquivo em cache antes de ele ser baixado novamente; use `Inf` para nunca expirar arquivos de anos passados já encerrados. `force_redownload = TRUE` ignora o cache e baixa tudo novamente.
 
 ```{r cache-custom, eval=FALSE}
 df_custom_cache <- sus_data_import(
@@ -456,6 +488,7 @@ df_custom_cache <- sus_data_import(
   uf = "RO",
   use_cache = TRUE,
   cache_dir = "~/.climasus4r_cache/data",
+  cache_max_age_days = Inf,  # anos encerrados: manter cache indefinidamente
   lang = "pt"
 )
 ```
@@ -476,14 +509,14 @@ df_parallel <- sus_data_import(
 ```
 
 ::: callout-tip
-**Quantos `workers` usar?** Um bom ponto de partida é usar o número de núcleos do seu processador menos um (`parallel::detectCores() - 1`).
+**Quantos `workers` usar?** Um bom ponto de partida é usar o número de núcleos do seu processador menos um (`parallel::detectCores() - 1`). O número de downloads é `length(uf) * length(year) * length(month)` (quando aplicável).
 :::
 
 ---
 
 ## 4. Limpeza de Codificação com `sus_data_clean_encoding()`
 
-Os dados do DATASUS frequentemente vêm com problemas de codificação de caracteres. A função `sus_data_clean_encoding()` resolve isso convertendo todas as colunas de texto para UTF-8.
+Os dados do DATASUS frequentemente vêm com problemas de codificação de caracteres. A função `sus_data_clean_encoding()` inspeciona as colunas de texto, identifica *mojibake* (texto Latin-1 lido como UTF-8) e UTF-8 inválido, e corrige apenas as colunas afetadas; colunas sem problema ficam intactas.
 
 ```{r clean-encoding, eval=FALSE}
 # Corrigir a codificação de caracteres
@@ -492,15 +525,21 @@ df_clean <- sus_data_clean_encoding(df_raw, lang = "pt")
 head(df_clean)
 ```
 
+::: callout-note
+**Backend `"arrow"` (lazy):** para conjuntos grandes, apenas os arquivos afetados são reparados em disco no diretório `<cache_dir>/raw_utf8`, sem carregar todo o conjunto em memória; o resultado permanece preguiçoso. A checagem é feita uma vez por arquivo baixado.
+:::
+
 ---
 
 ## 5. Padronização de Dados com `sus_data_standardize()`
 
-Esta etapa é crucial para a consistência da análise. A função realiza:
+Esta etapa é crucial para a consistência da análise. A função `sus_data_standardize()` realiza:
 
-- **Renomeia** colunas para nomes padronizados (ex: `CAUSABAS` → `underlying_cause_of_death`)
-- **Converte** colunas para os tipos de dados corretos
-- **Cria** novas variáveis úteis como faixas etárias
+- **Renomeia** colunas para nomes padronizados no idioma escolhido (`lang`), por exemplo, `CAUSABAS` → `causa_basica` em português e `CAUSABAS` → `underlying_cause_of_death` em inglês;
+- **Recodifica** valores categóricos (sexo, raça/cor, escolaridade etc.) para rótulos no idioma escolhido (`standardize_values = TRUE`);
+- **Detecta** o sistema DATASUS pelas colunas ou pelos metadados e preserva `sus_meta` com `stage = "stand"`.
+
+Argumentos úteis: `translate_columns = FALSE` mantém os nomes originais, `standardize_values = FALSE` mantém os códigos originais e `keep_original = TRUE` guarda as colunas originais ao lado das padronizadas. Use o mesmo `lang` nas etapas seguintes.
 
 ```{r standardize, eval=FALSE}
 df_std <- sus_data_standardize(df_clean, lang = "pt")
@@ -509,42 +548,49 @@ head(df_std)
 ```
 
 ::: callout-tip
-**Objeto `climasus_df`:** A partir deste ponto, nosso `data.frame` possui uma classe especial que permite o fluxo contínuo de metadados entre as funções.
+**Objeto `climasus_df`:** A partir deste ponto, nosso `data.frame` possui a classe especial `climasus_df`, que carrega o atributo `sus_meta` e permite o fluxo contínuo de metadados entre as funções.
 :::
 
 ---
 
 ## 6. Criação de Variáveis com `sus_data_create_variables()`
 
-Antes de filtrar, frequentemente queremos criar variáveis derivadas. A função `sus_data_create_variables()` permite criar:
+Antes de filtrar e agregar, frequentemente queremos criar variáveis derivadas. A função `sus_data_create_variables()` cria:
 
-- **Faixas etárias**: Grupos personalizados ou padrão IBGE
-- **Variáveis de calendário**: Dia da semana, mês, estação do ano
-- **Outras variáveis**: Década de nascimento, etc.
+- **Variáveis de idade**: `age_years` (idade em anos completos, resolvida por datas de nascimento/evento, código de idade ou unidade de idade) e, com `create_age_groups = TRUE`, os grupos etários;
+- **Variáveis de calendário**: componentes e nomes de data, semana epidemiológica, trimestre, semestre e indicador de fim de semana;
+- **Variáveis sazonais**: estação astronômica (padrão) ou estações climática e seca/chuvosa quando `climate_region` é informada.
 
 ```{r create-vars, eval=FALSE}
 df_vars <- sus_data_create_variables(
   df_std,
   create_age_groups = TRUE,
   create_calendar_vars = TRUE,
-  lang = "pt"
+  create_climate_vars = TRUE,
+  lang = "pt",
+  backend = "tibble"  # conjunto completo de variáveis de calendário em memória
 )
 
 head(df_vars)
 ```
 
-**Novas colunas criadas:**
-- `faixa_etaria_ibge`: Grupos etários de 5 anos (padrão IBGE)
-- `dia_da_semana`: Segunda a Domingo
-- `mes_nome`: Nome do mês
-- `estacao`: Estação do ano
-- `semana_do_ano`: Número da semana
+**Principais colunas criadas (com `lang = "pt"`):**
+- `age_years`: idade em anos completos (usada por `sus_data_filter_demographics(age_range = ...)`);
+- `age_group`: faixas definidas por `age_breaks` (padrão `c(0, 5, 15, 60, Inf)` → 0–4, 5–14, 15–59, 60+) e `age_labels`;
+- `faixa_etaria_ibge`: grupos quinquenais do IBGE (0–4, 5–9, ..., 75–79, 80+);
+- `grupo_risco_climatico`: 0–4 e 65+ como alto risco; 5–64 como risco padrão;
+- calendário (caminho em memória, `backend = "tibble"`): `ano`, `mes`, `trimestre`, `nome_mes`, `dia_semana` (segunda = 1), `nome_dia_semana`, `dia_ano`, `semana_epidemiologica`, `fim_semana`, `semestre`;
+- sazonalidade: `estacao_astronomica` (padrão, hemisfério sul) ou, com `climate_region` (`"norte"`, `"nordeste"`, `"centro_oeste"`, `"sudeste"`, `"sul"`), `estacao_climatica` e `estacao_seca_chuvosa`.
+
+::: callout-note
+**Backend `"arrow"` (padrão):** no caminho lazy, as variáveis de calendário criadas são apenas `ano`, `mes` e `trimestre` (com esses nomes em português, independentemente de `lang`), além da variável sazonal. Para obter o conjunto completo de calendário em memória, use `backend = "tibble"` como no exemplo.
+:::
 
 ---
 
 ## 7. Filtragem por Causa de Óbito com `sus_data_filter_cid()`
 
-Vamos filtrar os dados para selecionar apenas óbitos por **doenças respiratórias** e **doenças cardiovasculares**.
+Vamos filtrar os dados para selecionar apenas óbitos por **doenças respiratórias** e **doenças cardiovasculares**. O argumento principal é `disease_group` (grupos predefinidos) ou `icd_codes` (códigos ou faixas CID-10, ex.: `"J00-J99"`); se ambos forem informados, `disease_group` prevalece. O argumento `match_type` aceita `"starts_with"` (padrão), `"exact"` ou `"range"`.
 
 ```{r filter-cid, eval=FALSE}
 df_cid <- sus_data_filter_cid(
@@ -556,19 +602,31 @@ df_cid <- sus_data_filter_cid(
 head(df_cid)
 ```
 
+::: callout-note
+**Sistemas sem CID-10:** `sus_data_filter_cid()` depende de uma coluna CID-10. O SIM, o SIH e o SIA têm colunas detectáveis automaticamente; SINAN, CNES e SINASC em geral não têm (para SINAN, o agravo é definido pelo subsistema importado, como `"SINAN-DENGUE"`). Para dados do SINAN, a função `sus_data_filter_classification()` remove notificações descartadas (e opcionalmente inconclusivas) com base em `CLASSI_FIN`.
+:::
+
 ### Explorando os Grupos de Doenças Disponíveis
 
 ```{r explore-cid, eval=FALSE}
 # Abrir interface interativa de exploração
 sus_data_cid_select(lang = "pt")
+
+# Resumo no console; retorna invisivelmente um data.frame com os grupos
+grupos <- sus_data_cid_select(output = "console", lang = "pt")
+
+# Apenas grupos sensíveis ao clima
+sus_data_cid_select(filter_climate = TRUE, lang = "pt")
 ```
 
-**Grupos de doenças comumente usados:**
-- `respiratory` (doenças respiratórias)
-- `cardiovascular` (doenças cardiovasculares)
-- `neoplasms` (neoplasias/câncer)
-- `diabetes` (diabetes mellitus)
-- `infectious` (doenças infecciosas)
+O pacote traz **58 grupos predefinidos**. Exemplos comuns:
+- `respiratory` (doenças respiratórias);
+- `cardiovascular` (doenças cardiovasculares);
+- `diabetes` (diabetes mellitus);
+- `dengue`, `chikungunya`, `malaria` (doenças vetoriais);
+- `heat_related` (relacionadas ao calor);
+- `climate_sensitive_all` (todos os grupos marcados como sensíveis ao clima);
+- `pediatric_respiratory` (respiratórias em crianças).
 
 ---
 
@@ -577,7 +635,7 @@ sus_data_cid_select(lang = "pt")
 Vamos refinar o filtro para um subgrupo demográfico específico:
 
 - **Sexo**: Feminino
-- **Idade**: Entre 20 e 59 anos
+- **Idade**: entre 20 e 59 anos (`age_range`, depende de `age_years`)
 - **Raça/Cor**: Preta ou Parda
 
 ```{r filter-demo, eval=FALSE}
@@ -593,14 +651,14 @@ head(df_demo)
 ```
 
 ::: callout-tip
-**Idioma:** Quando `lang = "pt"`, use os valores em português: `"Feminino"`, `"Masculino"`, `"Preta"`, `"Parda"`, etc.
+**Idioma e idade:** Quando `lang = "pt"`, use os valores em português: `"Feminino"`, `"Masculino"`, `"Preta"`, `"Parda"`, `"Branca"`, `"Amarela"`, `"Indigena"`. O argumento `age_range = c(min, max)` inclui ambos os extremos e exige a coluna `age_years`, criada por `sus_data_create_variables()` (por isso executamos essa etapa antes). Também estão disponíveis `education`, `region`, `city`, `municipality_code` e `drop_ignored = TRUE` para remover valores ignorados/`NA` nas variáveis filtradas.
 :::
 
 ---
 
 ## 9. Agregação Temporal com `sus_data_aggregate()`
 
-Finalmente, vamos agregar os registros para criar séries temporais.
+Finalmente, vamos agregar os registros para criar séries temporais. O argumento `time_unit` aceita `"day"`, `"week"`, `"month"`, `"quarter"`, `"year"`, `"season"` (estações brasileiras DJF, MAM, JJA, SON) e períodos múltiplos como `"5 days"`, `"14 days"`, `"3 months"` ou `"6 months"`. O padrão de `fun` é `"count"`, que gera a coluna de contagem conforme o sistema (`n_obitos` para SIM em português, `n_internacoes` para SIH, `n_casos` para SINAN etc.). Outras funções (`"sum"`, `"mean"`, `"median"`, `"min"`, `"max"`, `"sd"`, percentis) exigem `value_col`; `group_by` mantém colunas adicionais (por exemplo, `c("sex", "faixa_etaria_ibge")`).
 
 ### Agregação Mensal
 
@@ -626,6 +684,43 @@ df_daily <- sus_data_aggregate(
 head(df_daily)
 ```
 
+### Regras de contagem, período e completude
+
+Nas versões atuais, `sus_data_aggregate()` aplica regras que mudam resultados para o SIH e tornam explícitas as exclusões:
+
+- **Continuidade de internações (SIH):** as AIH dos tipos 3 e 5, que faturam a continuidade de uma internação longa, repetem a data de internação original e **não** são contadas como novas internações por padrão. Use `count_continuations = TRUE` para restaurar a contagem anterior; somas de custos e dias sempre as incluem.
+- **Período (`period`):** por padrão (`period = NULL`), mantém apenas os meses solicitados em `sus_data_import()`; `period = c("2015-01-01", "2018-10-31")` define outros limites e `period = "all"` mantém todas as datas.
+- **Completude (`complete_dates = TRUE`):** cobre todo o período importado/filtrado e todos os municípios escolhidos no filtro, inclusive os sem caso, preenchendo com zero para contagem e `NA` para outras estatísticas. Meses cuja falha de download foi reportada **não** são preenchidos com zero.
+- **Dados já agregados:** se a entrada já tem coluna de contagem (`n_obitos`, `n_internacoes` etc.), os valores são somados em vez de contar linhas, com aviso.
+- **Registros excluídos ou suspeitos:** datas fora do período, datas ou idades impossíveis, municípios inválidos e dias muito acima dos vizinhos são reportados (com número de registros e histórico), não removidos silenciosamente.
+
+Para inspecionar esses achados antes ou depois da agregação, use `sus_data_check()`; para avaliar a qualidade de séries diárias por município, use `sus_data_ts_quality()`:
+
+```{r check-aggregate, eval=FALSE}
+# Checagens de consistência nos registros antes de contar
+sus_data_check(df_demo, lang = "pt")
+
+# Agregação mensal cobrindo todo o período e municípios selecionados
+df_monthly_complete <- sus_data_aggregate(
+  df_demo,
+  time_unit = "month",
+  complete_dates = TRUE,
+  period = c("2016-01-01", "2017-12-31"),
+  lang = "pt"
+)
+
+# Qualidade da série diária por município (completude, quebras, outliers, lacunas)
+qualidade_ts <- sus_data_ts_quality(
+  df_daily,
+  outcome_col = "n_obitos",
+  muni_col = "codigo_municipio_residencia",
+  date_col = "date",
+  lang = "pt"
+)
+
+print(qualidade_ts$flags)
+```
+
 ---
 
 ## 10. Exportação de Dados com `sus_data_export()`
@@ -634,11 +729,21 @@ head(df_daily)
 
 | Formato | Extensão | Uso Recomendado |
 |---------|----------|-----------------|
-| **RDS** | `.rds` | Formato nativo do R |
-| **Parquet** | `.parquet` | Grande volume, interoperabilidade |
+| **RDS** | `.rds` | Formato nativo do R; preserva o objeto e seus atributos |
+| **Parquet** | `.parquet` | Grande volume, interoperabilidade; suporta tabelas lazy do Arrow |
 | **CSV** | `.csv` | Universal, compartilhamento |
-| **GeoParquet** | `.geoparquet` | Dados espaciais otimizados |
-| **Shapefile** | `.shp` | GIS tradicional |
+| **GeoParquet** | `.geoparquet` | Dados espaciais otimizados (requer objeto `sf`) |
+| **Shapefile** | `.shp` | GIS tradicional (requer objeto `sf`) |
+| **GeoPackage** | `.gpkg` | Dados espaciais em arquivo único (requer objeto `sf`) |
+| **GeoJSON** | `.geojson` | Dados espaciais interoperáveis na web (requer objeto `sf`) |
+
+Se `format = NULL` (padrão), o formato é inferido da extensão; para objetos `sf`,
+`.parquet` é tratado como GeoParquet. Os formatos espaciais exigem entrada `sf`;
+para tabelas com coluna de geometria sem classe `sf`, os polígonos não são
+salvos nos formatos não espaciais (o código municipal é mantido). O padrão é
+`overwrite = FALSE`: o arquivo existente causa erro, salvo `overwrite = TRUE`.
+`sus_data_export()` devolve invisivelmente o caminho exportado (com atributo
+`"metadata_file"` quando há arquivo de metadados).
 
 ### Exemplos de Exportação
 
@@ -666,6 +771,11 @@ sus_data_export(
 
 ### Exportação com Metadados Personalizados
 
+Com `include_metadata = TRUE`, é gravado um arquivo companheiro
+`<nome_do_arquivo>_metadata.txt` com informações automáticas (data, versão do
+pacote, linhas, colunas, formato, tamanho, nomes das colunas) e os campos
+personalizados de `metadata`:
+
 ```{r export-metadata, eval=FALSE}
 sus_data_export(
   df_monthly,
@@ -688,6 +798,11 @@ sus_data_export(
 
 ## 11. Importação de Dados com `sus_data_read()`
 
+`sus_data_read()` lê arquivos exportados por `sus_data_export()` (e também os
+formatos `dbf`/`dbc`), combina múltiplos arquivos com `dplyr::bind_rows()` e, com
+`read_metadata = TRUE`, lê o arquivo companheiro `*_metadata.txt`. O formato é
+detectado pela extensão quando `format = NULL`.
+
 ### Leitura de Arquivo Único
 
 ```{r read-single, eval=FALSE}
@@ -698,19 +813,38 @@ df_lido <- sus_data_read(
   lang = "pt"
 )
 
-# Acessar os metadados
-sus_meta(df_lido, print_history = TRUE)
+# Metadados do arquivo ficam no atributo "metadata" (para CSV, que não carrega sus_meta)
+attr(df_lido, "metadata")$n_rows
+attr(df_lido, "metadata")$package_version
+```
+
+```{=html}
+<div class="callout callout-note">
+<strong>Metadados em CSV versus RDS:</strong> o CSV não preserva o objeto
+<code>climasus_df</code>; ao relê-lo, os metadados do arquivo companheiro ficam
+em <code>attr(df_lido, "metadata")</code>. Para recuperar um <code>climasus_df</code>
+com <code>sus_meta</code> completo e histórico, exporte e leia em RDS (ou
+Parquet preservando o objeto quando aplicável):
+<pre><code>sus_data_export(df_monthly, "obitos_mensais.rds", format = "rds", lang = "pt")
+df_rds &lt;- sus_data_read("obitos_mensais.rds", read_metadata = TRUE, lang = "pt")
+sus_meta(df_rds, print_history = TRUE)</code></pre>
+</div>
 ```
 
 ### Leitura em Lote (Múltiplos Arquivos)
 
 ```{r read-batch, eval=FALSE}
-# Ler todos os arquivos CSV de uma pasta
+# Ler todos os arquivos CSV de uma pasta (busca recursiva)
 df_diretorio <- sus_data_read(
   path = "resultados_analises/",
   format = "csv",
+  read_metadata = TRUE,
   lang = "pt"
 )
+
+# Em lote, os metadados ficam em atributos específicos
+attr(df_diretorio, "batch_metadata")
+attr(df_diretorio, "n_files_combined")
 ```
 
 ### Leitura com Processamento Paralelo
@@ -726,25 +860,43 @@ df_paralelo <- sus_data_read(
 )
 ```
 
+A leitura paralela requer os pacotes `future` e `future.apply`. Arquivos
+`*_metadata.txt` são ignorados na listagem; arquivos com extensão não suportada
+são pulados com aviso.
+
 ---
 
 ## 🎉 Conclusão
 
 Parabéns! Você completou o fluxo de trabalho básico do `climasus4r`. Em poucos passos, você foi capaz de:
 
-- **Baixar e importar** dados brutos do DATASUS de forma otimizada
-- **Limpar, padronizar e enriquecer** os dados com novas variáveis
-- **Filtrar** por critérios epidemiológicos e demográficos
-- **Criar** séries temporais prontas para análise
-- **Exportar e importar** dados com metadados completos
+- **Baixar e importar** dados brutos do DATASUS de forma otimizada;
+- **Limpar, padronizar e enriquecer** os dados com novas variáveis;
+- **Filtrar** por critérios epidemiológicos e demográficos;
+- **Agregar** séries temporais prontas para análise e verificar sua qualidade;
+- **Exportar e importar** dados com metadados.
 
 ### 📚 Próximos Passos
 
-1. Experimente outros sistemas (`system = "SIH"` para hospitalizações)
-2. Teste diferentes estados e anos
-3. Explore diferentes grupos de doenças
-4. Combine com dados climáticos para análises de impacto
-5. Consulte a documentação completa: [github.com/ByMaxAnjos/climasus4r](https://github.com/ByMaxAnjos/climasus4r)
+1. Experimente outros sistemas, por exemplo `system = "SIH-RD"` para internações (lembre-se de informar `month = 1:12`) ou `system = "SINAN-DENGUE"` para dengue;
+2. Teste diferentes estados, regiões e anos, e parâmetros como `cache_max_age_days`;
+3. Explore diferentes grupos de doenças com `sus_data_cid_select()` e `sus_data_filter_cid()`;
+4. Combine com dados climáticos e espaciais para análises de impacto (consulte os tutoriais temáticos);
+5. Exporte o pipeline como RAP reproduzível com `sus_rap_export()` — veja o [RAP 1 — Exportar e Executar](rap-01-exportar-executar.html);
+6. Consulte a documentação completa: [github.com/ByMaxAnjos/climasus4r](https://github.com/ByMaxAnjos/climasus4r).
+
+---
+
+## Referências
+
+- Brasil. Ministério da Saúde. DATASUS — Departamento de Informática do SUS. Disponível em: <http://datasus.saude.gov.br>.
+
+- Saldanha RF, Bastos RR, Barcellos C (2019). Microdatasus: pacote para download e pré-processamento de microdados do Departamento de Informática do SUS (DATASUS). *Cadernos de Saúde Pública*, 35(9), e00032419. <https://doi.org/10.1590/0102-311x00032419>
+
+---
+
+**Navegação:**
+[Todos os tutoriais](tutorials.html) | [Próximo: RAP 1 — Exportar e Executar](rap-01-exportar-executar.html)
 
 ---
 

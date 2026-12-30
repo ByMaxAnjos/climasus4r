@@ -1,5 +1,5 @@
 ---
-title: "Modelagem 1: DLNM — Modelo de Defasagem Distribuída Não-Linear"
+title: "Modelagem 01: DLNM — Modelo de Defasagem Distribuída Não-Linear"
 author: "Equipe climasus4r"
 date: "`r format(Sys.Date(), '%d/%m/%Y')`"
 output:
@@ -93,8 +93,8 @@ O DLNM é a **pedra angular do chapéu bioestatístico** do `climasus4r`.
 Ele conecta a série diária de saúde (produzida nos Tutoriais 1–4) à
 exposição climática alinhada (Tutoriais 7–8) e produz estimativas de
 risco relativo prontas para quantificação de carga atribuível (Tutorial
-de Modelagem 2), meta-análise multi-cidade (Tutorial de Modelagem 5) e
-análise de vulnerabilidade (Tutorial de Modelagem 9).
+de Modelagem 02), meta-análise multicidade (Tutorial de Modelagem 04) e
+análise de vulnerabilidade (Tutorial de Modelagem 08).
 
 # Contexto científico
 
@@ -116,8 +116,11 @@ qual o `climasus4r` constrói `sus_mod_dlnm()`.
 O ajuste segue as boas práticas de regressão de séries temporais em
 epidemiologia ambiental sistematizadas por **Bhaskaran et al. (2013)**:
 modelo log-linear quasi-Poisson, controle de tendência de longo prazo e
-sazonalidade por spline natural do tempo, e risco relativo centrado na
-mediana da exposição como valor de referência (**Armstrong, 2006**).
+sazonalidade por spline natural do tempo, e risco relativo centrado em
+um valor de referência — por padrão a mediana da exposição, podendo ser
+um valor fixo informado pelo usuário ou a **temperatura de mortalidade
+mínima (MMT)**, estimada numa única chamada com `ref_value = "mmt"`
+(Armstrong, 2006; Gasparrini et al., 2015).
 
 As fórmulas detalhadas da *crossbasis* e do RR cumulativo são
 apresentadas na seção **Fórmulas** abaixo.
@@ -149,9 +152,13 @@ de spline sobre o **lag** $\ell \in \{0, \ldots, L\}$, com vetor de
 coeficientes $\boldsymbol{\beta}$; $\mathrm{ns}(t)$ é um spline
 natural do tempo para controlar sazonalidade e tendência de longo
 prazo; e $\gamma\,\mathrm{DOW}_t$ controla o efeito do dia da semana.
+Na implementação atual, $\mathrm{ns}(t)$ é controlado por `ns_df`/`dof_per_year`
+(`dof_per_year = 0` e `ns_df = NULL` suprimem o termo) e o termo de dia da
+semana **não** é incluído automaticamente: para tê-lo, informe dummies de
+dia da semana em `covariates` (ver *Interpretação e boas práticas*).
 
 O **efeito cumulativo** da exposição $x$ relativamente ao valor de
-referência $x_0$ (mediana de lag-0) é:
+referência $x_0$ é:
 
 $$
 RR_{\text{cum}}(x) = \exp\!\left\{
@@ -159,6 +166,21 @@ RR_{\text{cum}}(x) = \exp\!\left\{
     - s(x_0,\, \ell;\,\boldsymbol{\hat\beta})\bigr]
 \right\}
 $$
+
+O valor de referência $x_0$ é escolhido por `ref_value`: `NULL` usa a
+mediana da exposição em lag 0; um número fixa o valor em unidades da
+variável climática; `"mmt"` usa a **temperatura de mortalidade mínima**,
+isto é, o ponto $x_{\text{MMT}}$ da grade de predição (100 pontos entre
+P1 e P99) que minimiza $RR_{\text{cum}}(x)$:
+
+$$
+x_{\text{MMT}} = \arg\min_{x \in [q_{0,01},\, q_{0,99}]} RR_{\text{cum}}(x)
+$$
+
+Como o valor de centralização não altera o ajuste do GLM, `sus_mod_dlnm()`
+ajusta o modelo uma única vez, localiza o mínimo da curva cumulativa e
+recalcula apenas a `crosspred` centrada nesse valor (ver bloco de exemplo
+com `ref_value = "mmt"`).
 
 **Parâmetros-chave implementados por `sus_mod_dlnm()`:**
 
@@ -168,7 +190,7 @@ $$
 | Base do lag | $s(\cdot; \boldsymbol{\beta})$ sobre $\ell$ | `arglag` |
 | Janela de lag | $L$ | `lag_max` |
 | gl sazonalidade | gl de $\mathrm{ns}(t)$ | `dof_per_year` |
-| Valor de referência | $x_0$ | `ref_value` |
+| Valor de referência | $x_0$ | `ref_value` (`NULL`, valor fixo ou `"mmt"`) |
 
 # Dados utilizados
 
@@ -177,7 +199,9 @@ $$
 | `dados/caso_serie.rds` | Tutorial 4 | Série diária de óbitos (idosos 60+) | Desfecho `n_obitos` |
 | `dados/caso_clima_estacao.rds` | Tutorial 7 | Temperatura diária da estação A701 | Exposição `tair_dry_bulb_c` |
 
-As duas séries são unidas por **data**. A exposição é então expandida
+Os microdados do SIM são obtidos e pré-processados com o pacote
+`microdatasus` (Saldanha et al., 2019). As duas séries são unidas por
+**data**. A exposição é então expandida
 em 22 colunas de **lag distribuído**
 (`tair_dry_bulb_c_lag0`, …, `tair_dry_bulb_c_lag21`), estrutura que em
 fluxo real é produzida por
@@ -199,15 +223,19 @@ library(climasus4r)
 ## Bloco 0 — Carregar as entradas encadeadas
 
 ```{r bloco0-carregar}
-# Caminhos das entradas encadeadas
+# Caminhos das entradas encadeadas.
+# O script é executado a partir da raiz do pacote, por isso "vignettes-pt/..."
+# aparece no caminho; ao rodar de dentro de vignettes-pt/, use apenas "dados/...".
 path_saude <- file.path("vignettes-pt", "dados", "caso_serie.rds")
 path_clima <- file.path("vignettes-pt", "dados", "caso_clima_estacao.rds")
 
-# Série diária de saúde
+# Série diária de saúde (caso_serie.rds é uma lista com $serie_diaria)
 saude_diaria <- NULL
 if (file.exists(path_saude)) {
-  caso_serie   <- readRDS(path_saude)
-  saude_df     <- dplyr::as_tibble(caso_serie)
+  caso_serie <- readRDS(path_saude)
+  saude_df   <- dplyr::as_tibble(
+    if (is.data.frame(caso_serie)) caso_serie else caso_serie$serie_diaria
+  )
   saude_diaria <- saude_df |>
     dplyr::summarise(n_obitos = sum(n_obitos, na.rm = TRUE), .by = date) |>
     dplyr::arrange(date)
@@ -281,7 +309,7 @@ fit <- sus_mod_dlnm(
   family       = "quasipoisson",             # robusto à superdispersão
   ns_df        = NULL,                       # calculado automaticamente via dof_per_year
   dof_per_year = 4L,                         # gl/ano para sazonalidade (use 6 para Brasil subtropical)
-  ref_value    = NULL,                       # mediana de lag-0 = valor de referência
+  ref_value    = NULL,                       # NULL = mediana de lag-0; use "mmt" para a MMT
   pred_at      = c(0.25, 0.50, 0.75, 0.90, 0.95, 0.99),
   alpha        = 0.05,
   lang         = "pt",
@@ -295,6 +323,45 @@ fit$lag_response        # RR por lag no percentil 75
 fit$diagnostics         # razão de dispersão, Ljung-Box, AIC
 ```
 
+### Alternativa: centrar na temperatura de mortalidade mínima (MMT)
+
+Para estudos de carga atribuível (Tutorial de Modelagem 02), o valor de
+referência natural é a **temperatura de mortalidade mínima (MMT)** — o ponto
+em que $RR_{\text{cum}} = 1$ e a carga atribuível (calor + frio) é integralmente
+atribuída a temperaturas não ótimas. Com `ref_value = "mmt"`, o modelo é
+ajustado **uma única vez**, a MMT é localizada na grade de predição e a
+`crosspred` é recentralizada nesse valor sem novo ajuste do GLM:
+
+```{r bloco2-dlnm-mmt}
+# Mesma chamada do Bloco 2, trocando apenas ref_value
+fit_mmt <- sus_mod_dlnm(
+  df           = df_dl,
+  outcome_col  = "n_obitos",
+  climate_col  = "tair_dry_bulb_c",
+  lag_max      = 21L,
+  argvar       = list(fun = "ns", df = 4),
+  arglag       = list(fun = "ns", df = 3),
+  family       = "quasipoisson",
+  dof_per_year = 4L,
+  ref_value    = "mmt",                      # MMT: mínimo da curva cumulativa na grade P1-P99
+  lang         = "pt",
+  verbose      = TRUE
+)
+
+# A MMT localizada fica registrada em $meta$ref_value (em °C) e em $models$ref_value
+fit_mmt$meta$ref_value
+fit_mmt$models$ref_value
+# A curva continua sendo a mesma; muda apenas o ponto de centralização (RR = 1)
+sus_mod_plot_dlnm(fit_mmt, type = "overall", lang = "pt")
+```
+
+> **Observações.** (i) A MMT é discreta na grade de 100 pontos entre P1 e P99,
+> então sua precisão é de aproximadamente 1/100 do intervalo P1–P99; (ii) se
+> a curva for monotônica no intervalo, o mínimo recai no extremo da grade
+> (P1 ou P99) e a MMT deixa de ser interpretável como ponto ótimo; (iii) a
+> referência por MMT é recomendável para carga atribuível, enquanto um valor
+> fixo comum (p. ex. `ref_value = 20`) ajuda a comparar curvas entre cidades.
+
 ## Bloco 3 — `sus_mod_plot_dlnm()`: todas as visualizações
 
 ```{r bloco3-plots}
@@ -304,9 +371,10 @@ sus_mod_plot_dlnm(fit, type = "overall", lang = "pt")
 # lag: curva lag-resposta no percentil 75 (RR específico e cumulativo)
 sus_mod_plot_dlnm(fit, type = "lag", lang = "pt")
 
-# surface: superfície 3-D bidimensional exposição × lag
-# (interactive = FALSE usa contorno estático como fallback)
-sus_mod_plot_dlnm(fit, type = "surface", interactive = FALSE, lang = "pt")
+# surface: superfície 3-D bidimensional exposição × lag.
+# ATENÇÃO: "surface" sempre retorna um widget plotly 3-D (exige o pacote
+# plotly), independentemente de interactive; não há fallback estático.
+sus_mod_plot_dlnm(fit, type = "surface", lang = "pt")
 
 # contour: mapa de contorno 2-D log(RR) para publicação
 sus_mod_plot_dlnm(fit, type = "contour", lang = "pt")
@@ -328,14 +396,14 @@ out$table   # lista de 3 gt_tbl: especificação, curva RR, diagnósticos
 out$data    # lista: $exposure_response, $lag_response, $data_daily, $diagnostics
 ```
 
-## Bloco 4 — Salvar o fit para reuso (M2 e M8)
+## Bloco 4 — Salvar o fit para reuso (M02 e M04)
 
 ```{r bloco4-salvar}
 # O objeto climasus_dlnm é salvo para alimentar
-# Tutorial M2 (fração atribuível) e M8 (meta-análise multi-cidade).
+# Tutorial M02 (fração atribuível) e M04 (meta-análise multicidade).
 # save_tbl() (definida em scripts/_setup_tutoriais.R) persiste em
 # vignettes-pt/dados/mod_dlnm_fit.rds; o script também copia para
-# dados/mod_dlnm_fit.rds (raiz do pacote) para encadeamento com M2 e M8.
+# dados/mod_dlnm_fit.rds (raiz do pacote) para encadeamento com M02 e M04.
 save_tbl(fit, "mod_dlnm_fit")
 saveRDS(fit, file.path("dados", "mod_dlnm_fit.rds"))
 ```
@@ -352,20 +420,21 @@ numa grade de 100 pontos entre o 1° e o 99° percentil da exposição.
 
 | Argumento | Padrão | Descrição |
 |-----------|--------|-----------|
-| `df` | — | `climasus_df` com `date`, desfecho e colunas `{var}_lagN` |
+| `df` | — | `climasus_df` no estágio `"climate"` com `date`, desfecho e colunas `{var}_lagN`; tibbles simples são rejeitados |
 | `outcome_col` | `"n_obitos"` | Nome da coluna de contagem diária do desfecho |
 | `climate_col` | `NULL` | Base do nome da exposição (sem `_lagN`); autodetecta por prioridade se `NULL` |
 | `lag_max` | `NULL` | Lag máximo; autodetecta do maior `N` nas colunas `_lagN` |
-| `covariates` | `NULL` | Confundidores adicionais a incluir linearmente no GLM |
-| `argvar` | `list(fun="ns", df=4)` | Base da dimensão de exposição da *crossbasis* |
+| `covariates` | `NULL` | Nomes de colunas de `df` incluídas linearmente no GLM (médias por data); covariáveis categóricas devem ser codificadas em dummies numéricas antes |
+| `argvar` | `list(fun="ns", df=4)` | Base da dimensão de exposição da *crossbasis* (especificação `dlnm::onebasis()`) |
 | `arglag` | `list(fun="ns", df=3)` | Base da dimensão de lag da *crossbasis* |
-| `family` | `"quasipoisson"` | Família GLM; `"negbin"` é redirecionada para `"quasipoisson"` |
-| `ns_df` | `NULL` | gl para o spline temporal; `NULL` usa `dof_per_year × n_anos` |
-| `dof_per_year` | `4L` | gl por ano para sazonalidade (recomendado 6 no Brasil subtropical) |
-| `ref_value` | `NULL` | Valor de referência (RR = 1); `NULL` usa a mediana de lag-0 |
+| `family` | `"quasipoisson"` | Família GLM: `"quasipoisson"` ou `"poisson"`; `"negbin"` é redirecionada para `"quasipoisson"` com aviso |
+| `ns_df` | `NULL` | gl para o spline temporal (`splines::ns`); `NULL` usa `max(dof_per_year, round(dof_per_year × n_anos))`; `0` remove o controle temporal |
+| `dof_per_year` | `4L` | gl por ano para sazonalidade (recomendado 6 no Brasil subtropical); `0` suprime o controle temporal |
+| `ref_value` | `NULL` | Valor de referência (RR = 1): `NULL` = mediana de lag-0; número em unidades da exposição; `"mmt"` = temperatura de mortalidade mínima (mínimo da curva cumulativa na grade P1–P99, com recentralização da `crosspred` sem novo ajuste) |
 | `pred_at` | `c(.25,.5,.75,.9,.95,.99)` | Quantis para relatar na tabela `$exposure_response` |
-| `alpha` | `0.05` | Nível do IC (padrão: 95% CI) |
-| `lang` | `"pt"` | Idioma das mensagens: `"pt"`, `"en"`, `"es"` |
+| `alpha` | `0.05` | Nível do IC (padrão: IC 95%) |
+| `lang` | `"pt"` | Idioma das mensagens: `"pt"`, `"en"`, `"es"`; valores inválidos emitem aviso e caem para `"pt"` |
+| `verbose` | `TRUE` | Exibe o progresso no console |
 
 **Retorno — objeto `climasus_dlnm` (lista S3):**
 
@@ -376,10 +445,10 @@ numa grade de 100 pontos entre o 1° e o 99° percentil da exposição.
 | `$pred` | Objeto `dlnm::crosspred` — `allRRfit/low/high` (efeito geral) e `matRRfit/low/high` (lag-específico) |
 | `$exposure_response` | Tibble: `pct`, `exposure`, `rr`, `lo`, `hi` nos percentis `pred_at` |
 | `$lag_response` | Tibble: `lag`, `rr`, `lo`, `hi`, `rr_cum` — RR por lag no P75 |
-| `$models` | Tibble resumo de 1 linha: `variable`, `n`, `family`, `lag_max`, `rr`, `lo`, `hi`, `lag_peak`, `disp_ratio`, `aic_poisson` |
-| `$data_daily` | Tibble agregada por data (desfecho somado; clima em média) usada no ajuste |
-| `$diagnostics` | Lista: `disp_ratio`, `disp_category`, `autocorr_pval`, `has_autocorr`, `aic_poisson`, `deviance`, `df_residual` |
-| `$meta` | Lista com todos os parâmetros do ajuste + histórico `sus_meta` |
+| `$models` | Tibble resumo de 1 linha: `variable`, `n`, `family`, `lag_max`, `ref_value`, `exposure_p75`, `rr`, `lo`, `hi`, `lag_peak`, `disp_ratio`, `aic_poisson` |
+| `$data_daily` | Tibble agregada por data (desfecho somado; clima e covariáveis em média) usada no ajuste |
+| `$diagnostics` | Lista: `disp_ratio`, `disp_category`, `autocorr_pval`, `autocorr_test`, `has_autocorr`, `aic_poisson`, `deviance`, `null_deviance`, `df_residual` |
+| `$meta` | Lista com todos os parâmetros do ajuste (`climate_col`, `lag_max`, `ref_value`, `argvar`, `arglag`, `family`, `ns_df`, `n`, `n_days`, `alpha`, `pred_at`, `call_time`) + `input_meta` (histórico `sus_meta`); o objeto também carrega `attr(result, "sus_meta")` atualizado |
 
 **Seleção da base (`argvar` / `arglag`):**
 
@@ -394,7 +463,7 @@ numa grade de 100 pontos entre o 1° e o 99° percentil da exposição.
 |----------|-------------|
 | `list(fun="ns", df=3)` | Decaimento suave; mortalidade por temperatura (**padrão**) |
 | `list(fun="ns", df=4)` | Lag bimodal; efeito do frio |
-| `list(fun="poly", df=2)` | Conservador; amostras pequenas |
+| `list(fun="poly", degree=2)` | Conservador; amostras pequenas (em `dlnm::onebasis()`, `poly` usa `degree`, não `df`) |
 
 **Controle de sazonalidade (`dof_per_year`):**
 
@@ -403,7 +472,10 @@ numa grade de 100 pontos entre o 1° e o 99° percentil da exposição.
 - `8` gl/ano: arboviroses; variação sub-sazonal
 
 **Métodos S3 disponíveis:** `print()`, `summary()`, `coef()`, `tidy()`
-(retorna um tibble de uma linha compatível com `dplyr::bind_rows()`).
+(retorna um tibble de uma linha com `climate_col`, `outcome_col`, `lag_max`,
+`family`, `ns_df`, `n`, `ref_value`, `rr`, `lo`, `hi`, `lag_peak`,
+`disp_ratio`, `aic_poisson` e `has_autocorr`, compatível com
+`dplyr::bind_rows()`).
 
 ---
 
@@ -415,15 +487,18 @@ padrão em epidemiologia de DLNM.
 
 | Argumento | Padrão | Descrição |
 |-----------|--------|-----------|
-| `fit` | — | Objeto `climasus_dlnm` de `sus_mod_dlnm()` |
+| `fit` | — | Objeto `climasus_dlnm` de `sus_mod_dlnm()` com componente `$pred` |
 | `type` | `"overall"` | Tipo de visualização (ver tabela abaixo) |
-| `output_type` | `"plot"` | `"plot"` → ggplot2/plotly; `"table"` → gt; `"all"` → lista `$plot, $table, $data` |
-| `exposure_at` | `NULL` | Exposição focal para o gráfico `"lag"` (padrão: P75) |
-| `lags_at` | `c(0,3,7,14,21)` | Lags exibidos no tipo `"slice"` (recortados em `lag_max`) |
-| `pred_at` | `c(.05,.10,.25,.50,.75,.90,.95,.99)` | Quantis na tabela estatística |
-| `interactive` | `FALSE` | `TRUE` → `plotly::ggplotly()` / superfície 3-D plotly |
-| `color_palette` | `"npg"` | Paleta `ggsci` (outras: `"lancet"`, `"jama"`, `"nejm"`) |
-| `lang` | `"pt"` | Idioma dos rótulos: `"pt"`, `"en"`, `"es"` |
+| `output_type` | `"plot"` | `"plot"` → ggplot2/plotly; `"table"` → tabelas-resumo; `"all"` → lista `$plot, $table, $data` |
+| `exposure_at` | `NULL` | Exposição focal (em unidades da variável climática) para o gráfico `"lag"` (padrão: P75 da exposição de lag-0); usa o ponto mais próximo da grade de predição |
+| `lags_at` | `c(0,3,7,14,21)` | Lags exibidos no tipo `"slice"` (recortados em `lag_max`; se nenhum restar, usa 5 lags igualmente espaçados) |
+| `pred_at` | `c(.05,.10,.25,.50,.75,.90,.95,.99)` | Quantis na tabela estatística (não altera os gráficos) |
+| `interactive` | `FALSE` | `TRUE` → `plotly::ggplotly()` nos tipos 2-D (exige `plotly`); `"surface"` é sempre plotly 3-D |
+| `color_palette` | `"npg"` | Paleta `ggsci` (outras: `"lancet"`, `"jama"`, `"nejm"`, `"aaas"`, ...; nomes desconhecidos caem para `"npg"` com aviso) |
+| `base_size` | `12L` | Tamanho-base da fonte do tema ggplot2 |
+| `save_plot` | `NULL` | Caminho para salvar (`.html` com `interactive = TRUE` via `htmlwidgets`; demais extensões via `ggplot2::ggsave()`, 10 × 7 pol, 300 dpi); não salva quando `output_type = "table"` |
+| `lang` | `"pt"` | Idioma dos rótulos: `"pt"`, `"en"`, `"es"` (`match.arg`; valor inválido gera erro) |
+| `verbose` | `FALSE` | Exibe mensagens de progresso |
 
 ### Tipos de visualização (`type =`)
 
@@ -431,18 +506,23 @@ padrão em epidemiologia de DLNM.
 |--------|-------------|------------|
 | `"overall"` | Curva exposição-resposta cumulativa (RR + IC 95%) com histograma da exposição no painel inferior | Gasparrini et al. (2010) |
 | `"lag"` | RR lag-específico e cumulativo em um dado nível de exposição (padrão P75) | Gasparrini et al. (2010) |
-| `"surface"` | Superfície 3-D bidimensional exposição × lag (`interactive = TRUE` → plotly 3-D; estático → contorno) | Gasparrini (2011) |
+| `"surface"` | Superfície 3-D bidimensional exposição × lag; **sempre** retorna widget `plotly` 3-D, qualquer que seja `interactive` (exige `plotly`; não há versão estática) | Gasparrini (2011) |
 | `"contour"` | Mapa de contorno 2-D (log(RR), escala divergente) para publicação | Gasparrini et al. (2014) |
 | `"slice"` | Curvas de resposta para lags específicos sobrepostas (perfis dose-resposta por tempo de lag) | Armstrong (2006) |
 | `"distribution"` | Histograma + kernel density da exposição com marcadores nos percentis-chave | Bhaskaran et al. (2013) |
-| `"series"` | Série temporal diária do desfecho (barras) e exposição (linha, eixo dual) | Bhaskaran et al. (2013) |
+| `"series"` | Série temporal diária do desfecho (barras) e exposição (linha, eixo secundário) | Bhaskaran et al. (2013) |
+
+> **Atenção ao `type = "lag"` com `exposure_at`.** A linha tracejada de RR
+> cumulativo vem de `fit$lag_response`, que é sempre calculado no percentil 75
+> da exposição. Ao informar outro `exposure_at`, a curva lag-específica (linha
+> sólida) muda, mas a curva cumulativa tracejada continua sendo a do P75.
 
 **Retorno (`output_type`):**
 
 - `"plot"` → objeto `ggplot` ou `plotly`
-- `"table"` → lista de `gt_tbl` (ou tibble se `gt` indisponível) com
-  3 seções: (1) especificação do modelo, (2) curva RR nos percentis,
-  (3) diagnósticos do modelo
+- `"table"` → lista nomeada com os três blocos de tabelas
+  (`model_spec`, `exposure_response`, `diagnostics`), em objetos `gt_tbl`
+  ou tibbles se o pacote `gt` não estiver disponível
 - `"all"` → lista nomeada `$plot`, `$table`, `$data` (contendo
   `$exposure_response`, `$lag_response`, `$data_daily`, `$diagnostics`)
 
@@ -459,7 +539,7 @@ e temperatura média (linha laranja, eixo secundário escalado), RMSP
 2014–2019. O padrão sazonal é visível: picos de mortalidade coincidem
 com o inverno subtropical (junho–agosto), quando as temperaturas
 mínimas diárias caem abaixo do limiar de conforto térmico. A exposição
-ao calor extremo (verao austral, dezembro–fevereiro) produz um efeito
+ao calor extremo (verão austral, dezembro–fevereiro) produz um efeito
 mais agudo.
 
 ## Distribuição da temperatura
@@ -469,10 +549,13 @@ fig_ou_nota("figuras/moddlnm_distribution.png", .nota_gerar)
 ```
 
 **Figura 2.** Distribuição da temperatura diária (lag 0) com percentis-
-chave marcados (P10, P25, P50 — referência, P75, P90, P99). A mediana
-é o valor de referência (RR = 1) do DLNM. A faixa P25–P75 representa
-as condições térmicas "habituais"; valores acima do P90 e abaixo do P10
-definem os limiares de calor e frio extremos.
+chave marcados (P10, P25, P50 — referência quando `ref_value = NULL`,
+P75, P90, P99). A mediana é o valor de referência (RR = 1) do DLNM no
+exemplo padrão; com `ref_value = "mmt"` ou um valor fixo, o ponto de
+referência passa a ser aquele valor. A faixa P25–P75 representa as
+condições térmicas habituais; os percentis P10/P90 (ou P5/P95) são
+frequentemente usados como referência para frio e calor extremos, sem
+um limiar universal.
 
 ## Curva exposição-resposta cumulativa (`type = "overall"`)
 
@@ -485,8 +568,9 @@ método delta). O padrão em V é característico da associação
 temperatura-mortalidade no Brasil subtropical: risco elevado no frio
 moderado (efeito tardio e acumulado) e, em menor magnitude, no calor
 extremo (efeito agudo). A linha tracejada horizontal marca RR = 1;
-a linha pontilhada vertical marca a mediana da exposição (valor de
-referência). Os pontos coloridos indicam os quantis reportados na Tabela 1.
+a linha pontilhada vertical marca o valor de referência (mediana no
+exemplo padrão; MMT ou valor fixo quando configurado em `ref_value`).
+Os pontos coloridos indicam os quantis reportados na Tabela 2.
 
 ## Curva lag-resposta (`type = "lag"`)
 
@@ -497,8 +581,9 @@ fig_ou_nota("figuras/moddlnm_lag.png", .nota_gerar)
 **Figura 4.** Curva lag-resposta para o 75° percentil da exposição. A
 linha sólida mostra o RR lag-específico (efeito em cada dia isolado); a
 linha tracejada mostra o RR cumulativo acumulado até aquele lag. O **lag
-de pico** — dia em que o efeito lag-específico é máximo — é reportado
-nos diagnósticos do modelo.
+de pico** reportado pelo modelo é o lag em que $|\log RR|$ lag-específico
+é máximo no P75 (portanto pode corresponder a um efeito protetor, e não
+necessariamente a um excesso de risco).
 
 ## Mapa de contorno (`type = "contour"`)
 
@@ -509,10 +594,13 @@ fig_ou_nota("figuras/moddlnm_contour.png", .nota_gerar)
 **Figura 5.** Mapa de contorno do log(RR) em função da temperatura
 (eixo y) e do dia de lag (eixo x). Cores quentes (laranja/vermelho)
 indicam excesso de risco; cores frias (verde) indicam risco reduzido
-em relação à mediana. O mapa evidencia simultaneamente a **forma**
-(não-linearidade em relação à temperatura) e a **distribuição temporal**
-(como o efeito se prolonga pelos lags). Isolinhas brancas marcam os
-níveis ±0,1 e ±0,2 de log(RR).
+em relação ao valor de referência. O mapa evidencia simultaneamente a
+**forma** (não-linearidade em relação à temperatura) e a **distribuição
+temporal** (como o efeito se prolonga pelos lags). As isolinhas brancas
+marcam os níveis de RR da escala (0,5; 0,67; 0,8; 0,9; 1,1; 1,25; 1,5;
+2; 3; 5; 10, quando dentro do intervalo); a linha escura tracejada marca
+RR = 1. A escala de cor é aplicada a log(RR), mas os rótulos da legenda
+são apresentados em RR.
 
 ## Curvas por lag específico (`type = "slice"`)
 
@@ -539,23 +627,43 @@ tbl_ou_nota("dados/moddlnm_expo_resp.rds", .nota_gerar,
 ```
 
 **Tabela 2.** Risco Relativo cumulativo (IC 95%) para cada percentil da
-distribuição de temperatura, relativamente à mediana (RR = 1). Valores
-acima de 1,00 indicam excesso de risco; valores abaixo de 1,00 indicam
-proteção relativa. Percentis acima do P90 e abaixo do P10 indicam
+distribuição de temperatura, relativamente ao valor de referência
+(RR = 1; mediana no exemplo padrão). Valores acima de 1,00 indicam excesso
+de risco; valores abaixo de 1,00 indicam risco relativo reduzido em
+relação à referência. Percentis acima do P90 e abaixo do P10 indicam
 exposições extremas.
+
+> **Nota sobre os artefatos pré-renderizados.** Os números nas figuras e
+> tabelas vêm do objeto `mod_dlnm_fit.rds` gerado pelo script
+> `scripts/modelagem_01_dlnm.R`. No artefato atual (n = 2170 dias,
+> 2014–2019, `ref_value` = 18,8 °C), a razão de dispersão é 1,13
+> (categoria `"adequate"`), o RR cumulativo no P75 é 0,735 (IC 95%
+> 0,486–1,113) e o teste de Ljung-Box dos resíduos de desvio tem p ≈ 0,014
+> (`has_autocorr = TRUE`), indicando autocorrelação residual que mereceria
+> investigação (aumentar `dof_per_year`, incluir covariáveis) antes de
+> interpretar a curva. O exemplo é didático e não deve ser citado como
+> estimativa de risco da RMSP.
 
 # Interpretação e boas práticas
 
-**Razão de dispersão ($\hat\phi$).** O quasi-Poisson é recomendado
-quando $\hat\phi > 1{,}5$ (Armstrong, 2006). A razão de dispersão é
-reportada em `fit$diagnostics$disp_ratio`; categoria `"adequate"` indica
-$\hat\phi < 1{,}5$.
+**Razão de dispersão ($\hat\phi$).** O quasi-Poisson é uma escolha
+robusta e recomendada sobretudo quando $\hat\phi > 1{,}5$ (Armstrong,
+2006), pois infla os erros-padrão por $\sqrt{\hat\phi}$. A razão de
+dispersão é reportada em `fit$diagnostics$disp_ratio`; a classificação
+do pacote usa `"adequate"` para $\hat\phi < 1{,}5$, `"moderate"` para
+$1{,}5 \le \hat\phi < 3$ e `"high"` para $\hat\phi \ge 3$. O AIC não é
+definido para quasi-Poisson; `$diagnostics$aic_poisson` vem de um
+reajuste Poisson apenas como referência diagnóstica.
 
 **Autocorrelação residual.** O teste de Ljung-Box (10 lags dos resíduos
 de desvio) detecta autocorrelação remanescente após o controle de
 sazonalidade. Se positivo (`has_autocorr = TRUE`), aumente
-`dof_per_year` ou acrescente `covariates = "dow"` (dia da semana)
-(Bhaskaran et al., 2013).
+`dof_per_year` e/ou inclua controle de dia da semana. Como `covariates` é
+interpretado como nome de coluna já existente em `df` (adicionado
+linearmente ao GLM), crie antes indicadores numéricos (dummies) de
+domingo a sábado, p. ex. `df_dl$dow <- factor(weekdays(df_dl$date))` e
+`model.matrix(~ dow - 1, df_dl)`, e passe os nomes das colunas em
+`covariates` (Bhaskaran et al., 2013).
 
 **Graus de liberdade do spline temporal.** A regra geral é
 `dof_per_year = 4` para 1–2 anos de dados e `dof_per_year = 6` para o
@@ -564,16 +672,19 @@ com picos sub-sazonais, `dof_per_year = 8`. Visualize o resíduo
 sazonal com `fit$data_daily` para verificar o ajuste.
 
 **Valor de referência.** O padrão é a mediana da exposição de lag-0.
-Em estudos comparativos multi-cidade, use um valor fixo comum
-(`ref_value = 20.0`) para garantir comparabilidade nas curvas
-exposição-resposta.
+Para carga atribuível, use `ref_value = "mmt"` (MMT estimada na mesma
+chamada). Em estudos comparativos multicidade, um valor fixo comum
+(`ref_value = 20.0`) garante que as curvas exposição-resposta estejam
+expressas em relação ao mesmo ponto; já `ref_value = "mmt"` centra cada
+cidade na sua própria MMT, o que é adequado para a fração atribuível
+local, mas dificulta a comparação direta das curvas entre cidades.
 
 **Encadeamento.** O objeto `mod_dlnm_fit.rds` (componente `climasus_dlnm`)
 é a **entrada** dos tutoriais:
 
-- **M2 (Fração Atribuível):** `sus_mod_af(fit = fit, ...)`
-- **M5 (Meta-análise):** `sus_mod_pool(fits = list(rmsp = fit, ...), ...)`
-- **M8 (Bayes Espaço-Tempo):** modelo com offset baseado no RR estimado
+- **M02 (Carga Atribuível):** `sus_mod_af(fit = fit, ...)`
+- **M04 (Análise Multicidade):** `sus_mod_pool(fits = list(rmsp = fit, ...), ...)`
+- **M07 (Bayes Espaço-Tempo):** modelo com offset baseado no RR estimado
 
 # Referências
 
@@ -599,6 +710,11 @@ exposição-resposta.
   *BMC Medical Research Methodology*, 14, 70.
   <https://doi.org/10.1186/1471-2288-14-70>
 
+- Gasparrini, A., Guo, Y., Hashizume, M., et al. (2015). Mortality risk
+  attributable to high and low ambient temperature: a multicountry
+  observational study. *The Lancet*, 386(9991), 369–375.
+  <https://doi.org/10.1016/S0140-6736(14)62114-0>
+
 - Saldanha, R. F., Bastos, R. R., & Barcellos, C. (2019). Microdatasus:
   pacote para download e pré-processamento de microdados do DATASUS.
   *Cadernos de Saúde Pública*, 35(9), e00032419.
@@ -608,11 +724,11 @@ exposição-resposta.
 # Navegação
 
 - [Voltar ao hub de tutoriais](tutorials.html)
-- **Próximo:** [Modelagem 2 — Fração e Número Atribuível](mod-02-atribuivel.html)
+- **Próximo:** [Modelagem 02 — Carga Atribuível e Excesso de Mortalidade](mod-02-atribuivel.html)
 
 > **Como reproduzir as figuras.** Rode uma única vez, a partir da raiz
 > do pacote:
 > `Rscript scripts/modelagem_01_dlnm.R`
 > O script salva as figuras em `vignettes-pt/figuras/` (prefixo
 > `moddlnm_`), as tabelas em `vignettes-pt/dados/` e o objeto ajustado
-> `mod_dlnm_fit.rds` (entrada para M2 e M8).
+> `mod_dlnm_fit.rds` (entrada para M02 e M04).

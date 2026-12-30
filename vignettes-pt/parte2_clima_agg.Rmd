@@ -1,6 +1,6 @@
 ---
 title: "PARTE 2: Integração de Dados Climáticos e de Saúde"
-subtitle: "Guia Prático::sus_climate_aggregate()"
+subtitle: "Guia prático: sus_climate_aggregate() e sus_climate_plot_aggregate()"
 author:
   - name: "Max Anjos"
 date: "`r format(Sys.Date(), '%d %B, %Y')`"
@@ -277,6 +277,8 @@ tr:hover {
 ```
 
 ```{r setup, include=FALSE}
+# Tutorial de pré-renderização: nenhum download ou cálculo pesado é executado
+# no knit; os chunks de ensino usam eval = FALSE.
 knitr::opts_chunk$set(
   echo    = TRUE,
   eval    = FALSE,
@@ -292,23 +294,53 @@ knitr::opts_chunk$set(
 # Introdução
 
 ::: callout-tip
-**Tutorial Completo** — Este tutorial abrange desde as estratégias temporais básicas até as mais avançadas da função `sus_climate_aggregate()`, a engine matemática e epidemiológica do `climasus4r` responsável por alinhar dados de saúde (DATASUS) com séries temporais meteorológicas (INMET).
+**Tutorial completo** — Este tutorial abrange desde as estratégias temporais
+básicas até as mais avançadas de `sus_climate_aggregate()`, a engine
+matemática e epidemiológica do `climasus4r` responsável por alinhar dados de
+saúde (DATASUS) com séries temporais meteorológicas (INMET, UNIPLU-BR e
+grades municipais como BR-DWGD), além da visualização com
+`sus_climate_plot_aggregate()`.
+:::
+
+::: callout-note
+**Atualizações refletidas neste guia**
+
+- `time_unit` em `sus_climate_aggregate()` aceita `"day"`, `"week"`,
+  `"epiweek"`, `"month"`, `"bimonth"`, `"quarter"`, `"halfyear"`, `"year"`,
+  `"season"` e múltiplos como `"5 days"` e `"3 months"`; os períodos são
+  datados pelo **primeiro dia** e devem coincidir com a unidade usada na
+  agregação da saúde. Os agregados `"season"`, `"quarter"`, `"bimonth"` e
+  `"halfyear"` foram corrigidos.
+- `climate_data` também aceita **grade municipal** (`code_muni`, sem
+  `station_code`), com junção direta por código IBGE.
+- Em `moving_window` (e nas demais janelas), chuva e radiação solar do INMET
+  são **somadas** (`_sum_w`) e as demais variáveis sofrem **média**
+  (`_mean_w`); as janelas são retroativas e incluem o dia do evento.
+- `sus_climate_aggregate()` exige `health_data` no estágio `"spatial"` (saída
+  de `sus_spatial_join()`) com coluna de geometria `geom`.
+- Estações com mais de 40% de faltantes na variável climática não são
+  pareadas.
 :::
 
 # Entradas da Função (Inputs)
 
 Para que a integração ocorra, você precisa fornecer dois objetos `climasus_df` prontos:
 
-| Argumento | Descrição | Requisito de `stage` nos Metadados |
+| Argumento | Descrição | Requisito de `stage`/estrutura |
 |-----------|-----------|-----------------------------------|
-| `health_data` | Dados de saúde do DATASUS já agregados espacialmente. | Deve estar no estágio `"spatial"` (saída de `sus_spatial_join()`). |
-| `climate_data` | Dados meteorológicos do INMET sem falhas. | Deve estar no estágio `"climate"` (saída de `sus_climate_inmet()` e ou `sus_climate_fill_inmet()`). |
-| `climate_var` | Quais variáveis climáticas pegar (ex: `"tair_dry_bulb_c"`, `"rainfall_mm"`). Padrão: `"all"`. | - |
-| `temporal_strategy` | Uma das 10 estratégias detalhadas no tutorial anterior. | - |
-| `climate_region` | `"auto"`, `"tropical"`, `"subtropical"`, ou `"temperate"`. Adapta parâmetros automaticamente. | - |
-| `window_days` | Inteiro. Necessário para `moving_window`, `degree_days`, e estratégias de excedência/pesos. | - |
-| `lag_days` | Inteiro (ou vetor). Necessário para `discrete_lag` e `distributed_lag`. | - |
-| `offset_days` | Vetor de 2 inteiros (ex: `c(7, 14)`). Necessário para `offset_window`. | - |
+| `health_data` | Dados de saúde do DATASUS agregados temporalmente. | Estágio `"spatial"` (saída de `sus_spatial_join()`), com `date`, `code_muni` e coluna de geometria `geom`. O padrão de `sus_spatial_join()` (`sf_object = FALSE`) já devolve esse objeto; `sf_object = TRUE` devolve `sf` com os mesmos metadados. |
+| `climate_data` | Dados meteorológicos de estações INMET (INMET/fill/indicadores) **ou** grade municipal (`sus_grid_*`). | Estágio `"climate"`. Estações: `date`, `station_code`, `latitude`, `longitude` e variáveis. Grade: `date`, `code_muni` (sem `station_code`) e variáveis; junção por `code_muni`. |
+| `climate_var` | Variável(is) climática(s) a integrar (ex.: `"tair_dry_bulb_c"`, `"tair_max_c"`, `"rainfall_mm"`). Padrão: `"all"`. | Nomes padronizados; ausentes geram aviso, e erro se nenhuma restar. |
+| `time_unit` | Unidade temporal de agregação do clima antes da junção. Padrão: `"day"`. | `"week"`, `"epiweek"`, `"month"`, `"bimonth"`, `"quarter"`, `"halfyear"`, `"year"`, `"season"` ou múltiplos (`"5 days"`, `"3 months"`). Datas pelo primeiro dia; use a mesma unidade na saúde. |
+| `temporal_strategy` | Uma das 10 estratégias detalhadas no tutorial anterior. Padrão: `"exact"`. | Ver Tabela de estratégias abaixo. |
+| `climate_region` | `"auto"`, `"tropical"`, `"subtropical"` ou `"temperate"`. Adapta limiares/padrões regionais. | `"auto"` usa latitude média; com grade, usa a geometria/`code_muni` da saúde. |
+| `window_days` | Inteiro positivo. Cobre `t-W` a `t` (**W + 1 dias**). | Necessário para `moving_window`, `degree_days`, `threshold_exceedance`, `cold_wave_exceedance` e `weighted_window`; em `cold_wave_exceedance`, informe-o explicitamente (a validação automática atual não o exige). |
+| `lag_days` | Inteiro ou vetor de inteiros não negativos. | Necessário para `discrete_lag` (cada valor gera uma coluna) e `distributed_lag` (usa 0 até o máximo). |
+| `offset_days` | Vetor de 2 inteiros (ex.: `c(7, 14)`). | Necessário para `offset_window`; a janela [t−14, t−7] tem 8 dias. |
+| `temp_base`, `gdd_temp_var` | Base térmica (°C) e variável de temperatura para `degree_days`. | `temp_base = NULL` usa padrão regional (20/18/15 °C); `gdd_temp_var` padrão `"tair_dry_bulb_c"`. |
+| `min_obs` | Proporção mínima de dias válidos na janela (0–1). Padrão `0.7`. | Janelas com menos dias válidos retornam `NA`. |
+| `threshold_value`, `threshold_direction` | Limiar (°C) e direção (`"above"`/`"below"`) para excedência. | `threshold_value = NULL` usa limiar regional de calor; em `cold_wave_exceedance`, informe o valor explicitamente (ex.: `5`). |
+| `weights` | Vetor de pesos de comprimento `window_days + 1` para `weighted_window`. | Posição 1 = dia do evento (lag 0); `NULL` gera decaimento linear de 1,0 a 0,1. |
 
 ::: callout-warning
 **Atenção:** A função irá abortar com mensagens em português, inglês ou espanhol (parâmetro `lang`) se os metadados indicarem que os dados não passaram pelas etapas corretas do pipeline. Isso evita vieses silenciosos na sua análise.
@@ -346,11 +378,11 @@ df_sim <- sus_data_import(
   # Criação de variáveis derivadas
   sus_data_create_variables(
     create_age_groups = TRUE,                    # Grupos etários
-    age_breaks = c(60, 70, 80, 90, Inf),        # Faixas para idosos
-    age_labels = c("60-69", "70-79", "80-89", "90+"),
+    age_breaks = c(0, 65, 75, 85, Inf),          # Faixas: <65, 65-74, 75-84, 85+
+    age_labels = c("0-64", "65-74", "75-84", "85+"),
     create_calendar_vars = TRUE,                 # Mês, semana, dia da semana
-    create_climate_vars = TRUE,                  # Variáveis climáticas derivadas
-    climate_region = "Norte",                    # Região Norte do Brasil
+    create_climate_vars = TRUE,                  # Estações climáticas
+    climate_region = "norte",                    # Região Norte do Brasil
     lang = "pt"
   ) |>
   
@@ -362,9 +394,10 @@ df_sim <- sus_data_import(
   
   # Agregação temporal (diária)
   sus_data_aggregate(
-    date_col = NULL,              # Usa data do óbito automaticamente
-    complete_dates = FALSE,       # Não completar datas faltantes
+    date_col = NULL,              # Usa a data do óbito automaticamente
+    complete_dates = TRUE,        # Inclui dias sem óbito com contagem 0
     time_unit = "day",            # Agregação diária
+    period = NULL,                # Mantém os meses solicitados na importação
     lang = "pt"
   )
 
@@ -373,39 +406,50 @@ sus_meta(df_sim)
 
 # Resumo estatístico
 summary(df_sim)
+
+# Diagnóstico de consistência dos registros (opcional, antes de contar)
+# sus_data_import(uf = "AM", year = 2023, system = "SIM-DO") |>
+#   sus_data_standardize(lang = "pt") |>
+#   sus_data_check()
 ```
 
 ::: callout-info
-**Interpretação dos Resultados:**
-- O objeto `df_sim` contém a contagem diária de óbitos por doenças respiratórias
-- População alvo: idosos (65+ anos) no Amazonas
-- Período: 1º de janeiro a 31 de dezembro de 2023
+**Interpretação dos resultados:**
+
+- O objeto `df_sim` contém a contagem diária de óbitos por doenças respiratórias (coluna `n_obitos`, nome dependente de `lang`).
+- População-alvo: idosos (65+ anos) no Amazonas.
+- Período: 1º de janeiro a 31 de dezembro de 2023; com `complete_dates = TRUE`, dias sem óbito e municípios sem caso são incluídos com zero (meses cuja falha de download é reportada não são preenchidos com zero). O argumento `period` permite restringir ou ampliar o intervalo (`c("YYYY-MM-DD", "YYYY-MM-DD")` ou `"all"`), e `sus_data_check()` aponta problemas como datas fora do período ou idades impossíveis antes da contagem.
 :::
 
 # Parte 2: Agregação Espacial
 
 ## 2.1 Join Espacial com Malha Municipal
 
-A função `sus_spatial_join()` atribui a cada óbito as coordenadas geográficas do município de ocorrência.
+A função `sus_spatial_join()` vincula a cada óbito os atributos e a geometria do município de ocorrência.
 
 ```{r step2_spatial_join, eval=FALSE}
 # ============================================================================
 # AGREGAÇÃO ESPACIAL AO NÍVEL MUNICIPAL
 # ============================================================================
 
-sf_sim_spatial <- sus_spatial_join(
-  df = df_sim,
-  level = "munic",              # Nível municipal (vs. "state" ou "health_region")
-  lang = "pt"
+df_sim_spatial <- sus_spatial_join(
+  df        = df_sim,
+  level     = "munic",          # Nível municipal (vs. "state" ou "health_region")
+  sf_object = FALSE,            # Padrão: climasus_df com coluna de geometria `geom`
+  lang      = "pt"
 )
 
-# Verificar metadados (agora com componente espacial)
-sus_meta(sf_sim_spatial)
-
+# Verificar metadados (agora com componente espacial e stage = "spatial")
+sus_meta(df_sim_spatial)
 ```
 
 ::: callout-note
-**Nota:** O objeto agora é um `sf` (simple features) com geometria dos municípios.
+**Nota:** Com `sf_object = FALSE` (padrão), `sus_spatial_join()` devolve um
+`climasus_df` que **mantém a coluna de geometria `geom`** (um município por
+linha de evento). Use `sf_object = TRUE` se precisar de um objeto `sf` para
+`sf::st_*()` ou `ggplot2::geom_sf()`. O estágio passa a ser `"spatial"`, e a
+presença da geometria é necessária para o pareamento espacial das estações
+em `sus_climate_aggregate()`.
 :::
 
 ---
@@ -423,7 +467,8 @@ Baixamos dados meteorológicos das estações do INMET no Amazonas.
 
 df_inmet_raw <- sus_climate_inmet(
   years = 2023,                 # Mesmo ano dos dados de saúde
-  uf = "AM"                     # Apenas estações no Amazonas
+  uf    = "AM",                 # Apenas estações no Amazonas
+  lang  = "pt"
 )
 
 # Verificar estações baixadas
@@ -435,23 +480,61 @@ unique(df_inmet_raw$station_name)
 
 df_inmet <- sus_climate_fill_inmet(
   df_inmet_raw,
-  target_var = "all",           # Imputar todas as variáveis climáticas
-  parallel = TRUE,              # Processamento paralelo (mais rápido)
-  run_evaluation = FALSE        # Pular avaliação detalhada
+  target_var     = "all",       # Imputar todas as variáveis conhecidas presentes
+  parallel       = TRUE,        # Processamento paralelo (mais rápido)
+  run_evaluation = FALSE        # Modo produção (sem métricas de avaliação)
 )
 
-# Para acelerar os exemplos, podemos salvar/ler os dados processados no formato ultra rápido parquet
+# Para acelerar os exemplos, podemos salvar/ler os dados processados em parquet
 # sus_data_export(df_inmet, "df_inmet_AM_2023_filled.parquet")
-# sus_data_export(sf_sim_spatial, "df_sim_AM_2023_spatial.parquet")
+# sus_data_export(df_sim_spatial, "df_sim_AM_2023_spatial.parquet")
 
 # Carregar dados pré-processados (se disponível)
 # df_inmet <- sus_data_read("df_inmet_AM_2023_filled.parquet")
-# sf_sim_spatial <- sus_data_read("df_sim_AM_2023_spatial.parquet")
+# df_sim_spatial <- sus_data_read("df_sim_AM_2023_spatial.parquet")
 ```
+
+::: callout-warning
+**Faltantes e pareamento de estações:** `sus_climate_fill_inmet()` só imputa
+cada estação/variável quando a proporção de faltantes é no máximo
+`quality_threshold` (padrão 0,4). Estações acima desse limiar são mantidas
+com as lacunas. Na etapa seguinte, `sus_climate_aggregate()` pareia apenas
+estações com até 40% de faltantes na variável climática integrada (quando a
+temperatura do ar está entre as variáveis, ela é obrigatória). Para
+acompanhar a imputação por variável, prefira preencher as variáveis em
+chamadas separadas (como no tutorial de ondas de frio) e consulte as colunas
+`is_imputed_<var>`.
+:::
 
 ---
 
 # Parte 4: Estratégias de Agregação Climática com sus_climate_aggregate()
+
+## Convenções de saída e parâmetros comuns
+
+- **Estágios:** `health_data` deve estar em `"spatial"` (com `date`,
+  `code_muni` e `geom`); `climate_data` em `"climate"`.
+- **Resolução diária:** antes da junção, dados horários são agregados para o
+  dia. Janelas (`moving_window`, `offset_window`, `degree_days`,
+  `threshold_exceedance`, `cold_wave_exceedance`, `weighted_window`) e
+  defasagens (`discrete_lag`, `distributed_lag`) são contadas em **dias**;
+  mantenha `climate_data` diário (`time_unit = "day"`) para usá-las.
+- **Unidade temporal:** `time_unit` agrega o clima antes da junção (por
+  exemplo, `"month"`); nesse caso, agregue também a saúde com a mesma unidade
+  (ver seção 4.10) e não use janelas em dias sobre dados mensais.
+- **Coluna do desfecho:** o nome depende do sistema e do idioma
+  (`n_obitos` para SIM em português, `n_internacoes` para SIH,
+  `n_casos` para SINAN etc.). Confira com `names(df_exact)`.
+- **Saída:** `climasus_df` no estágio `"climate"` com `type` igual à
+  estratégia; todas as estratégias diferentes de `"exact"` também acrescentam
+  a coluna com o valor do **mesmo dia** da variável (via junção exata final).
+- **Múltiplas variáveis:** use `climate_var = c("tair_max_c", "rh_mean_porc")`
+  ou `"all"`; cada variável segue sua regra de agregação (soma para chuva e
+  radiação INMET, média circular para direção do vento, média/máximo/mínimo
+  conforme o tipo).
+- **Estações:** são pareadas à estação INMET mais próxima do município
+  (distância entre o ponto no polígono municipal e a estação); apenas
+  estações com até 40% de faltantes na variável climática são usadas.
 
 ## 4.1 Estratégia Exact (Match Exato)
 
@@ -464,19 +547,29 @@ df_inmet <- sus_climate_fill_inmet(
 # ============================================================================
 
 df_exact <- sus_climate_aggregate(
-  health_data = sf_sim_spatial,
-  climate_data = df_inmet,
-  climate_var = "tair_dry_bulb_c",      # Temperatura de bulbo seco (°C)
+  health_data       = df_sim_spatial,
+  climate_data      = df_inmet,
+  climate_var       = "tair_dry_bulb_c",      # Temperatura de bulbo seco (°C)
+  time_unit         = "day",
   temporal_strategy = "exact",
-  lang = "pt",
-  verbose = TRUE
+  lang              = "pt",
+  verbose           = TRUE
 )
 
 # Verificar nova coluna
 names(df_exact)
 summary(df_exact$tair_dry_bulb_c)
 
-# Análise rápida: relação entre temperatura e óbitos
+# Exploração visual: série temporal do desfecho e da exposição
+sus_climate_plot_aggregate(
+  df_exact,
+  outcome_col  = "n_obitos",            # confira o nome da coluna de contagem
+  climate_cols = "tair_dry_bulb_c",
+  plot_type    = "timeseries",
+  lang         = "pt"
+)
+
+# Análise exploratória: relação entre temperatura e óbitos
 library(ggplot2)
 df_exact %>%
     ggplot(aes(x = tair_dry_bulb_c, y = n_obitos)) +
@@ -488,22 +581,20 @@ df_exact %>%
       y = "Número de Óbitos"
     ) +
     theme_minimal()
-
 ```
 
 ::: callout-tip
-Variáveis do INMET Suportadas
-**Pressão Atmosférica**: patm_mb (Média), patm_max_mb (Máxima), patm_min_mb (Mínima)
+**Variáveis climáticas reconhecidas (nomes padronizados e unidades)**
 
-**Temperatura do Ar**: tair_dry_bulb_c (Bulbo Seco), tair_max_c (Máxima), tair_min_c (Mínima)
+- **Pressão atmosférica:** `patm_mb` (média), `patm_max_mb` (máxima), `patm_min_mb` (mínima), em hPa/mb.
+- **Temperatura do ar:** `tair_dry_bulb_c` (bulbo seco, média horária), `tair_max_c` (máxima), `tair_min_c` (mínima), em °C.
+- **Ponto de orvalho:** `dew_tmean_c` (média), `dew_tmax_c` (máxima), `dew_tmin_c` (mínima), em °C.
+- **Umidade relativa:** `rh_mean_porc` (média), `rh_max_porc` (máxima), `rh_min_porc` (mínima), em %.
+- **Vento:** `ws_2_m_s` (velocidade a 2 m), `ws_gust_m_s` (rajada), em m/s; `wd_degrees` (direção), em graus.
+- **Precipitação e radiação:** `rainfall_mm` (chuva, mm) e `sr_kj_m2` (radiação solar, kJ/m²).
+- **Índices bioclimáticos:** `wbgt_c`, `hi_c`, `thi_c`, `wcet_c`, `wct_c`, `et_c`, `utci_c`, `pet_c` (°C), `cdd_c`, `hdd_c`, `gdd_c` (°C·dia), `diurnal_range_c` (°C), `vapor_pressure_kpa` (kPa).
 
-**Ponto de Orvalho**: dew_tmean_c (Média), dew_tmax_c (Máxima), dew_tmin_c (Mínima)
-
-**Umidade Relativa**: rh_mean_porc (Média), rh_max_porc (Máxima), rh_min_porc (Mínima)
-
-**Vento**: ws_2_m_s (Velocidade), ws_gust_m_s (Rajada), wd_degrees (Direção)
-
-**Diversos**: rainfall_mm (Chuva), sr_kj_m2 (Radiação Solar)
+A radiação solar da grade BR-DWGD é fornecida em MJ/m² (`sr_mj_m2`), unidade diferente da usada pelo INMET (`sr_kj_m2`); não misture as duas fontes na mesma série.
 :::
 
 ## 4.2 Estratégia Discrete Lag (Defasagem Discreta)
@@ -516,19 +607,20 @@ Variáveis do INMET Suportadas
 # ============================================================================
 
 df_discrete_lag <- sus_climate_aggregate(
-  health_data = sf_sim_spatial,
-  climate_data = df_inmet,
-  climate_var = "tair_dry_bulb_c",
+  health_data       = df_sim_spatial,
+  climate_data      = df_inmet,
+  climate_var       = "tair_dry_bulb_c",
   temporal_strategy = "discrete_lag",
-  lag_days = c(7, 14, 21),          # Três defasagens distintas
-  lang = "pt",
-  verbose = TRUE
+  lag_days          = c(7, 14, 21),     # Três defasagens distintas (em dias)
+  lang              = "pt",
+  verbose           = TRUE
 )
 
-# Verificar colunas criadas
+# Verificar colunas criadas: lag7_tair_dry_bulb_c, lag14_..., lag21_...
+# e também a coluna do mesmo dia tair_dry_bulb_c
 names(df_discrete_lag)
 
-# Comparar correlações em diferentes defasagens
+# Comparar correlações em diferentes defasagens (ilustrativo)
 correlations <- data.frame(
   lag = c(0, 7, 14, 21),
   correlation = c(
@@ -543,7 +635,7 @@ print(correlations)
 ```
 
 ::: callout-info
-**Interpretação:** Os valores da correlação entre defasagem e temperatura são apenas ilustrativos e refletem o período usado nesse tutorial.
+**Interpretação:** Os valores da correlação entre defasagem e temperatura são apenas ilustrativos e refletem o período usado nesse tutorial. A defasagem `L` consulta o clima na data exata `t − L` (em dias); não há antecipação temporal (look-ahead) porque apenas datas passadas são consultadas.
 :::
 
 ---
@@ -559,63 +651,88 @@ print(correlations)
 # ============================================================================
 
 df_distributed <- sus_climate_aggregate(
-  health_data = sf_sim_spatial,
-  climate_data = df_inmet,
-  climate_var = "tair_dry_bulb_c",
+  health_data       = df_sim_spatial,
+  climate_data      = df_inmet,
+  climate_var       = "tair_dry_bulb_c",
   temporal_strategy = "distributed_lag",
-  lag_days = 21,                    # Defasagem máxima (0 a 21)
-  lang = "pt",
-  verbose = TRUE
+  lag_days          = 21,           # Defasagem máxima: cria tair_dry_bulb_c_lag0 ... lag21
+  lang              = "pt",
+  verbose           = TRUE
 )
 
 # Verificar estrutura da matriz
 head(df_distributed)
-
 ```
 
 ::: callout-info
-**DLNM:** A matriz gerada servirá de entrada para o modelo DLNM (pacote dlnm). O climasus4r disponibilizará, em breve, novas funcionalidades de modelagem e visualização dos resultados.
+**DLNM:** A matriz gerada tem uma coluna por defasagem
+(`tair_dry_bulb_c_lag0` a `tair_dry_bulb_c_lag21`, mais a coluna do mesmo dia)
+e serve de entrada para modelos de defasagem distribuída — por exemplo,
+`sus_mod_dlnm()` ou `dlnm::crossbasis()`. Um vetor em `lag_days` (ex.:
+`0:21`) é reduzido ao valor máximo; `lag_days = 21` gera as 22 defasagens
+0–21.
 :::
 ---
 
 ## 4.4 Estratégia Moving Window (Janela Móvel)
 
-**Objetivo:** Média da temperatura nos últimos 14 dias.
+**Objetivo:** Média da temperatura na janela retroativa definida por
+`window_days` — `window_days = 14` cobre os dias t−14 a t, ou seja, **15 dias**
+(inclui o dia do evento). Para chuva e radiação solar do INMET, a janela é
+somada (`_sum_w`) em vez de calculada a média (`_mean_w`).
 **Aplicação:** Efeito acumulado de exposição prolongada.
 
 ```{r step4_moving_window, eval=FALSE}
 # ============================================================================
-# MOVING WINDOW: Média dos últimos 14 dias
+# MOVING WINDOW: Média dos últimos 15 dias (t-14 a t), mín. 70% válidos
 # ============================================================================
 
 df_moving <- sus_climate_aggregate(
-  health_data = sf_sim_spatial,
-  climate_data = df_inmet,
-  climate_var = "tair_dry_bulb_c",
+  health_data       = df_sim_spatial,
+  climate_data      = df_inmet,
+  climate_var       = "tair_dry_bulb_c",
   temporal_strategy = "moving_window",
-  window_days = 14,                 # Janela de 14 dias
-  min_obs = 0.7,                    # Mínimo de 70% de dados válidos
-  lang = "pt",
-  verbose = TRUE
+  window_days       = 14,           # Cobre t-14 a t (15 dias, inclui o evento)
+  min_obs           = 0.7,          # Mínimo de 70% de dias válidos na janela
+  lang              = "pt",
+  verbose           = TRUE
 )
 
-# Comparar temperatura diária vs média móvel
-df_compare <- df_exact %>%
-    dplyr::select(date, tair_dry_bulb_c) %>%
-    dplyr::left_join(
-      df_moving %>% dplyr::select(date, tair_dry_bulb_c_mean_w14),
-      by = "date", relationship = "many-to-many"
-    ) %>%
-    tidyr::pivot_longer(-date, names_to = "metric", values_to = "temperature")
-  ggplot(df_compare, aes(x = date, y = temperature, color = metric)) +
-    geom_line(alpha = 0.7) +
-    labs(
-      title = "Temperatura Diária vs. Média Móvel (14 dias)",
-      x = "Data",
-      y = "Temperatura (°C)",
-      color = "Métrica"
-    ) +
-    theme_minimal()
+# A saída tem a média móvel tair_dry_bulb_c_mean_w14 e a temperatura do mesmo
+# dia (tair_dry_bulb_c, adicionada pela junção exata final)
+names(df_moving)
+
+# Comparar temperatura diária vs. média móvel (df_moving já traz a temperatura
+# do mesmo dia e a média móvel)
+df_compare <- df_moving |>
+  dplyr::select(code_muni, date, tair_dry_bulb_c, tair_dry_bulb_c_mean_w14) |>
+  tidyr::pivot_longer(
+    cols = c(tair_dry_bulb_c, tair_dry_bulb_c_mean_w14),
+    names_to = "metric", values_to = "temperature"
+  )
+
+ggplot(df_compare, aes(x = date, y = temperature, color = metric)) +
+  geom_line(alpha = 0.7) +
+  labs(
+    title = "Temperatura diária vs. média móvel de 15 dias (t-14 a t)",
+    x = "Data",
+    y = "Temperatura (°C)",
+    color = "Métrica"
+  ) +
+  theme_minimal()
+
+# Exemplo com chuva (mm): a janela é SOMADA e cria rainfall_mm_sum_w7
+df_chuva_moving <- sus_climate_aggregate(
+  health_data       = df_sim_spatial,
+  climate_data      = df_inmet,
+  climate_var       = "rainfall_mm",
+  temporal_strategy = "moving_window",
+  window_days       = 7,            # Cobre t-7 a t (8 dias) e soma a chuva (mm)
+  min_obs           = 0.7,
+  lang              = "pt",
+  verbose           = TRUE
+)
+names(df_chuva_moving)   # inclui rainfall_mm_sum_w7
 ```
 
 ---
@@ -631,62 +748,77 @@ df_compare <- df_exact %>%
 # ============================================================================
 
 df_offset <- sus_climate_aggregate(
-  health_data = sf_sim_spatial,
-  climate_data = df_inmet,
-  climate_var = "tair_dry_bulb_c",
+  health_data       = df_sim_spatial,
+  climate_data      = df_inmet,
+  climate_var       = "tair_dry_bulb_c",
   temporal_strategy = "offset_window",
-  offset_days = c(7, 14),           # Janela [t-14, t-7]
-  min_obs = 0.7,
-  lang = "pt",
-  verbose = TRUE
+  offset_days       = c(7, 14),     # Janela [t-14, t-7] = 8 dias
+  min_obs           = 0.7,
+  lang              = "pt",
+  verbose           = TRUE
 )
 
+# A saída inclui off7to14_tair_dry_bulb_c (média na janela) e a temperatura
+# do mesmo dia (tair_dry_bulb_c)
 head(df_offset)
+names(df_offset)
 ```
 
 ::: callout-note
-**Interpretação:** Esta variável representa a exposição no período que exclui a semana imediatamente anterior ao óbito, útil para isolar efeitos de longo prazo de exposições agudas.
+**Interpretação:** `off7to14_tair_dry_bulb_c` resume a exposição entre
+t−14 e t−7 (8 dias), excluindo a semana imediatamente anterior ao óbito. É
+útil quando se quer separar exposições recentes das de período de incubação;
+para chuva (`rainfall_mm`), a mesma janela é somada
+(`off7to14_rainfall_mm`).
 :::
 
 ---
 
 ## 4.6 Estratégia Degree Days (Graus-Dia)
 
-**Objetivo:** Acumular calor acima de uma temperatura base.
-**Aplicação:** Desenvolvimento de vetores (Aedes aegypti), estresse térmico.
-
+**Objetivo:** Acumular calor acima de uma temperatura base:
+$GDD = \sum_{d=t-W}^{t} \max(0, T_d - T_{base})$, em °C·dia.
+**Aplicação:** Desenvolvimento de vetores (*Aedes aegypti*), estresse
+térmico. `window_days = 21` cobre 22 dias (t−21 a t).
 
 ```{r step4_degree_days, eval=FALSE}
 # ============================================================================
-# DEGREE DAYS: GDD acumulado nos últimos 21 dias (base 20°C)
+# DEGREE DAYS: GDD acumulado nos últimos 22 dias (t-21 a t), base 20 °C
 # ============================================================================
 
 df_gdd <- sus_climate_aggregate(
-  health_data = sf_sim_spatial,
-  climate_data = df_inmet,
+  health_data       = df_sim_spatial,
+  climate_data      = df_inmet,
+  climate_var       = "tair_dry_bulb_c",
   temporal_strategy = "degree_days",
-  window_days = 21,                 # Período de acumulação
-  temp_base = 20,                   # Temperatura base (humano)
-  gdd_temp_var = "tair_dry_bulb_c",
-  min_obs = 0.7,
-  lang = "pt",
-  verbose = TRUE
+  window_days       = 21,           # Cobre t-21 a t (22 dias)
+  temp_base         = 20,           # Temperatura base (°C) para estresse humano
+  gdd_temp_var      = "tair_dry_bulb_c",
+  min_obs           = 0.7,
+  lang              = "pt",
+  verbose           = TRUE
 )
 
+# Saída: gdd_w21tbase20 (°C·dia) e a temperatura do mesmo dia
 head(df_gdd)
+names(df_gdd)
 
-# Exemplo com temperatura base para Aedes aegypti (11°C)
+# Exemplo com temperatura base para Aedes aegypti (11 °C)
+# Em região tropical, o pacote avisa que 11 °C difere do padrão humano (20 °C);
+# o aviso é esperado e pode ser ignorado quando a base biológica é justificada.
 df_gdd_aedes <- sus_climate_aggregate(
-  health_data = sf_sim_spatial,
-  climate_data = df_inmet,
+  health_data       = df_sim_spatial,
+  climate_data      = df_inmet,
+  climate_var       = "tair_dry_bulb_c",
   temporal_strategy = "degree_days",
-  window_days = 21,
-  temp_base = 11,                   # Base para Aedes aegypti
-  gdd_temp_var = "tair_dry_bulb_c",
-  lang = "pt",
-  verbose = TRUE
+  window_days       = 21,
+  temp_base         = 11,           # Base para Aedes aegypti
+  gdd_temp_var      = "tair_dry_bulb_c",
+  lang              = "pt",
+  verbose           = TRUE
 )
 
+# Saída: gdd_w21tbase11
 head(df_gdd_aedes)
 ```
 
@@ -699,133 +831,489 @@ head(df_gdd_aedes)
 | *Triatoma infestans* | 16 | 200-300 | Doença de Chagas |
 | *Humano (estresse)* | 20 | - | Morbidade cardiovascular |
 
+Os valores de GDD da tabela são acumulados a partir do início do
+desenvolvimento; o `sus_climate_aggregate()` devolve o GDD acumulado na
+janela móvel de cada registro, não o total até o fim do ciclo.
+
 ---
 
 ## 4.7 Estratégia Seasonal (Sazonal)
 
-**Objetivo:** Analisar padrões sazonais.
+**Objetivo:** Analisar padrões sazonais vinculando à saúde as médias/somas
+climáticas da estação (DJF, MAM, JJA, SON).
 **Aplicação:** Estudos ecológicos, tendências de longo prazo.
 
 ```{r step4_seasonal, eval=FALSE}
 # ============================================================================
-# SEASONAL: Médias por estação do ano
+# SEASONAL: Médias/somas por estação do ano (ano civil, >= 60 dias válidos)
 # ============================================================================
 
 df_seasonal <- sus_climate_aggregate(
-  health_data = sf_sim_spatial,
-  climate_data = df_inmet,
+  health_data       = df_sim_spatial,
+  climate_data      = df_inmet,
+  climate_var       = "tair_dry_bulb_c",  # ou "all"
   temporal_strategy = "seasonal",
-  lang = "pt",
-  verbose = TRUE
+  lang              = "pt",
+  verbose           = TRUE
 )
 
+# Saída com colunas prefixadas por season_ (ex.: season_tair_dry_bulb_c);
+# a estação é vinculada por code_muni, ano e estação climática, exigindo ao
+# menos 60 dias diários válidos por estação, ano e variável.
 head(df_seasonal)
+names(df_seasonal)
 ```
+
+::: callout-note
+**`seasonal` (estratégia) versus `season` (`time_unit`):** em
+`temporal_strategy = "seasonal"`, o clima é resumido por estação do ano
+civil e vinculado a cada registro, gerando colunas `season_*` e descartando
+combinações com menos de 60 dias válidos. Em `time_unit = "season"` (seção
+4.10), o clima é agregado em períodos sazonais datados pelo primeiro dia
+(1º de dezembro, 1º de março, 1º de junho ou 1º de setembro; dezembro é
+agrupado com janeiro e fevereiro do ano seguinte) e a junção é feita pela
+data do período — nesse caso, agregue a saúde com a mesma unidade.
+:::
 
 ---
 
 ## 4.8 Estratégia Threshold Exceedance (Excedência de Limiar)
 
-**Objetivo:** Contar dias com temperaturas extremas.
+**Objetivo:** Contar dias com temperaturas extremas em uma janela retroativa.
 **Aplicação:** Ondas de calor, eventos extremos de precipitação.
 
 ```{r step4_threshold, eval=FALSE}
 # ============================================================================
-# THRESHOLD EXCEEDANCE: Dias com Tmax > 35°C nos últimos 7 dias
+# THRESHOLD EXCEEDANCE: Dias com Tmax > 35 °C na janela t-7 a t (8 dias)
 # ============================================================================
 
 df_threshold <- sus_climate_aggregate(
-  health_data = sf_sim_spatial,
-  climate_data = df_inmet,
-  climate_var = "tair_max_c",
-  temporal_strategy = "threshold_exceedance",
-  window_days = 7,
-  threshold_value = 35,
+  health_data         = df_sim_spatial,
+  climate_data        = df_inmet,
+  climate_var         = "tair_max_c",
+  temporal_strategy   = "threshold_exceedance",
+  window_days         = 7,          # Janela t-7 a t (8 dias)
+  threshold_value     = 35,         # °C
   threshold_direction = "above",    # Contar dias ACIMA do limiar
-  min_obs = 0.7,
-  lang = "pt",
-  verbose = TRUE
+  min_obs             = 0.7,
+  lang                = "pt",
+  verbose             = TRUE
 )
 
+# Saída: nexc7_gt35_tair_max_c (contagem de dias) e
+# pexc7_gt35_tair_max_c (proporção dos dias válidos), além da Tmax do dia
 head(df_threshold)
-
+names(df_threshold)
 ```
+
+**Limiares regionais:** se `threshold_value = NULL`, a função usa o limiar de
+onda de calor da região climática detectada/definida (`35` °C tropical,
+`32` °C subtropical, `30` °C temperado). Sempre que houver justificativa
+climática ou epidemiológica, prefira informar o limiar explicitamente. Para
+precipitação extrema, use a variável `rainfall_mm` e um limiar em mm (ex.:
+50 mm/dia).
+
+## 4.8.1 Estratégia Cold Wave Exceedance (Excedência de Frio)
+
+**Objetivo:** Contar dias abaixo de um limiar de frio na janela retroativa.
+**Aplicação:** Ondas de frio no Sul e Sudeste.
+
+```{r step4_cold_wave, eval=FALSE}
+# ============================================================================
+# COLD WAVE EXCEEDANCE: Dias com Tmin < 5 °C na janela t-7 a t (8 dias)
+# ============================================================================
+
+df_cold <- sus_climate_aggregate(
+  health_data       = df_sim_spatial,
+  climate_data      = df_inmet,
+  climate_var       = "tair_min_c",
+  temporal_strategy = "cold_wave_exceedance",
+  window_days       = 7,
+  threshold_value   = 5,            # °C — informe explicitamente para frio
+  min_obs           = 0.7,
+  lang              = "pt",
+  verbose           = TRUE
+)
+
+# Saída: ncold7_lt5_tair_min_c (dias) e pcold7_lt5_tair_min_c (proporção)
+head(df_cold)
+names(df_cold)
+```
+
+::: callout-warning
+**Atenção ao limiar de frio:** `threshold_direction` não é usado em
+`cold_wave_exceedance` (a direção é sempre "abaixo"). Se `threshold_value`
+for omitido, o pacote usa por padrão o limiar regional de **onda de calor**,
+inadequado para frio. Informe o valor explicitamente (ex.: `5` °C para o Sul)
+e `window_days` (a validação automática atual não exige `window_days` para
+essa estratégia); verifique também o aviso emitido para regiões tropicais,
+onde extremos de frio são raros.
+:::
 
 ---
 
 ## 4.9 Estratégia Weighted Window (Janela Ponderada)
 
-**Objetivo:** Aplicar pesos decrescentes aos dias da janela.
+**Objetivo:** Aplicar pesos decrescentes aos dias da janela
+[t−W, t] (W + 1 dias), modelando a meia-vida biológica da exposição.
 **Aplicação:** Modelar decaimento biológico da exposição.
 
 ```{r step4_weighted, eval=FALSE}
 # ============================================================================
 # WEIGHTED WINDOW: Média ponderada com diferentes funções de peso
+# window_days = 7 cobre 8 dias (t-7 a t); weights tem comprimento 8,
+# posição 1 = dia do evento (lag 0), posição 8 = dia mais antigo (lag 7)
 # ============================================================================
 
-# Caso 1: Pesos lineares (automáticos)
+# Caso 1: Pesos lineares automáticos (sequência de 1,0 a 0,1 em 8 pontos)
 df_wlin <- sus_climate_aggregate(
-  health_data = sf_sim_spatial,
-  climate_data = df_inmet,
-  climate_var = "tair_dry_bulb_c",
+  health_data       = df_sim_spatial,
+  climate_data      = df_inmet,
+  climate_var       = "tair_dry_bulb_c",
   temporal_strategy = "weighted_window",
-  window_days = 7,
-  weights = NULL,                   # Decaimento linear automático
-  min_obs = 0.7,
-  lang = "pt",
-  verbose = TRUE
+  window_days       = 7,
+  weights           = NULL,         # Decaimento linear automático (1,0 → 0,1)
+  min_obs           = 0.7,
+  lang              = "pt",
+  verbose           = TRUE
 )
 
+# Saída: wwin7_tair_dry_bulb_c
 head(df_wlin)
+names(df_wlin)
 
 # Caso 2: Pesos exponenciais (decaimento rápido)
 lambda <- 0.3
 W <- 7
-pesos_exp <- exp(-lambda * seq(0, W))
+pesos_exp <- exp(-lambda * seq(0, W))  # 8 pesos (lag 0 a lag 7)
 pesos_exp <- pesos_exp / pesos_exp[1]  # Normalizar (pico = 1)
 
 df_wexp <- sus_climate_aggregate(
-  health_data = sf_sim_spatial,
-  climate_data = df_inmet,
-  climate_var = "tair_dry_bulb_c",
+  health_data       = df_sim_spatial,
+  climate_data      = df_inmet,
+  climate_var       = "tair_dry_bulb_c",
   temporal_strategy = "weighted_window",
-  window_days = W,
-  weights = pesos_exp,
-  min_obs = 0.7,
-  lang = "pt",
-  verbose = TRUE
+  window_days       = W,
+  weights           = pesos_exp,
+  min_obs           = 0.7,
+  lang              = "pt",
+  verbose           = TRUE
 )
 
 head(df_wexp)
 
-# Caso 3: Pesos gaussianos (pico no meio da janela)
-mu <- 3          # Pico no dia t-3
+# Caso 3: Pesos gaussianos (pico deslocado para o dia t-3)
+mu <- 3          # Pico no dia t-3 (posição mu + 1 do vetor)
 sigma <- 1.5     # Largura da janela
 pesos_gaus <- exp(-((seq(0, W) - mu)^2) / (2 * sigma^2))
 pesos_gaus <- pesos_gaus / max(pesos_gaus)
 
 df_wgaus <- sus_climate_aggregate(
-  health_data = sf_sim_spatial,
-  climate_data = df_inmet,
-  climate_var = "tair_dry_bulb_c",
+  health_data       = df_sim_spatial,
+  climate_data      = df_inmet,
+  climate_var       = "tair_dry_bulb_c",
   temporal_strategy = "weighted_window",
-  window_days = W,
-  weights = pesos_gaus,
-  min_obs = 0.7,
-  lang = "pt",
-  verbose = TRUE
+  window_days       = W,
+  weights           = pesos_gaus,
+  min_obs           = 0.7,
+  lang              = "pt",
+  verbose           = TRUE
 )
 head(df_wgaus)
-
 ```
+
+::: callout-note
+**Pesos e variáveis:** para chuva e radiação solar do INMET, a janela
+ponderada calcula **soma ponderada** ($\sum w_d X_{t-d}$); para as demais
+variáveis, **média ponderada** dividida pela soma dos pesos dos dias
+válidos; para direção do vento, média circular ponderada. O vetor `weights`
+deve ter exatamente `window_days + 1` valores e o critério `min_obs` é
+avaliado sobre os W + 1 dias da janela.
+:::
+
+---
+
+## 4.10 Unidades temporais (`time_unit`) e alinhamento com a saúde
+
+O argumento `time_unit` agrega o clima antes da junção. Os períodos são
+datados pelo **primeiro dia** e devem coincidir com a unidade usada na
+agregação dos dados de saúde:
+
+| `time_unit` | Período e data | Observações |
+|-------------|----------------|-------------|
+| `"day"` | Dia | Padrão; necessário para janelas e defasagens em dias |
+| `"week"` | Semana de domingo a sábado | Data = domingo |
+| `"epiweek"` | Semana epidemiológica (domingo a sábado) | Acrescenta `epi_year` e `epi_week` |
+| `"month"` | Mês | Data = dia 1 |
+| `"bimonth"` | Bimestre | Data = 1º dia do bimestre |
+| `"quarter"` | Trimestre | Data = 1º dia do trimestre |
+| `"halfyear"` | Semestre | Data = 1º dia do semestre |
+| `"year"` | Ano | Data = 1º de janeiro |
+| `"season"` | Verão (dez–fev, início em 1º de dezembro), outono (mar–mai), inverno (jun–ago), primavera (set–nov) | Dezembro agrupa-se com janeiro e fevereiro do ano seguinte |
+| Múltiplos | Ex.: `"5 days"`, `"14 days"`, `"3 months"` | Calculados por `lubridate::floor_date()` |
+
+As correções desta versão incluem `"season"` (que antes separava dezembro de
+janeiro/fevereiro e podia perder a coluna `date`) e os agregados
+`"quarter"`, `"bimonth"` e `"halfyear"` (que antes retornavam valores
+diários). Para chuva (`rainfall_mm`, `rainfall_chirps_mm`, `eto_mm`) e
+radiação solar do INMET (`sr_kj_m2`), a agregação temporal soma os valores
+do período; para as demais variáveis — inclusive a radiação da grade
+BR-DWGD (`sr_mj_m2`), que não está na regra de soma — usa média, máximo ou
+mínimo conforme o tipo de variável.
+
+```{r step4_time_unit, eval=FALSE}
+# ============================================================================
+# EXEMPLO MENSAL: saúde e clima na mesma unidade temporal
+# ============================================================================
+
+# 1) Agregar a saúde ao mês. Como df_sim já foi agregado ao dia, a função
+#    soma a coluna de contagem existente (n_obitos), em vez de contar linhas.
+df_sim_mes <- df_sim |>
+  sus_data_aggregate(
+    time_unit      = "month",
+    complete_dates = TRUE,
+    lang           = "pt"
+  ) |>
+  # 2) Manter o estágio "spatial" com geometria para a integração
+  sus_spatial_join(level = "munic", lang = "pt")
+
+# 3) Agregar o clima ao mês dentro da própria sus_climate_aggregate()
+df_exact_mes <- sus_climate_aggregate(
+  health_data       = df_sim_mes,
+  climate_data      = df_inmet,         # ou df_inmet já com time_unit = "month"
+  climate_var       = "tair_dry_bulb_c",
+  time_unit         = "month",
+  temporal_strategy = "exact",
+  lang              = "pt",
+  verbose           = TRUE
+)
+
+head(df_exact_mes)
+table(df_exact_mes$date)   # datas são o primeiro dia de cada mês
+```
+
+::: callout-warning
+**Unidade da saúde:** `sus_data_aggregate()` aceita `"day"`, `"week"`,
+`"month"`, `"quarter"`, `"year"`, `"season"` e múltiplos como `"5 days"` e
+`"3 months"` (datas pelo primeiro dia). Para `"epiweek"`, `"bimonth"` e
+`"halfyear"`, verifique se a agregação da saúde está na mesma data de início
+de período antes de chamar `sus_climate_aggregate()`; caso contrário, as
+datas não coincidirão e os valores climáticos ficarão ausentes.
+:::
+
+::: callout-warning
+**Janelas e defasagens em dias:** se usar `moving_window`, `offset_window`,
+`degree_days`, `threshold_exceedance`, `cold_wave_exceedance`,
+`weighted_window`, `discrete_lag` ou `distributed_lag`, mantenha
+`climate_data` e a saúde em resolução **diária** (`time_unit = "day"`).
+Nesses casos, `time_unit` diferente de `"day"` não é compatível com janelas
+contadas em dias.
+:::
+
+## 4.11 Grade municipal como `climate_data`
+
+Além das estações INMET, `sus_climate_aggregate()` aceita uma grade
+municipal no estágio `"climate"` com colunas `code_muni`, `date` e variáveis
+climáticas — **sem** `station_code`. A junção é feita diretamente por
+`code_muni`, sem pareamento espacial por estação.
+
+```{r step4_grid, eval=FALSE}
+# ============================================================================
+# GRADE MUNICIPAL (BR-DWGD): climate_data com code_muni, sem station_code
+# ============================================================================
+
+grade_am <- sus_grid_brdwgd(
+  years          = 2023,                # 1961–2025; source = "auto"
+  municipalities = df_sim_spatial,      # extrai os códigos IBGE da saúde
+  vars           = c("tmax", "tmin", "pr"),
+  source         = "auto",              # Zenodo até 2023; grade v3.2.4 em 2024+
+  time_unit      = "day",               # manter diário para janelas/lags em dias
+  lang           = "pt",
+  verbose        = TRUE
+)
+
+# Saída: code_muni (6 dígitos), date, tair_max_c (°C), tair_min_c (°C),
+# rainfall_mm (mm)
+names(grade_am)
+
+df_exact_grid <- sus_climate_aggregate(
+  health_data       = df_sim_spatial,
+  climate_data      = grade_am,         # grade municipal: sem station_code
+  climate_var       = "tair_max_c",
+  temporal_strategy = "exact",
+  lang              = "pt",
+  verbose           = TRUE
+)
+
+head(df_exact_grid)
+```
+
+::: callout-warning
+**Cuidados com a grade:** `sus_grid_brdwgd()` fornece valores diários por
+município; mantenha `time_unit = "day"` para janelas e defasagens em dias.
+Para `time_unit` agregado (ex.: `"month"`), use a mesma unidade na saúde. A
+radiação BR-DWGD vem em MJ/m² (`sr_mj_m2`) e a do INMET em kJ/m²
+(`sr_kj_m2`); não misture as fontes na mesma série. Com grade, não há filtro
+de 40% de faltantes por estação (os dados já chegam por município).
+:::
+
+## 4.12 UNIPLU-BR para chuva
+
+`sus_climate_uniplu()` importa chuva de mais de 21 mil pluviômetros
+(UNIPLU-BR, 1885–2025). A saída tem apenas `rainfall_mm` (mm) e pode ser
+usada diretamente em `sus_climate_aggregate()` com
+`climate_var = "rainfall_mm"`.
+
+```{r step4_uniplu, eval=FALSE}
+# ============================================================================
+# CHUVA (UNIPLU-BR) + JANELA MÓVEL
+# ============================================================================
+
+chuva_am <- sus_climate_uniplu(
+  years        = 2023,                  # anos > 2025 geram erro
+  uf           = "AM",
+  network      = NULL,                  # NULL = todas as redes
+  aggregate_to = "day",                 # "week", "epiweek", "month", ... ou "none"
+  use_cache    = TRUE,
+  lang         = "pt",
+  verbose      = TRUE
+)
+
+# A janela de 7 dias cobre 8 dias (t-7 a t) e SOMA a chuva:
+# coluna rainfall_mm_sum_w7 (mm)
+df_chuva <- sus_climate_aggregate(
+  health_data       = df_sim_spatial,
+  climate_data      = chuva_am,
+  climate_var       = "rainfall_mm",
+  temporal_strategy = "moving_window",
+  window_days       = 7,
+  min_obs           = 0.7,
+  lang              = "pt",
+  verbose           = TRUE
+)
+
+head(df_chuva)
+names(df_chuva)
+```
+
+::: callout-tip
+**`aggregate_to` e `time_unit`:** `aggregate_to` aceita os mesmos valores de
+`time_unit` (`"day"`, `"week"`, `"epiweek"`, `"month"`, `"bimonth"`,
+`"quarter"`, `"season"`, `"halfyear"`, `"year"` e múltiplos) ou `"none"`
+(resolução original). O download completo do UNIPLU-BR é de ~1,6 GB e ocorre
+uma única vez; os anos válidos na versão publicada são 1885–2025.
+:::
+
+## 4.13 Visualização com `sus_climate_plot_aggregate()`
+
+Após a integração, `sus_climate_plot_aggregate()` auxilia a exploração antes
+da modelagem. A função não faz verificação de estágio e aceita qualquer
+`data.frame` (ou `sf`, cuja geometria é descartada) com `date`, uma coluna
+de desfecho e uma ou mais colunas climáticas. Para o gráfico `"ccf"`, a
+função usa um único valor por data (agrega observações múltiplas da mesma
+data) e mede a correlação cruzada em defasagens expressas em observações —
+dias, quando os dados são diários.
+
+```{r plot_aggregate_signature, eval=FALSE}
+sus_climate_plot_aggregate(
+  df            = df_exact,
+  outcome_col   = "n_obitos",           # NULL = autodetecta coluna numérica de desfecho
+  climate_cols  = "tair_dry_bulb_c",    # NULL = autodetecta colunas de clima
+  plot_type     = "timeseries",         # | "scatter" | "ccf" | "distribution" | "corr_matrix" | "seasonal"
+  smooth_method = "loess",              # "loess" ou "gam" (scatter)
+  max_lag       = 30L,                  # lags (observações/dias) no CCF
+  alpha         = 0.05,                 # nível para banda do suavizador
+  interactive   = FALSE,                # TRUE = plotly
+  lang          = "pt",                 # "pt" | "en" | "es"
+  verbose       = TRUE,
+  title         = NULL,
+  source        = "DATASUS • INMET"
+)
+```
+
+| `plot_type` | Conteúdo |
+|-------------|----------|
+| `"timeseries"` | Série do desfecho com exposição climática em eixo secundário; vários climas geram painéis empilhados (com `patchwork`) |
+| `"scatter"` | Dispersão exposição × desfecho com suavização (`loess`/`gam`) |
+| `"ccf"` | Correlação cruzada de −`max_lag` a +`max_lag` observações (dias em dados diários); usa um valor por data e a primeira coluna climática; destaca \|r\| > 2/√n |
+| `"distribution"` | Histograma e densidade da(s) exposição(ões); útil para comparar defasagens |
+| `"corr_matrix"` | Matriz de correlações de Spearman entre colunas climáticas e desfecho (especialmente útil em `discrete_lag`) |
+| `"seasonal"` | Boxplots mensais da exposição e do desfecho lado a lado |
+
+```{r plot_aggregate_examples, eval=FALSE}
+# Série temporal (interativa)
+sus_climate_plot_aggregate(
+  df_exact, outcome_col = "n_obitos",
+  climate_cols = "tair_dry_bulb_c",
+  plot_type = "timeseries", interactive = TRUE, lang = "pt"
+)
+
+# Dispersão com suavização GAM
+sus_climate_plot_aggregate(
+  df_exact, outcome_col = "n_obitos",
+  climate_cols = "tair_dry_bulb_c",
+  plot_type = "scatter", smooth_method = "gam", lang = "pt"
+)
+
+# CCF até 21 dias
+sus_climate_plot_aggregate(
+  df_exact, outcome_col = "n_obitos",
+  climate_cols = "tair_dry_bulb_c",
+  plot_type = "ccf", max_lag = 21L, lang = "pt"
+)
+
+# Matriz de correlação das defasagens discretas
+sus_climate_plot_aggregate(
+  df_discrete_lag, outcome_col = "n_obitos",
+  climate_cols = c("lag7_tair_dry_bulb_c",
+                   "lag14_tair_dry_bulb_c",
+                   "lag21_tair_dry_bulb_c"),
+  plot_type = "corr_matrix", lang = "pt"
+)
+```
+
+::: callout-tip
+**Colunas climáticas explícitas:** a autodetecção de `climate_cols` usa
+convenções de nome (prefixos de variáveis INMET, `lag*`, `off*to*`,
+`*_lag*`, `spi_*`, `spei_*` etc.). Para colunas geradas por `degree_days`
+(`gdd_w...`) ou `weighted_window` (`wwin...`), informe `climate_cols`
+explicitamente.
+:::
 
 ---
 
 ## 🎉 Conclusão
 
-A função `sus_climate_aggregate()` eleva o `climasus4r` de um simples pacote de limpeza de dados para uma **ferramenta de inferência epidemiológica**. 
+`sus_climate_aggregate()` integra dados de saúde e clima em uma única etapa,
+com janelas sempre retroativas (sem *look-ahead bias*) e regras explícitas de
+agregação por variável: soma para chuva e radiação solar do INMET, média
+circular para direção do vento, máximo/mínimo para extremos e média para as
+demais variáveis. As 10 estratégias cobrem desde o efeito agudo (`exact`,
+`discrete_lag`) até exposições acumuladas (`moving_window`, `offset_window`,
+`weighted_window`), desenvolvimento térmico (`degree_days`), sazonalidade,
+excedências de limiar e matrizes para DLNM (`distributed_lag`).
 
-Ao alinhar a nomenclatura com o padrão da comunidade R (`moving_window`), fornecer uma ferramenta matemática única para períodos de incubação (`offset_window`), e introduzir estratégias avançadas como `threshold_exceedance` e `weighted_window`, este pacote garante que suas conclusões sobre "Como o clima afeta a saúde no Brasil" sejam metodologicamente irrefutáveis e prontas para publicação em periódicos de alto impacto.
+Para resultados defensáveis, lembre-se de que a qualidade da integração
+depende de:
+
+- **unidade temporal compatível** entre saúde e clima (e resolução diária
+  para janelas/defasagens em dias);
+- **estágio e geometria corretos** nos dados de saúde (`"spatial"` com
+  `geom`, via `sus_spatial_join()`) e **estágio `"climate"`** no clima;
+- **qualidade dos dados**: `sus_climate_fill_inmet()` preserva estações com
+  lacunas acima de 40% e `sus_climate_aggregate()` exclui estações com mais
+  de 40% de faltantes na variável integrada; o pareamento à estação mais
+  próxima é uma aproximação espacial que pode gerar erro de exposição;
+- **limiares e bases térmicas justificados** para o desfecho e a região
+  (especialmente em `cold_wave_exceedance`, em que `threshold_value` deve
+  ser explícito);
+- **exploração visual** com `sus_climate_plot_aggregate()` antes de modelar.
+
+As colunas resultantes alimentam os modelos do pacote (por exemplo,
+`sus_mod_dlnm()`, `sus_mod_casecrossover()`, `sus_mod_its()`), mas a
+interpretação causal depende do desenho do estudo, do controle de
+confundidores e da plausibilidade biológica — não apenas do alinhamento
+temporal.
 
 ---
 

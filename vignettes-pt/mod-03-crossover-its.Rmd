@@ -85,10 +85,10 @@ tbl_ou_nota <- function(path, nota, caption = NULL) {
 
 Ao final deste tutorial você será capaz de:
 
-1. Ajustar um **Case-Crossover estratificado por tempo** (`sus_mod_casecrossover()`) para quantificar a associação entre temperatura e óbitos respiratórios, controlando confundimento sazonal e de longo prazo por desenho.
+1. Ajustar um **Case-Crossover estratificado por tempo** (`sus_mod_casecrossover()`) para quantificar a associação entre temperatura e óbitos respiratórios, controlando confundimento sazonal e de longo prazo por desenho — inclusive com **vários municípios** na mesma chamada.
 2. Comparar especificações de defasagem (**lag-0** e **lag 0-6**) e métodos de ajuste (**Poisson condicional** vs. **clogit**).
-3. Ajustar uma **Série Temporal Interrompida** (`sus_mod_its()`) para estimar efeitos imediatos e tendências após uma data de interrupção, com **contrafactual** projetado.
-4. Visualizar e interpretar os resultados com `sus_mod_plot_its()`.
+3. Ajustar uma **Série Temporal Interrompida** (`sus_mod_its()`) para estimar efeitos imediatos e tendências após uma data de interrupção, com **contrafactual** projetado, respeitando a exigência de uma linha por data.
+4. **Visualizar e interpretar** os resultados construindo os gráficos diretamente com `ggplot2` a partir dos componentes devolvidos por `sus_mod_its()` e `sus_mod_casecrossover()` (o pacote não tem função de gráfico pareada para ITS).
 
 Estas abordagens completam o repertório de análises de séries temporais em epidemiologia ambiental, complementando o DLNM (Tutorial Modelagem 01) e a fração atribuível (Tutorial Modelagem 02).
 
@@ -102,18 +102,22 @@ O **desenho case-crossover** (Maclure, 1991) foi criado para estudar exposiçõe
 
 A versão **estratificada por tempo** (Levy et al., 2001; Armstrong et al., 2014) agrupa os controles dentro de meses ou semanas (estratos ano-mês no `climasus4r`), tornando o estimador equivalente a uma **Poisson condicional** com efeitos fixos de estrato. Os efeitos fixos de estrato absorvem toda variação entre meses e anos — sazonalidade anual, tendência de longo prazo, fatores socioeconômicos estáveis — mas confundidores que variam *dentro* do mesmo mês (ex.: feriados, umidade relativa) devem ser ajustados explicitamente via `covariates`. Para dados de contagem agregados (séries diárias de óbitos por município), o método de **Poisson Condicional** é preferível ao clogit (Armstrong et al., 2014).
 
+A função `sus_mod_casecrossover()` aceita **vários municípios** na mesma tabela (uma linha por dia e município, com uma coluna de identificação como `code_muni`). As defasagens são calculadas **dentro de cada município**, o estrato é combinado com o município (`município + ano-mês` ou `município + semana ISO`) e cada município é comparado apenas consigo mesmo no mesmo estrato. Quando há vários municípios e `method = "conditional_poisson"`, o pacote usa uma implementação condicional eficiente (objeto interno `climasus_condpois`), que evita estimar um coeficiente para cada estrato de cada município; o resultado é equivalente ao GLM com efeitos fixos de estrato. As defasagens são feitas por posição de linha, portanto a série de cada município deve ser diária e sem dias faltantes.
+
 > **IRR vs. OR:** No método `"conditional_poisson"`, o coeficiente estimado é um **IRR** (Incidence Rate Ratio) — razão de taxas de incidência. Sob a hipótese de evento raro, IRR ≈ OR. No método `"clogit"`, o estimador é um **OR** estrito. O `climasus4r` usa os campos `$or_table`, `or`, `or_lo`, `or_hi` para ambos os métodos por uniformidade; interprete como IRR quando `method = "conditional_poisson"` e como OR quando `method = "clogit"`.
 
 ## Série Temporal Interrompida (ITS)
 
-A **análise de séries temporais interrompidas** (Bernal et al., 2017) avalia o impacto causal de uma intervenção ou evento sobre uma série de contagens. O modelo segmentado estima dois componentes para cada interrupção:
+A **análise de séries temporais interrompidas** (Penfold & Zhang, 2013; Bernal et al., 2017) avalia o impacto causal de uma intervenção ou evento sobre uma série de contagens. O modelo segmentado estima dois componentes para cada interrupção:
 
 - **Mudança de nível** (*level change*): efeito imediato no período pós.
 - **Mudança de tendência** (*slope change*): desvio sustentado na trajetória após a interrupção.
 
-O **contrafactual** é a projeção da tendência pré-interrupção para o período pós, permitindo estimar quantos eventos foram prevenidos (ou excedidos) pela interrupção.
+O **contrafactual** é a predição do modelo com os termos de nível e inclinação das interrupções zerados, mantendo a tendência de fundo e a sazonalidade estimadas no modelo completo; a diferença entre observado e contrafactual permite estimar quantos eventos foram prevenidos (ou excedidos) em relação a essa trajetória de base.
 
-> **Caso condutor.** Investigamos a associação entre **temperatura** e **óbitos respiratórios em idosos (60+) na Região Metropolitana de São Paulo, 2014–2019** (CID-10: J00–J99). No case-crossover, estimamos o **IRR** por 1 °C de temperatura (lag-0 e lag 0-6; Poisson condicional). Na ITS, usamos outubro de 2014 como data de interrupção hipotética — representando um episódio de anomalia climática — para demonstrar a detecção de mudanças abruptas em séries de saúde.
+> **Atenção à estrutura dos dados.** `sus_mod_its()` espera **uma linha por data** (série única). Se houver mais de uma linha por data — por exemplo, vários municípios empilhados —, a função emite um aviso (recurso novo desta versão) e ajusta as linhas como observações independentes, o que não é uma ITS válida. Agregue por data antes (p. ex. com `sus_data_aggregate()` ou `dplyr::summarise(.by = date)`) ou ajuste uma ITS por município.
+
+> **Caso condutor.** Investigamos a associação entre **temperatura** e **óbitos respiratórios em idosos (60+) na Região Metropolitana de São Paulo, 2014–2019** (CID-10: J00–J99). No case-crossover, estimamos o **IRR** por 1 °C de temperatura (lag-0 e lag 0-6; Poisson condicional). Na ITS, usamos outubro de 2014 como data de interrupção hipotética — representando um episódio de anomalia climática — para demonstrar a detecção de mudanças abruptas em séries de saúde. A data é **didática**: não corresponde a uma intervenção real e o efeito estimado não deve ser interpretado como impacto de política ou evento climático.
 
 ---
 
@@ -121,10 +125,10 @@ O **contrafactual** é a projeção da tendência pré-interrupção para o per�
 
 | Dado | Arquivo | Colunas-chave | Origem |
 |------|---------|---------------|--------|
-| Série diária de óbitos, RMSP | `dados/caso_serie.rds` (`$serie_diaria`) | `date`, `n_obitos` | SIM-DO (Tutorial 1–4) |
+| Série diária de óbitos, RMSP | `dados/caso_serie.rds` (`$serie_diaria`) | `date`, `codigo_municipio_residencia`, `n_obitos` | SIM-DO (via `microdatasus`; Tutorial 1–4) |
 | Temperatura diária INMET | `dados/caso_clima_estacao.rds` | `date`, `tair_dry_bulb_c` | Tutorial 7 |
 
-Os dados são carregados pelo script de pré-renderização. Caso os arquivos não existam, o script sintetiza uma série mínima realista com aviso explícito — o tutorial renderiza sem erros, mas os resultados numéricos não devem ser usados para publicação.
+Os dados são carregados pelo script de pré-renderização. Caso os arquivos não existam, o script sintetiza uma série mínima realista com aviso explícito — o tutorial renderiza sem erros, mas os resultados numéricos não devem ser usados para publicação. No pacote, `caso_serie.rds` traz óbitos por município; o exemplo agrega todos os municípios por data (soma) para obter a série da RMSP. Para o exemplo multi-município, mantém-se a coluna de município (`code_muni`) e não se agrega por data.
 
 ---
 
@@ -169,7 +173,7 @@ cc0 <- sus_mod_casecrossover(
   stratum      = "month",         # estratos = ano-mês (e.g. "2014-10")
   lag          = 0L,              # temperatura do mesmo dia
   method       = "conditional_poisson",
-  family       = "quasipoisson",  # robusto à superdispersão
+  family       = "quasipoisson",  # robusto à superdispersão; ignorado no clogit
   alpha        = 0.05,
   lang         = "pt"
 )
@@ -179,6 +183,9 @@ tidy(cc0)   # tibble com IRR (campos: or/or_lo/or_hi), IC95%, p-valor
 # Nota: para method="conditional_poisson", o estimador é o IRR (Incidence Rate Ratio),
 # equivalente ao RR sob a hipótese de evento raro. Os campos chamam-se or/or_lo/or_hi
 # por uniformidade com o método clogit (que retorna OR estrito).
+# Em dados com vários municípios (coluna code_muni), as defasagens são feitas
+# dentro de cada município e o estrato é município + ano-mês; cada município é
+# comparado consigo mesmo no mesmo estrato (exemplo abaixo).
 ```
 
 ## Case-Crossover — Lag 0-6 (média móvel)
@@ -197,6 +204,33 @@ cc06 <- sus_mod_casecrossover(
 )
 
 print(cc06)
+```
+
+## Case-Crossover — vários municípios (opcional)
+
+```{r cc-multimunicipio}
+# Mesma ideia com uma linha por dia e município (sem agregar por data).
+# Requer uma coluna de identificação de município reconhecida (p. ex. code_muni
+# ou código IBGE) e séries diárias completas dentro de cada município.
+df_multi <- raw_serie$serie_diaria |>
+  dplyr::rename(code_muni = codigo_municipio_residencia) |>
+  dplyr::inner_join(df_clima, by = "date") |>
+  dplyr::mutate(date = as.Date(date)) |>
+  dplyr::arrange(code_muni, date)
+
+cc_multi <- sus_mod_casecrossover(
+  data         = df_multi,
+  outcome_col  = "n_obitos",
+  exposure_col = "tair_dry_bulb_c",
+  stratum      = "month",
+  lag          = 0L,
+  method       = "conditional_poisson",
+  family       = "quasipoisson",
+  lang         = "pt"
+)
+print(cc_multi)
+# Com vários municípios e conditional_poisson, o modelo retornado é um objeto
+# interno climasus_condpois (algoritmo condicional eficiente), não um glm comum.
 ```
 
 ## Case-Crossover — clogit (opcional)
@@ -242,64 +276,87 @@ its1$segments         # média diária por segmento (pré / pós)
 its1$counterfactual   # série: observado, ajustado, contrafactual, prevenidos
 ```
 
-## Visualização com sus_mod_plot_its()
+## Visualização com `ggplot2`
 
-> **Nota de implementação:** `sus_mod_plot_its()` é a função de visualização pareada ao `sus_mod_its()`. Os blocos abaixo documentam a **API planejada** (`eval = FALSE`). As figuras nos resultados ilustrados foram geradas com ggplot2 direto no script de pré-renderização. Quando a função estiver disponível no pacote, substitua os blocos do script pelo padrão abaixo.
+> **Nota de implementação:** o `climasus4r` atual **não** possui função de
+> gráfico pareada para ITS. Os gráficos abaixo são construídos diretamente com
+> `ggplot2` a partir de `its1$counterfactual`, `its1$effects` e `its1$segments`
+> — o mesmo código usado em `scripts/modelagem_03_crossover_its.R` para gerar as
+> figuras da seção *Resultados ilustrados*.
 
 ```{r plot-its-serie}
-# Tipo "series": série observada, ajustada e contrafactual com IC
-p_serie <- sus_mod_plot_its(
-  fit         = its1,
-  type        = "series",
-  output_type = "plot",
-  lang        = "pt"
-)
+library(ggplot2)
+cf_data <- its1$counterfactual
+interrupcao <- its1$meta$interruption_dates[[1L]]
+
+# Série observada, ajustada e contrafactual com IC
+p_serie <- ggplot(cf_data, aes(x = date)) +
+  geom_ribbon(aes(ymin = cf_lo, ymax = cf_hi), fill = "#EF6C00", alpha = 0.15) +
+  geom_line(aes(y = counterfactual), color = "#EF6C00", linetype = "dashed") +
+  geom_line(aes(y = observed), color = "grey40", linewidth = 0.4) +
+  geom_line(aes(y = predicted), color = "#2E7D32") +
+  geom_vline(xintercept = as.numeric(interrupcao), linetype = "dotted",
+             color = "firebrick") +
+  labs(x = "Data", y = "Óbitos respiratórios (diários)",
+       title = "ITS: série observada, ajustada e contrafactual") +
+  theme_classic()
 p_serie
 ```
 
 ```{r plot-its-effects}
-# Tipo "effects": floresta de RR de nível e tendência por interrupção
-p_effects <- sus_mod_plot_its(
-  fit         = its1,
-  type        = "effects",
-  output_type = "plot",
-  lang        = "pt"
-)
+# Forest plot do efeito imediato (mudança de nível) por interrupção
+p_effects <- ggplot(its1$effects,
+                    aes(y = label, x = level_ratio,
+                        xmin = level_ci_lo, xmax = level_ci_hi)) +
+  geom_vline(xintercept = 1, linetype = "dashed", color = "grey50") +
+  geom_errorbarh(height = 0.15, color = "#2E7D32") +
+  geom_point(size = 4, shape = 18, color = "#2E7D32") +
+  labs(x = "RR de nível (IC 95%)", y = NULL,
+       title = "ITS: efeito imediato da interrupção") +
+  theme_classic()
 p_effects
 ```
 
 ```{r plot-its-segments}
-# Tipo "segments": barras comparativas por segmento
-p_segs <- sus_mod_plot_its(
-  fit         = its1,
-  type        = "segments",
-  output_type = "plot",
-  lang        = "pt"
-)
+# Médias por segmento: observado, ajustado e contrafactual
+seg_long <- tidyr::pivot_longer(
+  its1$segments,
+  cols = c("mean_observed", "mean_predicted", "mean_counterfactual"),
+  names_to = "tipo", values_to = "media"
+) |>
+  dplyr::mutate(tipo = dplyr::recode(
+    tipo,
+    mean_observed = "Observado",
+    mean_predicted = "Ajustado",
+    mean_counterfactual = "Contrafactual"
+  ))
+
+p_segs <- ggplot(seg_long, aes(x = segment, y = media, fill = tipo)) +
+  geom_col(position = position_dodge(0.8), width = 0.7) +
+  labs(x = "Segmento", y = "Média diária de óbitos", fill = NULL,
+       title = "ITS: média diária por segmento") +
+  theme_classic()
 p_segs
 ```
 
 ```{r plot-its-prevented}
-# Tipo "prevented": série de eventos prevenidos (ou excedentes)
-p_prev <- sus_mod_plot_its(
-  fit         = its1,
-  type        = "prevented",
-  output_type = "plot",
-  lang        = "pt"
-)
+# Eventos prevenidos (ou excedentes): contrafactual - observado
+p_prev <- ggplot(cf_data, aes(x = date, y = prevented)) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "grey50") +
+  geom_line(color = "#2E7D32") +
+  geom_vline(xintercept = as.numeric(interrupcao), linetype = "dotted",
+             color = "firebrick") +
+  labs(x = "Data", y = "Eventos prevenidos (ou excedentes) por dia",
+       title = "ITS: eventos prevenidos diários") +
+  theme_classic()
 p_prev
 ```
 
-```{r plot-its-table}
-# output_type = "table": retorna tibble com os dados do gráfico
-tbl_cf <- sus_mod_plot_its(
-  fit         = its1,
-  type        = "series",
-  output_type = "table",
-  lang        = "pt"
-)
-head(tbl_cf)
-```
+> **Nota sobre `prevented`.** Em `$counterfactual`, `prevented = counterfactual - observed`.
+> Valores positivos indicam menos óbitos observados do que o contrafactual
+> (redução/reminiscência positiva); valores negativos indicam excesso em relação
+> à tendência de base. O campo `ratio_to_cf = observed / counterfactual` pode
+> ser usado como razão observado/esperado.
 
 ---
 
@@ -311,27 +368,27 @@ Função de modelagem para case-crossover estratificado por tempo. Aceita `clima
 
 | Argumento | Padrão | Descrição |
 |-----------|--------|-----------|
-| `data` | — | `climasus_df` (stage `"aggregate"` ou `"climate"`) ou `data.frame` |
-| `outcome_col` | `"n_obitos"` | Nome da coluna de contagem do desfecho |
-| `exposure_col` | (obrigatório) | Nome da coluna de exposição (ex.: `"tair_dry_bulb_c"`, `"pm25_mean"`) |
-| `covariates` | `NULL` | Confundidores adicionais que variam dentro do estrato |
-| `stratum` | `"month"` | Tipo de estrato temporal: `"month"` (estratos ano-mês, e.g. `"2014-10"`), `"week"` (iso-semana), ou nome de coluna existente para estratos personalizados |
-| `lag` | `0L` | Defasagem(s) aplicadas à exposição; vetor = média dos lags especificados |
-| `method` | `"conditional_poisson"` | `"conditional_poisson"` (GLM com `factor(stratum_id)`) ou `"clogit"` (`survival::clogit()`) |
-| `family` | `"quasipoisson"` | Família GLM para `conditional_poisson`; ignorado no `clogit` |
-| `alpha` | `0.05` | Nível de significância para IC |
-| `lang` | `"pt"` | Idioma das mensagens (`"pt"`, `"en"`, `"es"`) |
+| `data` | — | `climasus_df` ou `data.frame` com uma linha por dia (ou por dia e município, com coluna de município reconhecida como `code_muni`); precisa de coluna `date`, desfecho e exposição. Classes diferentes geram erro |
+| `outcome_col` | `"n_obitos"` | Nome da coluna de contagem do desfecho; erro se ausente ou sem valores > 0 |
+| `exposure_col` | (obrigatório) | Nome da coluna de exposição (ex.: `"tair_dry_bulb_c"`, `"pm25_mean"`); sem autodetecção |
+| `covariates` | `NULL` | Confundidores adicionais que variam dentro do estrato (ex.: `c("rh_mean", "holiday")`); linhas com `NA` são removidas |
+| `stratum` | `"month"` | Tipo de estrato temporal: `"month"` (ano-mês, ex. `"2014-10"`), `"week"` (semana ISO, ex. `"2014-W40"`), ou nome de coluna existente para estratos personalizados. Com vários municípios, o município é prefixado ao estrato. Aviso se restarem < 12 estratos |
+| `lag` | `0L` | Defasagem(s) não negativas: escalar = exposição `lag` dias antes; vetor = **média aritmética** dos lags listados. O vetor é um conjunto, não um intervalo: `c(0, 6)` usa só os lags 0 e 6; `0:6` usa os sete dias. Os primeiros `max(lag)` dias ficam `NA` e são removidos |
+| `method` | `"conditional_poisson"` | `"conditional_poisson"` (GLM com `factor(stratum_id)`; com vários municípios, algoritmo condicional interno `climasus_condpois`) ou `"clogit"` (`survival::clogit()`, exige `survival`) |
+| `family` | `"quasipoisson"` | Família GLM para `conditional_poisson`: `"quasipoisson"` ou `"poisson"` (outros valores caem silenciosamente para `"quasipoisson"`); ignorado no `clogit` |
+| `alpha` | `0.05` | Nível de significância para IC (normal na escala log) |
+| `lang` | `"pt"` | Idioma das mensagens (`"pt"`, `"en"`, `"es"`); valor inválido cai para `"pt"` com aviso |
 | `verbose` | `TRUE` | Exibe progresso |
 
 **Retorno — `climasus_casecrossover`:**
 
 | Campo | Conteúdo |
 |-------|----------|
-| `$model` | Objeto `glm` (conditional_poisson) ou `clogit` (survival) |
-| `$or_table` | Tibble: `term`, `lag_spec`, `estimate` (log-IRR para `conditional_poisson`, log-OR para `clogit`), `or`, `or_lo`, `or_hi`, `p_value` |
-| `$data` | Dataset de análise: `date`, `outcome_val`, `exposure_val`, `stratum_id`, covariáveis |
-| `$diagnostics` | `n_obs`, `n_cases`, `n_strata`, `disp_ratio`, `method`, `family` |
-| `$meta` | Parâmetros de chamada: `outcome_col`, `exposure_col`, `stratum`, `lag`, etc. |
+| `$model` | Objeto `glm` (`conditional_poisson` com um município), objeto interno `climasus_condpois` (`conditional_poisson` com vários municípios) ou `clogit` (`survival`) |
+| `$or_table` | Tibble de uma linha: `term`, `lag_spec`, `estimate` (escala log: log-IRR para `conditional_poisson`, log-OR para `clogit`), `or`, `or_lo`, `or_hi`, `p_value` (por 1 unidade de exposição) |
+| `$data` | Dataset de análise após lags e remoção de `NA`: `date`, `outcome_val`, `exposure_val`, `stratum_id`, covariáveis |
+| `$diagnostics` | Lista: `n_obs`, `n_cases` (número de **dias com caso**, `outcome_val > 0`), `n_strata`, `disp_ratio` (NA para `clogit`), `method`, `family` (`"binomial"` no `clogit`) |
+| `$meta` | Parâmetros de chamada: `outcome_col`, `exposure_col`, `covariates`, `stratum`, `lag`, `method`, `family`, `alpha`, `call_time` |
 
 **Métodos S3 disponíveis:** `print()`, `summary()`, `tidy()` (retorna `$or_table` com metadados prefixados, adequado para `bind_rows()` entre cidades).
 
@@ -343,15 +400,15 @@ Análise de séries temporais interrompidas por regressão de Poisson segmentada
 
 | Argumento | Padrão | Descrição |
 |-----------|--------|-----------|
-| `data` | — | `climasus_df` ou `data.frame` com colunas de data e contagem |
+| `data` | — | `climasus_df` ou `data.frame` com **uma linha por data** (série única; agregue municípios antes) e colunas de data e contagem |
 | `outcome_col` | `"n_obitos"` | Coluna de desfecho |
 | `date_col` | `"date"` | Coluna de data |
-| `interruption_dates` | (obrigatório) | Data(s) de interrupção (ISO `"YYYY-MM-DD"`); escalar ou vetor |
-| `harmonics` | `2L` | Número de pares de harmônicos sazonais ($H$ na equação) |
+| `interruption_dates` | (obrigatório) | Data(s) de interrupção (`Date` ou ISO `"YYYY-MM-DD"`); escalar ou vetor para múltiplas interrupções (ordenadas internamente). Devem ficar **estritamente dentro** do intervalo dos dados (`> mínimo` e `< máximo`) |
+| `harmonics` | `2L` | Número (não negativo) de pares de harmônicos sazonais ($H$ na equação); `0` remove a sazonalidade |
 | `family` | `"quasipoisson"` | Família GLM: `"quasipoisson"` ou `"poisson"` |
-| `covariates` | `NULL` | Confundidores adicionais (ex.: `"rh_pct"`, `"holiday"`) |
-| `alpha` | `0.05` | Nível de significância |
-| `counterfactual` | `TRUE` | Calcular e retornar contrafactual |
+| `covariates` | `NULL` | Confundidores adicionais numéricos/dummies ex.: `c("rh_pct", "holiday")` |
+| `alpha` | `0.05` | Nível de significância do IC (`qnorm(1 - alpha/2)`) |
+| `counterfactual` | `TRUE` | Calcular e retornar `$counterfactual`; `FALSE` retorna `NULL` |
 | `lang` | `"pt"` | Idioma das mensagens |
 | `verbose` | `TRUE` | Exibe progresso |
 
@@ -359,36 +416,21 @@ Análise de séries temporais interrompidas por regressão de Poisson segmentada
 
 | Campo | Conteúdo |
 |-------|----------|
-| `$model` | Objeto `glm` |
-| `$effects` | Tibble por interrupção: `label`, `interruption_date`, `level_ratio`, `level_ci_lo`, `level_ci_hi`, `level_p`, `slope_daily_log`, `slope_ratio_annual`, `slope_p` |
-| `$counterfactual` | Tibble diário: `date`, `observed`, `predicted`, `counterfactual`, `cf_lo`, `cf_hi`, `ratio_to_cf`, `prevented` |
+| `$model` | Objeto `glm` (quasi-Poisson ou Poisson) |
+| `$effects` | Tibble por interrupção: `label`, `interruption_date`, `level_ratio`, `level_ci_lo`, `level_ci_hi`, `level_p`, `slope_daily_log`, `slope_ratio_annual`, `slope_p` (não há IC para a inclinação, apenas p-valor) |
+| `$counterfactual` | Tibble diário: `date`, `observed`, `predicted`, `counterfactual`, `cf_lo`, `cf_hi`, `ratio_to_cf`, `prevented` (`NULL` se `counterfactual = FALSE`) |
 | `$segments` | Tibble por segmento: `segment`, `start_date`, `end_date`, `n_days`, `mean_observed`, `mean_predicted`, `mean_counterfactual` |
-| `$data` | Dataset com todas as covariáveis do modelo |
-| `$meta` | Parâmetros e diagnósticos: `n_obs`, `n_pre`, `disp_ratio`, `interruption_dates`, etc. |
+| `$data` | Dataset com todas as covariáveis do modelo (`t_num`, `step_*`, `slope_*`, harmônicos, covariáveis) |
+| `$meta` | Parâmetros e diagnósticos: `outcome_col`, `date_col`, `interruption_dates`, `n_interruptions`, `harmonics`, `family`, `covariates`, `alpha`, `n_obs`, `n_pre`, `disp_ratio`, `call_time` |
 
-**Métodos S3 disponíveis:** `print()`, `summary()`, `tidy()` (retorna `$effects` com metadados, ideal para combinar múltiplas cidades com `bind_rows()`).
+**Métodos S3 disponíveis:** `print()`, `summary()`, `tidy()` (retorna `$effects` com metadados, ideal para combinar múltiplas séries com `bind_rows()`).
 
----
-
-## `sus_mod_plot_its()`
-
-> **Status:** função planejada para o `climasus4r`. A API abaixo documenta a especificação completa. As figuras deste tutorial foram geradas via ggplot2 direto no script de pré-renderização (`scripts/modelagem_03_crossover_its.R`); quando `sus_mod_plot_its()` estiver disponível, substituirá esse código.
-
-Visualização pareada do objeto `climasus_its`. Todos os `type=` operam sobre os mesmos dados internos — escolha conforme o aspecto do modelo que deseja comunicar.
-
-| `type =` | O que exibe | Tabela retornada |
-|----------|-------------|-----------------|
-| `"series"` | Série temporal completa com observado, ajustado e contrafactual (IC) + linha de interrupção | Tibble com colunas do `$counterfactual` |
-| `"effects"` | Floresta de RR de nível e mudança de tendência por interrupção | Tibble com `$effects` formatado |
-| `"segments"` | Barras comparativas das médias observado/ajustado/contrafactual por segmento | Tibble com `$segments` em formato longo |
-| `"prevented"` | Série de eventos prevenidos (ou excedentes) = counterfactual − observado | Tibble com data e prevenidos acumulados |
-
-**Argumento `output_type`:**
-- `"plot"` (padrão): retorna objeto `ggplot2`.
-- `"table"`: retorna tibble.
-- `"all"`: retorna lista `list(plot = ..., table = ...)`.
-
-**Argumento `interactive = TRUE`:** converte o gráfico para `plotly` (requer `plotly` instalado).
+> **Avisos metodológicos.** `sus_mod_its()` emite aviso quando há mais de uma
+> linha por data (os dados não são agregados automaticamente) e quando há menos
+> de 90 dias antes da primeira interrupção. Para uma ITS válida, verifique se a
+> série é única por data, se há observações suficientes antes e depois da
+> interrupção e se a especificação de tendência/sazonalidade é plausível
+> (Penfold & Zhang, 2013; Bernal et al., 2017).
 
 ---
 
@@ -400,7 +442,7 @@ $$
 \log(E[Y_t]) = \alpha_s + \beta\, X_{t,\ell} + \mathbf{z}_t^\top \boldsymbol{\gamma}
 $$
 
-onde $\alpha_s$ é o intercepto do estrato $s$ (absorvido como `factor(stratum_id)` no GLM), $X_{t,\ell}$ é a exposição no dia $t$ com defasagem $\ell$ (ou a média aritmética dos lags $\ell_1,\ldots,\ell_k$ quando `lag` é um vetor), e $\mathbf{z}_t$ são covariáveis que variam *dentro* do estrato. A **razão de taxas de incidência** (*Incidence Rate Ratio*) é:
+onde $\alpha_s$ é o intercepto do estrato $s$ (absorvido como `factor(stratum_id)` no GLM quando há um município; com vários municípios, o estimador condicional interno integra esses interceptos sem estimá-los individualmente), $X_{t,\ell}$ é a exposição no dia $t$ com defasagem $\ell$ (ou a média aritmética dos lags $\ell_1,\ldots,\ell_k$ quando `lag` é um vetor), e $\mathbf{z}_t$ são covariáveis que variam *dentro* do estrato. A **razão de taxas de incidência** (*Incidence Rate Ratio*) é:
 
 $$
 \text{IRR} = e^\beta
@@ -416,12 +458,12 @@ $$
 \log(E[Y_t]) = \beta_0 + \beta_1\, t
   + \sum_{j=1}^{K}\!\left[\beta_{2j}\, D_j(t)
                           + \beta_{2j+1}\, S_j(t)\right]
-  + \sum_{k=1}^{H}\!\left[\gamma_k \sin\!\left(\frac{2\pi k\, t}{365.25}\right)
-                         + \delta_k \cos\!\left(\frac{2\pi k\, t}{365.25}\right)\right]
+  + \sum_{k=1}^{H}\!\left[\gamma_k \sin\!\left(\frac{2\pi k\, d_t}{365.25}\right)
+                         + \delta_k \cos\!\left(\frac{2\pi k\, d_t}{365.25}\right)\right]
   + \mathbf{z}_t^\top \boldsymbol{\eta}
 $$
 
-onde $D_j(t) = \mathbf{1}(t \ge T_j)$ é o indicador de nível (*step*) e $S_j(t) = \max(0, t - T_j)$ é o termo de inclinação (*slope change* / "hockey stick").
+onde $t$ é o número de dias desde o início da série (usado na tendência), $d_t$ é o dia do ano (1–366, usado nos harmônicos sazonais — a implementação usa `format(date, "%j")`), $D_j(t) = \mathbf{1}(t \ge T_j)$ é o indicador de nível (*step*) e $S_j(t) = \max(0, t - T_j)$ é o termo de inclinação (*slope change* / "hockey stick").
 
 | Parâmetro | Interpretação |
 |-----------|---------------|
@@ -429,7 +471,7 @@ onde $D_j(t) = \mathbf{1}(t \ge T_j)$ é o indicador de nível (*step*) e $S_j(t
 | $e^{\beta_{2j+1}}$ | RR de tendência por dia após a interrupção $j$ |
 | $e^{365.25\,\beta_{2j+1}}$ | RR de tendência anualizado |
 
-O **contrafactual** é a predição do modelo com $D_j(t) = S_j(t) = 0$ para todo $j$ — ou seja, a projeção da tendência pré-interrupção para o período pós.
+O **contrafactual** é a predição do modelo com $D_j(t) = S_j(t) = 0$ para todo $j$ — ou seja, a projeção da tendência de fundo e da sazonalidade estimadas no modelo completo, sem os termos de nível e inclinação das interrupções. A tendência $\beta_1$ e os harmônicos são comuns a todo o período (estimados com todos os dados), e não ajustados exclusivamente ao período pré-interrupção; por isso, o contrafactual deve ser lido como "o que o modelo prevê sem a mudança de nível/inclinação", e não como uma previsão causal livre de hipóteses sobre a tendência pós-interrupção.
 
 ---
 
@@ -465,7 +507,7 @@ fig_ou_nota(
 )
 ```
 
-*Figura 2. IRR da temperatura para cada defasagem individual (lag 0 a 6 dias). Cada ponto representa um modelo case-crossover independente com lag fixo (Poisson condicional, quasipoisson). A curva revela o perfil temporal da associação exposição-resposta.*
+*Figura 2. IRR da temperatura para cada defasagem individual (lag 0 a 6 dias). Cada ponto representa um modelo case-crossover independente com lag fixo (Poisson condicional, quasipoisson). A curva permite examinar o perfil temporal da associação, com a ressalva de que os ICs de modelos separados não são independentes.*
 
 ## Figura 3. ITS — Série Observada, Ajustada e Contrafactual
 
@@ -495,9 +537,18 @@ fig_ou_nota(
 tbl_ou_nota(
   "dados/modcc_its_effects.rds",
   .nota_gerar,
-  caption = "Tabela 2. Efeitos estimados pelo modelo ITS: mudança de nível (RR imediato) e mudança de tendência (RR anual) na data de interrupção."
+  caption = "Tabela 2. Efeitos estimados pelo modelo ITS: mudança de nível (RR imediato) e mudança de tendência (RR anual) na data de interrupção. A coluna `slope_p` traz o p-valor da inclinação; não há IC para a inclinação no objeto retornado."
 )
 ```
+
+> **Nota sobre os resultados ilustrados.** No artefato pré-renderizado atual, o
+> IRR do case-crossover é muito próximo de 1 e o IC 95% inclui 1 (lag 0:
+> IRR = 0,993 [0,977; 1,009]; lag 0–6: IRR = 1,003 [0,971; 1,036]), e a ITS
+> em 01/10/2014 estima RR de nível 1,012 [0,869; 1,177] e tendência anual
+> 1,170 (p = 0,421). Ou seja, **não há evidência de associação nem de efeito da
+> interrupção hipotética neste exemplo**, o que é coerente com uma interrupção
+> didática e com uma série de baixa potência. Os números devem ser lidos como
+> demonstração do fluxo de análise, não como evidência epidemiológica.
 
 ## Figura 5. ITS — Médias por Segmento
 
@@ -508,7 +559,7 @@ fig_ou_nota(
 )
 ```
 
-*Figura 5. Média diária de óbitos respiratórios por segmento (pré- e pós-interrupção). Três barras por segmento: observado, ajustado pelo modelo e contrafactual (projeção da tendência pré-interrupção).*
+*Figura 5. Média diária de óbitos respiratórios por segmento (pré- e pós-interrupção). Três barras por segmento: observado, ajustado pelo modelo e contrafactual (predição sem os termos de nível e inclinação da interrupção, mantendo tendência de base e sazonalidade do modelo completo).*
 
 ## Figura 6. ITS — Eventos Prevenidos (ou Excedentes) Diários
 
@@ -536,8 +587,6 @@ Maclure, M. (1991). The case-crossover design: a method for studying transient e
 Penfold, R.B., & Zhang, F. (2013). Use of interrupted time series analysis in evaluating health care quality improvements. *Academic Pediatrics*, 13(6 Suppl), S38–44. <https://doi.org/10.1016/j.acap.2013.08.002>
 
 Saldanha, R.F., Bastos, R.R., & Barcellos, C. (2019). Microdatasus: pacote para download e pré-processamento de microdados do DataSUS. *Cadernos de Saúde Pública*, 35(9), e00032419. <https://doi.org/10.1590/0102-311X00032419>
-
-Whitaker, H.J., Farrington, C.P., Spiessens, B., & Musonda, P. (2006). Tutorial in biostatistics: the self-controlled case series method. *Statistics in Medicine*, 25(10), 1768–1797. <https://doi.org/10.1002/sim.2302>
 
 ---
 

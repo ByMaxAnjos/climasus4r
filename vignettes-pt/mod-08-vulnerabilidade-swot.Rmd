@@ -87,12 +87,12 @@ tbl_ou_nota <- function(path, nota, caption = NULL) {
 
 Ao final deste tutorial você será capaz de:
 
-1. **Compor um Índice de Vulnerabilidade Composto (IVC)** segundo a estrutura de três
-   pilares do IPCC AR6 — Exposição climática, Sensibilidade populacional e Capacidade
-   Adaptativa — a partir de indicadores de saúde-clima, socioeconômicos e de
+1. **Compor um Índice de Vulnerabilidade Composto (IVC)** segundo a estrutura de
+   Exposição, Sensibilidade e Capacidade Adaptativa usada pelo IPCC (AR4/AR5;
+   IPCC, 2014, 2022) — a partir de indicadores de saúde-clima, socioeconômicos e de
    infraestrutura de saúde, usando `sus_mod_vulnerability_index()`;
-2. **Interpretar o ranking de vulnerabilidade** entre municípios e medir a
-   desigualdade territorial com o Coeficiente de Gini e a curva de Lorenz;
+2. **Interpretar o ranking de vulnerabilidade** entre municípios e descrever a
+   desigualdade entre escores com o Coeficiente de Gini e a curva de Lorenz;
 3. **Sintetizar os resultados em uma análise SWOT** (Forças, Fraquezas, Oportunidades
    e Ameaças) orientada a políticas públicas de saúde-clima, usando `sus_mod_swot()`;
 4. **Visualizar e comunicar** os resultados com os gráficos pareados `sus_mod_plot_vulnerability()`
@@ -100,9 +100,10 @@ Ao final deste tutorial você será capaz de:
 
 Este é o **oitavo módulo da série de Modelagem** do `climasus4r`. As entradas
 principais são o objeto `climasus_af` do Módulo M2 (`mod_af.rds`) e o objeto
-`climasus_dlnm` do Módulo M1 (`mod_dlnm_fit.rds`). A saída principal é o objeto
-`climasus_vi` salvo como `mod_vi.rds` para reuso em relatórios finais e comunicação
-de risco.
+`climasus_dlnm` do Módulo M1 (`mod_dlnm_fit.rds`), além de indicadores
+socioeconômicos (`caso_socio.rds`). A saída principal é o objeto `climasus_vi`
+salvo como `mod_vi.rds` (e o objeto SWOT em `mod_vi_swot.rds`) para reuso em
+relatórios finais e comunicação de risco.
 
 ---
 
@@ -110,9 +111,13 @@ de risco.
 
 ## Vulnerabilidade climática segundo o IPCC
 
-O **Quinto Relatório de Avaliação do IPCC** (AR5, 2014) estabeleceu o arcabouço de
-três pilares que define vulnerabilidade — posteriormente refinado no AR6 (2022) —
-como uma função de três componentes interdependentes:
+O arcabouço de vulnerabilidade do IPCC, consolidado no **Quarto e Quinto
+Relatórios de Avaliação** (AR4/AR5; IPCC, 2014), define vulnerabilidade como uma
+função de três componentes interdependentes — Exposição, Sensibilidade e
+Capacidade Adaptativa — e foi reapresentado no **Sexto Relatório** (AR6; IPCC,
+2022), que distingue explicitamente *perigo* (hazard), *exposição* e
+*vulnerabilidade* (= sensibilidade + capacidade adaptativa) na composição do
+risco. Os três componentes usados aqui são:
 
 - **Exposição** (*Exposure*): grau em que um sistema ou população é afetado por
   estressores climáticos (temperatura extrema, ondas de calor, dias de calor
@@ -125,40 +130,61 @@ como uma função de três componentes interdependentes:
   (índice de desenvolvimento humano, cobertura de água tratada, densidade de
   unidades básicas de saúde).
 
-A fórmula do índice composto, proposta originalmente por Turner et al. (2003) e
-adotada na literatura de vulnerabilidade social (Cutter, Boruff & Shirley, 2003;
-Benmarhnia et al., 2015), inverte o pilar de Capacidade Adaptativa antes da
-combinação, pois maior capacidade significa menor vulnerabilidade:
+A fórmula do índice composto é inspirada no arcabouço de vulnerabilidade de
+Turner et al. (2003) e na literatura de índices de vulnerabilidade social (Cutter,
+Boruff & Shirley, 2003; Benmarhnia et al., 2015); ela inverte o pilar de
+Capacidade Adaptativa antes da combinação, pois maior capacidade significa menor
+vulnerabilidade:
 
 $$
 VI_i = \frac{w_E \cdot E_i + w_S \cdot S_i + w_{AC} \cdot (1 - AC_i)}{w_E + w_S + w_{AC}}
 $$
 
 em que $E_i$, $S_i$ e $AC_i$ são as médias ponderadas dos indicadores normalizados
-(min-max ou z-score) do município $i$ para cada pilar, e $w_E$, $w_S$, $w_{AC}$
-são os pesos inter-pilares. Indicadores faltantes são tratados com reponderação
-automática.
+do município $i$ para cada pilar, e $w_E$, $w_S$, $w_{AC}$ são os pesos
+inter-pilares (normalizados para somar 1). Indicadores faltantes são excluídos
+com reponderação automática dos pesos remanescentes. Essa composição linear
+aditiva implica **compensação total** entre pilares (um município muito exposto
+pode ter IVC moderado se tiver alta capacidade adaptativa) e depende
+arbitrariamente da normalização e dos pesos: trate o IVC como um índice
+descritivo e faça análise de sensibilidade.
 
 ## Normalização min-max e z-score
 
-A **normalização min-max** projeta cada indicador $x_{ij}$ para o intervalo $[0, 1]$:
+A **normalização min-max** projeta cada indicador $x_{ij}$ (município $i$,
+indicador $j$) para o intervalo $[0, 1]$ usando os valores observados entre os
+municípios:
 
 $$
-\tilde{x}_{ij} = \frac{x_{ij} - \min_j(x_{ij})}{\max_j(x_{ij}) - \min_j(x_{ij})}
+\tilde{x}_{ij} = \frac{x_{ij} - \min_{i'}(x_{i'j})}{\max_{i'}(x_{i'j}) - \min_{i'}(x_{i'j})}
 $$
 
-A **normalização z-score** padroniza pela média e desvio padrão, preservando a
-distribuição original — útil quando os indicadores têm escalas muito heterogêneas,
-mas requer transformação de volta para interpretação direta.
+Quando o denominador é zero (indicador constante), o pacote atribui 0,5 a todos
+os municípios. Indicadores normalizados por min-max são relativos ao conjunto
+analisado: incluir ou excluir um município extremo altera todos os escores.
 
-## Desigualdade territorial e Curva de Lorenz
+A **normalização z-score** padroniza pela média e desvio padrão
+($\tilde{x}_{ij} = (x_{ij} - \bar{x}_j)/s_j$; se $s_j = 0$, atribui 0). Ela não
+produz valores em $[0,1]$: os escores dos pilares e o IVC podem ser negativos,
+e a inversão $1 - AC_i$ passa a ser apenas uma mudança de sinal/deslocamento,
+não uma inversão no intervalo unitário. Por isso, `vi_score ∈ [0, 1]` vale
+**apenas** para `normalize = "minmax"`; com z-score os rankings podem mudar e
+o Gini (que pressupõe valores não negativos) não é interpretável. Use min-max
+quando o objetivo for um índice composto no intervalo $[0,1]$.
+
+## Desigualdade entre municípios e Curva de Lorenz
 
 A **Curva de Lorenz** é o instrumento clássico para visualizar a concentração de
-qualquer recurso ou fardo em uma população ordenada. No contexto de risco climático,
-a curva acumula a proporção do IVC total (eixo y) contra a proporção de municípios
-(eixo x), do menos para o mais vulnerável. Quanto maior a área entre a curva e a
-diagonal de igualdade perfeita, maior o **Coeficiente de Gini** — que varia de 0
-(perfeita igualdade) a 1 (todo o risco concentrado em um município).
+um recurso ou fardo em uma população ordenada. Aqui ela acumula a proporção da
+**soma dos escores do IVC** (eixo y) contra a proporção de municípios (eixo x),
+do menos para o mais vulnerável, e o **Coeficiente de Gini** dos escores é
+calculado pela fórmula de vetor ordenado. Trata-se de uma medida de desigualdade
+**entre os municípios analisados, sem ponderação populacional**; não é a
+concentração de óbitos ou de risco na população, nem mede desigualdade entre
+indivíduos. Quanto maior a área entre a curva e a diagonal de igualdade
+perfeita, maior o Gini (0 = igualdade perfeita; valores próximos de 1 = escores
+concentrados em poucos municípios). O Gini só é válido para escores
+não negativos (tipicamente `normalize = "minmax"`).
 
 Análises de concentração do risco climático são aplicadas em escala multi-cidade
 por Gasparrini et al. (2017) e em estudos nacionais de vulnerabilidade socioambiental
@@ -167,17 +193,32 @@ no Brasil por Confalonieri et al. (2009) e Marengo et al. (2022).
 ## Análise SWOT orientada a políticas de saúde-clima
 
 O framework SWOT (Andrews, 1971), amplamente utilizado em planejamento estratégico,
-foi adaptado para a gestão de riscos climático-sanitários. Nesta abordagem:
+é aqui adaptado como uma **síntese heurística de indicadores já estimados**
+(IVC, fração atribuível, carga de doença, DLNM, sensibilidade). Diferentemente
+de um SWOT organizacional clássico, não há coleta de fatores externos
+independentes: os quatro quadrantes são construídos a partir de indicadores
+internos ao modelo, com direção definida como favorável (S, O) ou desfavorável
+(W, T):
 
 - **Forças (S)** representam fatores protetores existentes — capacidade adaptativa
-  elevada, baixa fração atribuível total;
+  elevada, baixa fração atribuível total, baixo posto de carga de doença;
 - **Fraquezas (W)** refletem vulnerabilidades atuais — alta sensibilidade
-  populacional, elevadas frações atribuíveis ao calor e ao frio;
-- **Oportunidades (O)** identificam janelas de intervenção — municípios com índice
-  de vulnerabilidade relativamente baixo e exposição atual moderada têm espaço para
-  avançar na prevenção antes de atingirem níveis críticos;
-- **Ameaças (T)** sinalizam riscos emergentes ou já presentes — exposição climática
-  elevada, alto risco relativo de calor (DLNM), elevado número atribuível.
+  populacional, elevadas frações atribuíveis ao calor e ao frio, desigualdade
+  de RR entre estratos;
+- **Oportunidades (O)** identificam janelas de intervenção — municípios com
+  percentil de IVC relativamente baixo e exposição atual moderada têm espaço
+  para avançar na prevenção antes de atingirem níveis críticos;
+- **Ameaças (T)** sinalizam riscos presentes — exposição climática elevada,
+  alto risco relativo de calor (DLNM), elevado número atribuível, maior RR
+  entre estratos.
+
+> **Natureza e limites do SWOT implementado.** Os quadrantes S e O são derivados
+> dos mesmos insumos (IVC; O = 100 − percentil do IVC e 100 − escore de
+> exposição), portanto não são dimensões independentes; há sobreposição
+> conceitual e possível dupla contagem. Os escores são médias simples de
+> indicadores transformados, não probabilidades nem medidas validadas, e os
+> cortes (`breaks`) são escolhas do analista. Use o SWOT como ferramenta de
+> comunicação e priorização exploratória, não como diagnóstico estatístico.
 
 ---
 
@@ -185,14 +226,27 @@ foi adaptado para a gestão de riscos climático-sanitários. Nesta abordagem:
 
 | Objeto | Origem | Conteúdo |
 |--------|--------|----------|
-| `caso_espacial.rds` | Tutorial T5 | Geometrias sf dos municípios da RMSP |
-| `caso_socio.rds` | Tutorial T6 | Indicadores socioeconômicos por município (HDI, % idosos, etc.) |
-| `mod_dlnm_fit.rds` | Módulo M1 | Objeto `climasus_dlnm` ajustado para a RMSP |
-| `mod_af.rds` | Módulo M2 | Objeto `climasus_af` com FA% total/calor/frio |
+| `caso_espacial.rds` | Tutorial T5 | `climasus_df` com geometria (`geom`) e série mensal por município; **não é usado diretamente no cálculo do IVC** (o script apenas verifica sua presença) |
+| `caso_socio.rds` | Tutorial T6 | `climasus_df` com variáveis censitárias por município (`pop_total`, `pop_elderly`, `ind_water_connection_rate`, etc.); o arquivo atual não traz colunas `pct_idosos`, `pct_doenca_cr`, `hdi`, `pct_agua` nem `densidade_ubs` |
+| `mod_dlnm_fit.rds` | Módulo M1 | Objeto `climasus_dlnm` ajustado para a RMSP (usado, opcionalmente, para métricas de sensibilidade por DLNM) |
+| `mod_af.rds` | Módulo M2 | Objeto `climasus_af` com FA% total/calor/frio (usado no SWOT) |
 
-Quando qualquer um desses quatro arquivos estiver ausente (execução fora da cadeia
-completa), o script de pré-renderização sintetiza dados realistas com aviso — o
-Rmd renderiza normalmente, exibindo os resultados ilustrativos.
+Quando algum arquivo estiver ausente — ou não tiver as colunas esperadas — o
+script de pré-renderização cria indicadores sintéticos realistas com aviso (por
+exemplo, `pct_idosos`, `hdi`, `pct_agua`, `densidade_ubs` e as variáveis de
+exposição), ou passa `NULL` para o objeto ausente. O Rmd renderiza normalmente,
+exibindo resultados **ilustrativos**; não os interprete como estimativas reais
+dos municípios da RMSP.
+
+> **Sobre o artefato pré-renderizado.** A tabela `modvi_vi_table.rds` e o
+> objeto `mod_vi.rds` atuais foram gerados com `fits = list(rmsp = mod_dlnm)`,
+> o que acrescenta uma linha `"rmsp"` (um ajuste agregado, **não** um
+> município) ao ranking, e com indicadores socioeconômicos sintéticos. Além
+> disso, o SWOT pré-renderizado usa os rótulos padrão `Cat1`–`Cat4` (ver seção
+> de categorias). O script foi ajustado para não usar o ajuste agregado como
+> se fosse uma cidade e para explicitamente rotular as quatro categorias; os
+> artefatos precisam ser regenerados (`Rscript scripts/modelagem_08_vulnerabilidade_swot.R`)
+> para refletir essas correções.
 
 ---
 
@@ -244,8 +298,14 @@ faltantes para algum município são preenchidos com `NA` e excluídos da média
 ponderada do pilar, sem forçar exclusão total.
 
 ```{r pilares}
+# ATENÇÃO: adapte os nomes das colunas ao seu caso_socio.rds. Os indicadores
+# abaixo são exemplos didáticos; no arquivo sintético atual de caso_socio.rds
+# eles não existem com esses nomes, e o script cria versões sintéticas.
+# Em dados reais, derive pct_idosos de pop_elderly / pop_total e cobertura de
+# água de ind_water_connection_rate, por exemplo.
+
 # ----- Pilar E: Exposição Climática ------------------------------------------
-# Fonte: sus_climate_aggregate() (temperatura maxima media, dias de calor P90,
+# Fonte: sus_climate_aggregate() (temperatura máxima média, dias de calor P90,
 #        contagem de ondas de calor por ano)
 exposure_df <- data.frame(
   city           = caso_socio$city,
@@ -265,20 +325,28 @@ adaptive_capacity_df <- caso_socio[, c("city", "hdi", "pct_agua", "densidade_ubs
 
 ## Ajustar o Índice de Vulnerabilidade Composto
 
-`sus_mod_vulnerability_index()` aceita um argumento `fits` (lista nomeada de
-objetos `climasus_dlnm`) para extração automática das métricas `dlnm_hot_rr`,
-`dlnm_cold_rr` e `dlnm_sensitivity_index`, que são automaticamente mescladas ao
-pilar de sensibilidade.
+`sus_mod_vulnerability_index()` aceita um argumento `fits` — lista **nomeada**
+de objetos `climasus_dlnm`, um por cidade, cujos nomes devem coincidir com os
+identificadores da coluna `city_col` — para extração automática das métricas
+`dlnm_hot_rr`, `dlnm_cold_rr` e `dlnm_sensitivity_index`, que são mescladas ao
+pilar de sensibilidade por `full_join`. Para cada ajuste DLNM, o pacote toma o
+quantil `hot_percentile` (padrão 0,99) e `cold_percentile` (padrão 0,01) da
+exposição diária (`<climate_col>_lag0`), interpola o RR cumulativo nesses
+pontos e define `dlnm_sensitivity_index = log(hot_rr) + log(cold_rr)`. Se um
+nome da lista não corresponder a nenhuma cidade de `sensitivity_df`, é criada
+uma entidade adicional na união das cidades — por isso, **não passe um único
+ajuste agregado multi-município como se fosse uma cidade** (ex.: `list(rmsp = mod_dlnm)`).
 
 ```{r vulnerability-index}
-# Opcional: lista nomeada de climasus_dlnm (um por cidade)
-# fits_dlnm <- list(sao_paulo = mod_dlnm)  # ajuste por municipio
+# Opcional: lista nomeada de climasus_dlnm, um ajuste POR CIDADE, com nomes
+# iguais aos identificadores de city_col (ex.: list("Sao Paulo" = fit_sp, ...))
+# fits_dlnm <- list("Sao Paulo" = mod_dlnm_sp, "Campinas" = mod_dlnm_camp)
 
 vi_fit <- sus_mod_vulnerability_index(
   exposure_df          = exposure_df,
   sensitivity_df       = sensitivity_df,
   adaptive_capacity_df = adaptive_capacity_df,
-  fits                 = NULL,                # ou: fits_dlnm (lista climasus_dlnm)
+  fits                 = NULL,                # ou: fits_dlnm (lista nomeada por cidade)
   city_col             = "city",
   normalize            = "minmax",            # "minmax" ou "zscore"
   weights              = c(tmax_media = 2,    # dobrar peso da Tmax
@@ -300,31 +368,42 @@ O objeto `climasus_vi` contém:
 
 | Elemento | Tipo | Conteúdo |
 |----------|------|----------|
-| `$vi_table` | tibble | IVC, escores dos pilares, rank e percentil por cidade |
-| `$pillar_scores` | tibble (long) | Escores brutos dos três pilares por cidade |
+| `$vi_table` | tibble | IVC, escores dos pilares, `vi_rank` (1 = mais vulnerável) e `vi_percentile` (0–100; maior = mais vulnerável) por cidade |
+| `$pillar_scores` | tibble (long) | Escores dos três pilares por cidade, **antes** da inversão de AC |
 | `$normalized_indicators` | tibble | Indicadores normalizados (prefixos `exp_`, `sen_`, `ac_`) |
 | `$raw_indicators` | tibble | Indicadores originais sem normalização |
-| `$weights` | lista | Pesos intra-pilar e inter-pilar efetivamente usados |
-| `$gini_coefficient` | numérico | Gini do IVC (0 = igualdade perfeita) |
+| `$weights` | lista | Pesos intra-pilar normalizados (`exposure`, `sensitivity`, `adaptive_capacity`) e vetor `pillar` normalizado |
+| `$gini_coefficient` | numérico | Gini dos escores do IVC (apenas para escores não negativos; `NA` se não calculável) |
 | `$meta` | lista | Parâmetros da chamada, contagens, tempo |
+
+> **Escala.** `vi_score ∈ [0, 1]` e os escores dos pilares em `[0, 1]` valem
+> para `normalize = "minmax"`. Com `normalize = "zscore"`, os escores ficam em
+> escala padronizada (sem limite inferior/superior) e a inversão `1 - AC` não
+> garante um índice em `[0,1]`. Os pesos intra-pilar são normalizados dentro de
+> cada pilar; um nome de `weights` que não corresponda a nenhuma coluna é
+> ignorado (a coluna recebe peso 1).
 
 ## Ajustar a Análise SWOT
 
 `sus_mod_swot()` agrega os objetos climasus de múltiplos módulos em quadrantes
-SWOT normalizados (0–100) e categorizados. O argumento `breaks = c(25, 50, 75)`
-produz quatro categorias (Baixo / Médio / Alto / Muito Alto) — o padrão
-`c(33, 66)` produz três categorias.
+SWOT normalizados e categorizados. O argumento `breaks` (estritamente crescente
+entre 0 e 100) define `length(breaks) + 1` categorias: o padrão `c(33, 66)`
+produz três categorias (`Baixo`/`Médio`/`Alto` em `lang = "pt"`); para quatro
+categorias, `breaks = c(25, 50, 75)` exige `labels` de mesmo comprimento
+(`length(breaks) + 1`). Sem `labels` explícito, o padrão em português cobre
+apenas três categorias e quatro ou mais recebem rótulos genéricos
+`Cat1`…`CatK` — por isso o exemplo abaixo passa os rótulos manualmente.
 
 ```{r swot}
 swot_fit <- sus_mod_swot(
   vulnerability = vi_fit,
   af            = mod_af,    # climasus_af do Módulo M2 (ou NULL)
-  burden        = NULL,      # climasus_burden do Módulo M2 (opcional)
+  burden        = NULL,      # climasus_burden (Módulo M2, opcional)
   dlnm          = mod_dlnm,  # climasus_dlnm do Módulo M1 (broadcast)
-  sensitivity   = NULL,      # climasus_sensitivity do Módulo M7 (opcional)
+  sensitivity   = NULL,      # climasus_sensitivity do Módulo M4 (opcional)
   score_type    = "both",    # "numeric", "categorical" ou "both"
   breaks        = c(25, 50, 75),
-  labels        = c("Baixo", "Médio", "Alto", "Muito Alto"),  # 4 cats para 3 breaks
+  labels        = c("Baixo", "Médio", "Alto", "Muito Alto"),  # 4 cats = 3 breaks + 1
   city_col      = "city",
   lang          = "pt",
   verbose       = TRUE
@@ -366,24 +445,26 @@ sus_mod_vulnerability_index(
 | `exposure_df` | `data.frame` | Indicadores do pilar Exposição (maior = mais exposto) |
 | `sensitivity_df` | `data.frame` | Indicadores do pilar Sensibilidade (maior = mais sensível) |
 | `adaptive_capacity_df` | `data.frame` | Indicadores do pilar Capacidade Adaptativa (maior = mais adaptado) |
-| `fits` | lista nomeada de `climasus_dlnm` | Extração automática de RR calor/frio/índice de sensibilidade |
+| `fits` | lista **nomeada** de `climasus_dlnm` (um por cidade) | Extração automática de `dlnm_hot_rr`, `dlnm_cold_rr` e `dlnm_sensitivity_index`; nomes devem coincidir com `city_col` (nomes desconhecidos criam entidades extras) |
 | `city_col` | `character` | Nome da coluna de identificador municipal (padrão `"city"`) |
-| `normalize` | `"minmax"` ou `"zscore"` | Método de normalização dos indicadores |
-| `weights` | vetor nomeado | Pesos intra-pilar por nome de coluna; ausentes recebem peso 1 |
-| `pillar_weights` | vetor nomeado `c(exposure, sensitivity, adaptive_capacity)` | Pesos inter-pilar; pilares ausentes recebem peso 0 automaticamente |
-| `hot_percentile` / `cold_percentile` | numérico | Quantis para extração de RR dos ajustes DLNM |
+| `normalize` | `"minmax"` ou `"zscore"` | Método de normalização dos indicadores; z-score não mantém o índice em `[0,1]` |
+| `weights` | vetor nomeado | Pesos intra-pilar por nome de coluna; colunas ausentes recebem peso 1 |
+| `pillar_weights` | vetor nomeado `c(exposure, sensitivity, adaptive_capacity)` | Pesos inter-pilar (≥ 0); pilares ausentes recebem peso 0 automaticamente e os pesos são normalizados para somar 1 |
+| `hot_percentile` / `cold_percentile` | numérico em (0, 1) | Quantis da exposição diária para extrair RR quente/frio dos ajustes DLNM |
 
 **Retorno — objeto `climasus_vi`:**
 
 - `$vi_table`: tibble ordenado por `vi_rank` (rank 1 = mais vulnerável), com colunas
-  `vi_score` ∈ [0, 1], `exposure_score`, `sensitivity_score`,
-  `adaptive_capacity_score`, `vi_rank`, `vi_percentile`.
-- `$pillar_scores`: tibble longo com `city`, `pillar`, `score` (escore bruto antes
-  da inversão de AC).
+  `vi_score` (∈ [0, 1] com min-max; > 1 ou < 0 possíveis com z-score),
+  `exposure_score`, `sensitivity_score`, `adaptive_capacity_score` (escores brutos,
+  sem inverter AC), `vi_rank`, `vi_percentile` (0–100; maior = mais vulnerável).
+- `$pillar_scores`: tibble longo com `city` (ou `city_col`), `pillar`, `score` (escore
+  bruto antes da inversão de AC).
 - `$normalized_indicators` / `$raw_indicators`: tibbles largos com prefixos `exp_`,
   `sen_`, `ac_`.
-- `$weights`: lista com pesos efetivamente usados intra-pilar e inter-pilar.
-- `$gini_coefficient`: Gini da distribuição do IVC.
+- `$weights`: lista com pesos normalizados intra-pilar (`exposure`, `sensitivity`,
+  `adaptive_capacity`) e inter-pilar (`pillar`).
+- `$gini_coefficient`: Gini dos escores do IVC (não ponderado por população).
 - `$meta`: lista de parâmetros, contagens e timestamp.
 
 **Métodos S3 disponíveis:** `print()`, `summary()`, `tidy()` (retorna tibble plano),
@@ -413,8 +494,8 @@ sus_mod_plot_vulnerability(
 | `type` | Descrição | Dado retornado em `"table"` |
 |--------|-----------|----------------------------|
 | `"ranking"` | Lollipop horizontal: IVC por cidade, mais vulnerável no topo | `$vi_table` |
-| `"pillars"` | Barras empilhadas horizontais: contribuição de E / S / AC por cidade | `$pillar_scores` |
-| `"lorenz"` | Curva de Lorenz da desigualdade do IVC com Gini anotado | `$vi_table` |
+| `"pillars"` | Barras empilhadas horizontais dos escores **brutos** de E / S / AC (AC sem inversão; a soma não é o IVC) | `$pillar_scores` |
+| `"lorenz"` | Curva de Lorenz dos escores do IVC com Gini anotado | `$vi_table` |
 
 **Retorno:** `ggplot` (`output_type = "plot"`), tibble (`"table"`) ou lista nomeada
 `$plot`, `$table`, `$data` (`"all"`). Com `interactive = TRUE`, retorna widget
@@ -444,30 +525,52 @@ sus_mod_swot(
 
 **Indicadores por quadrante:**
 
-| Quadrante | Fonte | Indicadores extraídos |
+| Quadrante | Fonte | Indicadores extraídos e transformação implementada |
 |-----------|-------|-----------------------|
-| **S** Forças | `climasus_vi` | `adaptive_capacity_score` (alta capacidade = força) |
-| **S** Forças | `climasus_af` | 100 − FA% total (baixa carga = força) |
-| **S** Forças | `climasus_burden` | Posto invertido de carga |
-| **W** Fraquezas | `climasus_vi` | `sensitivity_score` (alta sensibilidade = fraqueza) |
-| **W** Fraquezas | `climasus_af` | FA% calor; FA% frio |
-| **W** Fraquezas | `climasus_sensitivity` | Desigualdade de RR entre estratos |
-| **O** Oportunidades | `climasus_vi` | 100 − percentil IVC (baixo percentil = janela); exposição atual invertida |
+| **S** Forças | `climasus_vi` | `adaptive_capacity_score` (escala do IVC, 0–1 em min-max) |
+| **S** Forças | `climasus_af` | `100 − FA% total` (af_pct transformado em 0–100, truncado em ≥ 0) |
+| **S** Forças | `climasus_burden` | Posto invertido de carga: `(n + 1 − rank)/n × 100` |
+| **W** Fraquezas | `climasus_vi` | `sensitivity_score` (escala do IVC, 0–1 em min-max) |
+| **W** Fraquezas | `climasus_af` | FA% calor; FA% frio (0–100, limitado a 100) |
+| **W** Fraquezas | `climasus_sensitivity` | Desigualdade de RR entre estratos: `(RR_max/RR_min − 1) × 20`, limitado a 100 |
+| **O** Oportunidades | `climasus_vi` | `100 − vi_percentile`; `100 − exposure_score` |
 | **T** Ameaças | `climasus_vi` | `exposure_score`; `vi_score` |
-| **T** Ameaças | `climasus_dlnm` | RR calor no P95 (escalonado 0–100) |
-| **T** Ameaças | `climasus_burden` | Número Atribuível normalizado |
-| **T** Ameaças | `climasus_sensitivity` | RR máximo entre estratos |
+| **T** Ameaças | `climasus_dlnm` | RR no percentil superior disponível, escalonado como `(RR − 1) × 50`, limitado a 0–100 |
+| **T** Ameaças | `climasus_burden` | Número Atribuível normalizado por min-max na amostra (`0–100`) |
+| **T** Ameaças | `climasus_sensitivity` | RR quente máximo entre estratos: `(RR − 1) × 50`, limitado a 0–100 |
+
+> **Heterogeneidade de escalas (limitação da implementação atual).** Apenas o
+> número atribuível (`climasus_burden`) é reescalado por min-max dentro da
+> amostra; os demais indicadores entram com transformações absolutas ou nos
+> escores do IVC. Assim, indicadores derivados do IVC em min-max entram em
+> `[0,1]` (por exemplo `adaptive_capacity_score`, `exposure_score`, `vi_score`)
+> enquanto AF%, postos invertidos e RR escalonado entram em `[0,100]`. O escore
+> de cada quadrante é a **média simples** dos indicadores disponíveis; portanto,
+> quando um quadrante mistura fontes, o valor resultante não está em uma escala
+> 0–100 harmonizada. Leia os escores como resumo descritivo dos indicadores
+> fornecidos (e compare perfis entre entidades com cautela), não como uma escala
+> absoluta validada. A documentação da função menciona normalização 0–100 para
+> todos os indicadores, o que não corresponde exatamente a esta implementação.
 
 **Retorno — objeto `climasus_swot`:**
 
 - `$scores`: tibble com uma linha por entidade; colunas `entity`, `S_score`,
-  `W_score`, `O_score`, `T_score` (0–100) e, quando `score_type %in% c("categorical","both")`,
-  `S_cat`, `W_cat`, `O_cat`, `T_cat`; contagens `n_S`, `n_W`, `n_O`, `n_T`.
+  `W_score`, `O_score`, `T_score` (média dos indicadores disponíveis; `NA` se
+  não houver indicador no quadrante), contagens `n_S`, `n_W`, `n_O`, `n_T` e,
+  quando `score_type %in% c("categorical","both")`, `S_cat`, `W_cat`, `O_cat`,
+  `T_cat` (fatores obtidos com `cut()` em `c(0, breaks, 100)`).
 - `$indicators`: tibble longo com uma linha por (entidade × quadrante × indicador):
   `entity`, `quadrant`, `ind_code`, `indicator`, `raw_value`, `norm_score`,
-  `direction` (`"positive"` ou `"negative"`).
+  `direction` (`"positive"` ou `"negative"`; indica a orientação do indicador,
+  não o sinal da transformação).
 - `$meta`: lista com `n_entities`, `n_indicators`, `inputs_used`, `score_type`,
   `breaks`, `labels`, `lang`, `call_time`.
+
+> **Dados de uma única cidade são repetidos (broadcast).** Os indicadores
+> provenientes de `af`, `dlnm` e `sensitivity` são de um único ajuste e, se
+> houver várias cidades em `vulnerability`/`burden`, o mesmo valor é atribuído
+> a todas as entidades. Nesse caso, eles não diferenciam municípios e só fazem
+> sentido em um SWOT de uma única cidade ou como pano de fundo comum.
 
 **Métodos S3:** `print()`, `summary()`, `tidy()` (retorna `$scores`).
 
@@ -496,15 +599,18 @@ sus_mod_plot_swot(
 
 | `type` | Descrição | Uso recomendado |
 |--------|-----------|-----------------|
-| `"radar"` | Spider/radar dos quatro escores SWOT (0–100) por entidade, com polígonos sobrepostos para comparação multi-cidade | Comparação de perfis entre municípios |
+| `"radar"` | Spider/radar dos quatro escores SWOT por entidade, com polígonos sobrepostos para comparação multi-cidade (anéis em 33/66/100 assumem escala 0–100) | Comparação de perfis entre municípios (com cautela pela heterogeneidade de escalas) |
 | `"matrix"` | Quadro 2×2 clássico: escore numérico, categoria e bullets dos principais indicadores por quadrante. Exibe apenas uma entidade (a primeira da seleção `entities`) | Comunicação de risco de um único município |
 | `"bar"` | Barras horizontais agrupadas dos quatro escores SWOT por entidade | Comparação rápida de todos os municípios |
 
 **Argumento `top_n`** (apenas em `type = "matrix"`): número máximo de bullets de
-indicadores exibidos por quadrante (padrão 3).
+indicadores exibidos por quadrante (padrão 3). `entities` filtra entidades
+(valores de `entity`, não códigos IBGE).
 
-**Retorno:** `ggplot` ou `plotly` (`output_type = "plot"`), tibble (`"table"`) ou
-lista `$plot`, `$table` (`"all"`).
+**Retorno:** `ggplot` ou `plotly` (`output_type = "plot"`), tibble (`"table"`:
+para `"matrix"` é `$scores` filtrado; para `"radar"`/`"bar"`, formato longo
+entidade × quadrante × escore) ou lista `$plot`, `$table` (`"all"`; não inclui
+`$data`).
 
 ---
 
@@ -530,22 +636,26 @@ preservando parcialmente municípios com dados incompletos.
 ## Normalização min-max
 
 $$
-\tilde{x}_{ij} = \frac{x_{ij} - \min_j(x_{ij})}{\max_j(x_{ij}) - \min_j(x_{ij})}
+\tilde{x}_{ij} = \frac{x_{ij} - \min_{i'}(x_{i'j})}{\max_{i'}(x_{i'j}) - \min_{i'}(x_{i'j})}
 $$
 
-Quando $\max_j - \min_j \approx 0$ (variável constante), o valor é fixado em 0,5
-(implementação em `.vi_minmax_col()`).
+Quando $\max_{i'} - \min_{i'} \approx 0$ (variável constante), o valor é fixado
+em 0,5 (implementação em `.vi_minmax_col()`); para z-score, uma variável
+constante recebe 0.
 
 ## Coeficiente de Gini
 
-Dado o vetor $\mathbf{v}$ de escores $VI_i$ ordenados de forma crescente:
+Dado o vetor $\mathbf{v}$ de escores $VI_i$ **não negativos** ordenados de forma
+crescente (com no máximo $n$ municípios):
 
 $$
 G = \frac{2 \sum_{i=1}^{n} i \cdot v_i}{n \sum_{i=1}^{n} v_i} - \frac{n+1}{n}
 $$
 
-O Gini é reportado em `$gini_coefficient` e anotado nos gráficos de `type = "ranking"`
-e `type = "lorenz"`.
+O Gini é reportado em `$gini_coefficient` e anotado nos gráficos de
+`type = "ranking"` e `type = "lorenz"`. Se a soma dos escores for zero ou houver
+menos de dois municípios válidos, retorna `NA`. Com escores negativos (possível
+com z-score) a fórmula deixa de ter interpretação de Gini e não deve ser usada.
 
 ---
 
@@ -562,9 +672,12 @@ fig_ou_nota(.fig("modvi_ranking"),
             paste("Ranking de vulnerabilidade —", .nota_gerar))
 ```
 
-**Figura 1.** Ranking de vulnerabilidade climático-sanitária dos municípios da RMSP.
-Escores min-max no eixo x; município no topo = mais vulnerável (IVC mais alto).
-Gini indica a concentração do risco entre os municípios.
+**Figura 1.** Ranking de vulnerabilidade climático-sanitária (artefato
+ilustrativo). Escores min-max no eixo x; município no topo = mais vulnerável
+(IVC mais alto). O Gini resume a desigualdade dos escores entre as entidades
+incluídas. No artefato pré-renderizado atual, a tabela inclui também uma linha
+`"rmsp"` (ajuste DLNM agregado, não um município) e indicadores sintéticos;
+veja a nota da seção de dados.
 
 ---
 
@@ -579,8 +692,10 @@ fig_ou_nota(.fig("modvi_pillars"),
             paste("Decomposição dos pilares IPCC —", .nota_gerar))
 ```
 
-**Figura 2.** Decomposição dos escores dos três pilares IPCC por município, ordenados
-pelo IVC total (mais vulnerável no topo).
+**Figura 2.** Escores dos três pilares por município, ordenados pelo IVC total
+(mais vulnerável no topo). As barras mostram os escores **brutos** dos pilares,
+incluindo a capacidade adaptativa **antes** da inversão `1 − AC`; a altura
+empilhada, portanto, não é a soma que compõe o IVC.
 
 ---
 
@@ -595,9 +710,11 @@ fig_ou_nota(.fig("modvi_lorenz"),
             paste("Curva de Lorenz da vulnerabilidade —", .nota_gerar))
 ```
 
-**Figura 3.** Curva de Lorenz do Índice de Vulnerabilidade Composto na RMSP. A área
-sombreada entre a curva e a diagonal de igualdade perfeita (tracejada) é proporcional
-ao Coeficiente de Gini anotado no gráfico.
+**Figura 3.** Curva de Lorenz dos escores do Índice de Vulnerabilidade Composto.
+A área sombreada entre a curva e a diagonal de igualdade perfeita (tracejada) é
+proporcional ao Coeficiente de Gini anotado no gráfico. É uma medida de
+desigualdade entre os municípios analisados (não ponderada por população), não
+uma concentração de óbitos ou de risco individual.
 
 ---
 
@@ -606,7 +723,7 @@ ao Coeficiente de Gini anotado no gráfico.
 ```{r tbl-vi, echo=FALSE, eval=TRUE}
 tbl_ou_nota(.tbl("modvi_vi_table"),
             paste("Tabela de escores —", .nota_gerar),
-            caption = "Tabela 1. Escores de vulnerabilidade por município (top 10, ordem decrescente de vulnerabilidade).")
+            caption = "Tabela 1. Escores de vulnerabilidade por município (até 10 primeiros, ordem decrescente de vulnerabilidade). O artefato pré-renderizado inclui a entidade 'rmsp' (ajuste DLNM agregado) e indicadores sintéticos; veja a nota na seção de dados.")
 ```
 
 ---
@@ -622,8 +739,11 @@ fig_ou_nota(.fig("modswot_radar"),
             paste("Radar SWOT —", .nota_gerar))
 ```
 
-**Figura 4.** Perfil SWOT por município da RMSP. Eixos: Forças (topo), Oportunidades
-(direita), Ameaças (base), Fraquezas (esquerda). Escala 0–100.
+**Figura 4.** Perfil SWOT das entidades analisadas. Eixos: Forças (topo),
+Oportunidades (direita), Ameaças (base), Fraquezas (esquerda). Os anéis de
+referência estão em 33/66/100, mas, na implementação atual, alguns indicadores
+entram em 0–1 e outros em 0–100 (ver seção de características); compare os
+perfis entre entidades com cautela.
 
 ---
 
@@ -638,8 +758,10 @@ fig_ou_nota(.fig("modswot_matrix"),
             paste("Matriz SWOT —", .nota_gerar))
 ```
 
-**Figura 5.** Quadro SWOT 2×2 para o município mais vulnerável da RMSP.
-Formato ideal para comunicação de risco a gestores municipais.
+**Figura 5.** Quadro SWOT 2×2 para a entidade mais vulnerável do ranking
+(artefato ilustrativo; no pré-renderizado atual, a primeira linha é `350950`).
+Formato de comunicação de risco a gestores municipais; leia escores e
+categorias como síntese exploratória.
 
 ---
 
@@ -650,8 +772,9 @@ fig_ou_nota(.fig("modswot_bar"),
             paste("Barras SWOT —", .nota_gerar))
 ```
 
-**Figura 6.** Escores SWOT agrupados por município. Permite comparar simultaneamente
-Forças, Fraquezas, Oportunidades e Ameaças entre todos os municípios da RMSP.
+**Figura 6.** Escores SWOT agrupados por entidade. Permite comparar
+simultaneamente Forças, Fraquezas, Oportunidades e Ameaças entre as entidades
+incluídas (com a ressalva de heterogeneidade de escalas entre quadrantes).
 
 ---
 
@@ -660,8 +783,50 @@ Forças, Fraquezas, Oportunidades e Ameaças entre todos os municípios da RMSP.
 ```{r tbl-swot, echo=FALSE, eval=TRUE}
 tbl_ou_nota(.tbl("modswot_scores"),
             paste("Tabela SWOT —", .nota_gerar),
-            caption = "Tabela 2. Escores e categorias SWOT por município da RMSP.")
+            caption = "Tabela 2. Escores e categorias SWOT por entidade. O artefato pré-renderizado usa rótulos genéricos Cat1-Cat4 (o exemplo acima passa rótulos explícitos) e inclui a entidade 'rmsp'.")
 ```
+
+---
+
+# Boas práticas e limitações
+
+- **Escolha de indicadores e pesos.** O IVC é sensível à seleção de indicadores,
+  ao método de normalização e aos pesos intra e inter-pilares. Não há pesos
+  "corretos" objetivos; reporte os pesos usados, teste combinações alternativas
+  (por exemplo, pesos iguais vs. pesos justificados teoricamente) e verifique a
+  estabilidade do ranking. A compensação linear entre pilares pode mascarar
+  situações de exposição alta compensada por capacidade adaptativa.
+- **Agregação municipal e viés ecológico.** Indicadores municipais (proporção de
+  idosos, cobertura de saneamento, temperatura média) descrevem populações
+  agregadas e escondem heterogeneidade interna entre bairros, setores
+  censitários e grupos sociais. O IVC de um município não é o IVC de seus
+  habitantes; conclusões sobre indivíduos incorrem em falácia ecológica. A
+  escala e os limites das unidades também produzem MAUP: resultados podem
+  mudar em recortes menores (setores censitários, distritos de saúde).
+- **Indicadores relativos e instabilidade.** Min-max e percentis dependem do
+  conjunto de municípios incluídos; incluir/excluir um município extremo ou
+  usar uma amostra diferente altera escores e rankings. Compare versões com e
+  sem municípios extremos e, se possível, use referências externas (ex.: médias
+  nacionais/estaduais) em vez de apenas o min-max local.
+- **Dados faltantes e reponderação.** A renormalização automática permite incluir
+  municípios com dados parciais, mas municípios com pilares ausentes são
+  avaliados em uma composição diferente dos demais; reporte a cobertura de
+  dados por município e evite comparar diretamente escores com diferentes
+  conjuntos de pilares ativos.
+- **DLNM e sensibilidade.** As métricas extraídas de `fits` (`dlnm_hot_rr`,
+  `dlnm_cold_rr`, `dlnm_sensitivity_index`) resumem a resposta dose-efeito em
+  dois percentis extremos e dependem da especificação DLNM (lags, ajuste para
+  sazonalidade, faixa de exposição). Use-as como indicadores de sensibilidade
+  populacional, não como risco causal individual; o índice de sensibilidade
+  soma logs de RR em calor e frio, o que pode penalizar municípios com RR baixo
+  em ambos os extremos de forma diferente de municípios com RR alto em apenas um.
+- **SWOT.** Os quadrantes foram gerados a partir de indicadores já modelados,
+  sem participação social nem análise de cenários futuros; S e O compartilham
+  insumos e as categorias dependem de pontos de corte arbitrários. Use o SWOT
+  como apoio à discussão com gestores e não como classificação definitiva de
+  municípios. Para um SWOT estratégico completo, complemente com fatores
+  externos (políticas, financiamento, mudança climática projetada) e validação
+  com atores locais.
 
 ---
 
@@ -682,11 +847,6 @@ Cutter, S. L., Boruff, B. J., & Shirley, W. L. (2003).
 Social vulnerability to environmental hazards.
 *Social Science & Medicine*, 56(11), 2301–2322.
 <https://doi.org/10.1016/S0277-9536(02)00605-X>
-
-Gasparrini, A., & Armstrong, B. (2013).
-Attributable risk from distributed lag models.
-*BMC Medical Research Methodology*, 13, 3.
-<https://doi.org/10.1186/1471-2288-13-3>
 
 Gasparrini, A., et al. (2017).
 Projections of temperature-related excess mortality under climate change scenarios.
@@ -728,4 +888,4 @@ A framework for vulnerability analysis in sustainability science.
 > **Como reproduzir as figuras.** Rode uma única vez, a partir da raiz do pacote:
 > `Rscript scripts/modelagem_08_vulnerabilidade_swot.R`. O script salva as figuras
 > em `vignettes-pt/figuras/` (prefixos `modvi_` e `modswot_`), as tabelas em
-> `vignettes-pt/dados/` e o objeto de vulnerabilidade encadeado (`mod_vi.rds`).
+> `vignettes-pt/dados/` e os objetos encadeados `mod_vi.rds` e `mod_vi_swot.rds`.

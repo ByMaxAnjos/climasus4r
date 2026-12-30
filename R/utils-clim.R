@@ -460,7 +460,7 @@ utils::globalVariables(c(
 
   # 4. Aggregation rules by variable type
   # INMET base variables
-  cols_sum  <- c("rainfall_mm", "sr_kj_m2",
+  cols_sum  <- c("sr_kj_m2", .time_unit_sums,
                  # Degree-day indices (sus_climate_compute_indicators)
                  "cdd_c", "hdd_c", "gdd_c")
 

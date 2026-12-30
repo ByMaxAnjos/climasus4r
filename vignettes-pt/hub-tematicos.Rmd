@@ -1,5 +1,5 @@
 ---
-title: "Tutoriais Tematicos"
+title: "Tutoriais Temáticos"
 output:
   html_document:
     toc: false
@@ -170,19 +170,18 @@ output:
 ```{=html}
 <p><a href="https://bymaxanjos.github.io/climasus4r/pt/articles/tutorials.html">← Voltar para Tutoriais</a></p>
 
-<p class="section-intro">Tutoriais focados em competencias especificas do ecossistema climasus4r — desde os primeiros passos ate analises avancadas de ondas de calor e frio, passando por dados climaticos do INMET, indices bioclimaticos e estrategias de integracao clima-saude.</p>
+<p class="section-intro">Sete tutoriais focados em competências específicas do ecossistema climasus4r — desde os primeiros passos até análises avançadas de ondas de calor e frio, passando por dados climáticos do INMET, índices bioclimáticos e estratégias de integração clima-saúde. Os estudos de caso com pipelines completos têm uma <a href="https://bymaxanjos.github.io/climasus4r/pt/articles/tutorial_estudos_casos.html">página própria</a>.</p>
 
 <table>
-<thead><tr><th>Tutorial</th><th>Titulo</th><th>Funcoes Principais</th></tr></thead>
+<thead><tr><th>Tutorial</th><th>Título</th><th>Funções Principais</th></tr></thead>
 <tbody>
-<tr><td>1</td><td>Tutorial Introdutorio</td><td>sus_data_import(), sus_data_aggregate(), sus_climate_inmet()</td></tr>
-<tr><td>2</td><td>Estudos de Caso</td><td>Pipeline completo SIM, SINAN, SIH</td></tr>
-<tr><td>3</td><td>Download INMET</td><td>sus_climate_inmet(), sus_climate_fill_inmet(), sus_climate_plot_fill()</td></tr>
-<tr><td>4</td><td>Indices Bioclimaticos</td><td>sus_climate_compute_indicators()</td></tr>
-<tr><td>5</td><td>Agregacao Parte 1</td><td>sus_climate_aggregate() — 10 estrategias</td></tr>
-<tr><td>6</td><td>Agregacao Parte 2</td><td>sus_climate_aggregate() — guia pratico</td></tr>
-<tr><td>7</td><td>Ondas de Calor</td><td>sus_climate_compute_heatwaves(), sus_climate_plot_heatwaves()</td></tr>
-<tr><td>8</td><td>Ondas de Frio</td><td>sus_climate_compute_coldwaves(), sus_climate_plot_coldwaves()</td></tr>
+<tr><td>1</td><td>Tutorial Introdutório</td><td>sus_data_import(), sus_data_aggregate(), sus_climate_inmet()</td></tr>
+<tr><td>2</td><td>Download e Preenchimento INMET</td><td>sus_climate_inmet(), sus_climate_fill_inmet(), sus_climate_plot_fill()</td></tr>
+<tr><td>3</td><td>Índices Bioclimáticos</td><td>sus_climate_compute_indicators()</td></tr>
+<tr><td>4</td><td>Agregação Parte 1</td><td>sus_climate_aggregate() — 10 estratégias</td></tr>
+<tr><td>5</td><td>Agregação Parte 2</td><td>sus_climate_aggregate() — guia prático</td></tr>
+<tr><td>6</td><td>Ondas de Calor</td><td>sus_climate_compute_heatwaves(), sus_climate_plot_heatwaves()</td></tr>
+<tr><td>7</td><td>Ondas de Frio</td><td>sus_climate_compute_coldwaves(), sus_climate_plot_coldwaves()</td></tr>
 </tbody>
 </table>
 
@@ -195,21 +194,9 @@ output:
       </div>
       <span class="card-badge">Essencial</span>
     </div>
-    <h3 class="card-title">Tutorial Introdutorio</h3>
-    <p class="card-description">Aprenda o fluxo completo: desde a instalacao do pacote ate a criacao de series temporais. Ideal para iniciantes sem experiencia previa.</p>
-    <a href="https://bymaxanjos.github.io/climasus4r/pt/articles/tutorial_introducao.html" class="card-cta-button">Comecar Agora →</a>
-  </div>
-
-  <div class="tutorial-card">
-    <div class="card-header">
-      <div class="card-icon">
-        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01" /></svg>
-      </div>
-      <span class="card-badge">Casos Reais</span>
-    </div>
-    <h3 class="card-title">Estudos de Caso em Epidemiologia Climatica</h3>
-    <p class="card-description">Quatro pipelines completos com dados reais do DATASUS + INMET: mortalidade respiratoria pediatrica, dengue no Nordeste, cardiovascular em idosos durante ondas de calor, e hospitalizacoes na Regiao Sul.</p>
-    <a href="https://bymaxanjos.github.io/climasus4r/pt/articles/tutorial_estudos_casos.html" class="card-cta-button">Ver Estudos →</a>
+    <h3 class="card-title">Tutorial Introdutório</h3>
+    <p class="card-description">Aprenda o fluxo completo: desde a instalação do pacote até a criação de séries temporais. Ideal para iniciantes sem experiência prévia.</p>
+    <a href="https://bymaxanjos.github.io/climasus4r/pt/articles/tutorial_introducao.html" class="card-cta-button">Começar Agora →</a>
   </div>
 
   <div class="tutorial-card">
@@ -219,9 +206,9 @@ output:
       </div>
       <span class="card-badge">INMET</span>
     </div>
-    <h3 class="card-title">Download Automatico e Preenchimento de Dados do INMET via Machine Learning</h3>
-    <p class="card-description">Guia pratico com sus_climate_inmet(), sus_climate_fill_inmet() e sus_climate_plot_fill().</p>
-    <a href="https://bymaxanjos.github.io/climasus4r/pt/articles/tutorial_clima_inmet.html" class="card-cta-button">Comecar Agora →</a>
+    <h3 class="card-title">Download Automático e Preenchimento de Dados do INMET via Machine Learning</h3>
+    <p class="card-description">Guia prático com sus_climate_inmet(), sus_climate_fill_inmet() e sus_climate_plot_fill(): controle de qualidade, imputação de falhas com XGBoost e diagnóstico do preenchimento.</p>
+    <a href="https://bymaxanjos.github.io/climasus4r/pt/articles/tutorial_clima_inmet.html" class="card-cta-button">Começar Agora →</a>
   </div>
 
   <div class="tutorial-card">
@@ -229,10 +216,10 @@ output:
       <div class="card-icon">
         <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 7v10c0 2.21 3.58 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.58 4 8 4s8-1.79 8-4M4 7c0-2.21 3.58-4 8-4s8 1.79 8 4m0 5c0 2.21-3.58 4-8 4s-8-1.79-8-4" /></svg>
       </div>
-      <span class="card-badge">BioIndicadores</span>
+      <span class="card-badge">Bioclimáticos</span>
     </div>
-    <h3 class="card-title">Indices Bioclimaticos para Saude Publica</h3>
-    <p class="card-description">Guia Pratico: sus_climate_compute_indicators().</p>
+    <h3 class="card-title">Índices Bioclimáticos para Saúde Pública</h3>
+    <p class="card-description">Guia prático com sus_climate_compute_indicators(): cálculo de índices bioclimáticos a partir de dados horários do INMET, visualização e categorização de risco.</p>
     <a href="https://bymaxanjos.github.io/climasus4r/pt/articles/climate_indicators.html" class="card-cta-button">Ver Tutorial →</a>
   </div>
 
@@ -241,11 +228,11 @@ output:
       <div class="card-icon">
         <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>
       </div>
-      <span class="card-badge">Agregacao</span>
+      <span class="card-badge">Agregação</span>
     </div>
-    <h3 class="card-title">PARTE 1: Integracao de Dados Climaticos e de Saude</h3>
-    <p class="card-description">As 10 Estrategias de Alinhamento Temporal da sus_climate_aggregate().</p>
-    <a href="https://bymaxanjos.github.io/climasus4r/pt/articles/parte1_clima_agg.html" class="card-cta-button">Comecar Agora →</a>
+    <h3 class="card-title">PARTE 1: Integração de Dados Climáticos e de Saúde</h3>
+    <p class="card-description">As 10 estratégias de alinhamento temporal da sus_climate_aggregate(): teoria e aplicações.</p>
+    <a href="https://bymaxanjos.github.io/climasus4r/pt/articles/parte1_clima_agg.html" class="card-cta-button">Começar Agora →</a>
   </div>
 
   <div class="tutorial-card">
@@ -253,10 +240,10 @@ output:
       <div class="card-icon">
         <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 7v10c0 2.21 3.58 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.58 4 8 4s8-1.79 8-4M4 7c0-2.21 3.58-4 8-4s8 1.79 8 4m0 5c0 2.21-3.58 4-8 4s-8-1.79-8-4" /></svg>
       </div>
-      <span class="card-badge">Agregacao</span>
+      <span class="card-badge">Agregação</span>
     </div>
-    <h3 class="card-title">PARTE 2: Integracao de Dados Climaticos e de Saude</h3>
-    <p class="card-description">Guia Pratico: sus_climate_aggregate().</p>
+    <h3 class="card-title">PARTE 2: Integração de Dados Climáticos e de Saúde</h3>
+    <p class="card-description">Guia prático de sus_climate_aggregate(): aplicação das estratégias de alinhamento temporal a dados reais do DATASUS e do INMET.</p>
     <a href="https://bymaxanjos.github.io/climasus4r/pt/articles/parte2_clima_agg.html" class="card-cta-button">Ver Tutorial →</a>
   </div>
 
@@ -267,8 +254,8 @@ output:
       </div>
       <span class="card-badge">Calor</span>
     </div>
-    <h3 class="card-title">Deteccao e Visualizacao de Ondas de Calor</h3>
-    <p class="card-description">Pipeline INMET → Preenchimento → Indicadores → Ondas de Calor | sus_climate_compute_heatwaves() e sus_climate_plot_heatwaves().</p>
+    <h3 class="card-title">Detecção e Visualização de Ondas de Calor</h3>
+    <p class="card-description">Pipeline INMET → preenchimento → indicadores → ondas de calor com sus_climate_compute_heatwaves() e sus_climate_plot_heatwaves().</p>
     <a href="https://bymaxanjos.github.io/climasus4r/pt/articles/ondas_de_calor.html" class="card-cta-button">Ver Tutorial →</a>
   </div>
 
@@ -279,8 +266,8 @@ output:
       </div>
       <span class="card-badge">Frio</span>
     </div>
-    <h3 class="card-title">Deteccao e Visualizacao de Ondas de Frio</h3>
-    <p class="card-description">Pipeline INMET → Preenchimento → Indicadores → Ondas de Frio | sus_climate_compute_coldwaves() e sus_climate_plot_coldwaves(). Estacao de Porto Alegre (RS), 2010–2023.</p>
+    <h3 class="card-title">Detecção e Visualização de Ondas de Frio</h3>
+    <p class="card-description">Pipeline INMET → preenchimento → indicadores → ondas de frio com sus_climate_compute_coldwaves() e sus_climate_plot_coldwaves(). Estação de Porto Alegre (RS), 2020–2023.</p>
     <a href="https://bymaxanjos.github.io/climasus4r/pt/articles/ondas_de_frio.html" class="card-cta-button">Ver Tutorial →</a>
   </div>
 

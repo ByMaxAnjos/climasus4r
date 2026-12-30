@@ -72,29 +72,34 @@ knitr::opts_chunk$set(
 
 # Introdução — Formatos de Compartilhamento
 
-Um Reproducible Analytical Pipeline (RAP) só cumpre seu propósito quando pode ser **compartilhado e reexecutado** por outras pessoas — em outros contextos, com outros dados, sem perda de rastreabilidade. O `climasus4r` oferece quatro estratégias complementares para isso, cada uma adequada a um perfil de colaborador e de caso de uso.
+Um Reproducible Analytical Pipeline (RAP) só cumpre seu propósito quando pode
+ser **compartilhado e reexecutado** por outras pessoas — em outros contextos,
+com outros dados, sem perda de rastreabilidade (Wilson et al., 2017; Marwick
+et al., 2018; UK Government Data Science, 2022). O `climasus4r` oferece quatro
+estratégias complementares para isso, cada uma adequada a um perfil de
+colaborador e de caso de uso.
 
 ```{=html}
 <div class="feature-grid">
   <div class="feature-card">
     <div class="feature-icon">📄</div>
     <h3>Script .R</h3>
-    <p>Arquivo completo com codigo, metadados e validacoes. Ideal para colaboradores com R avancado (RAP 1).</p>
+    <p>Arquivo completo com código, metadados e validações. Ideal para colaboradores com R avançado (RAP 1).</p>
   </div>
   <div class="feature-card">
     <div class="feature-icon">📋</div>
     <h3>Receita YAML</h3>
-    <p>Formato compacto (&lt;50 linhas). Facil de ler, enviar por e-mail e importar com sus_rap_from_recipe().</p>
+    <p>Formato compacto (&lt;50 linhas). Fácil de ler, enviar por e-mail e importar com <code>sus_rap_from_recipe()</code>.</p>
   </div>
   <div class="feature-card">
     <div class="feature-icon">🖥️</div>
     <h3>GUI Shiny</h3>
-    <p>Interface visual sem codigo. Ideal para pesquisadores sem experiencia em R ou para demonstracoes.</p>
+    <p>Interface visual sem código para explorar parâmetros e demonstrações (requer R e o pacote <code>shiny</code>).</p>
   </div>
   <div class="feature-card">
     <div class="feature-icon">📁</div>
     <h3>Projeto Completo</h3>
-    <p>Estrutura pronta com renv + targets + Quarto. Para novos projetos de analise reprodutivel de longa duracao.</p>
+    <p>Estrutura pronta com renv + targets + Quarto. Para novos projetos de análise reprodutível de longa duração.</p>
   </div>
 </div>
 ```
@@ -103,14 +108,18 @@ A tabela a seguir resume quando usar cada abordagem:
 
 | Formato | Audiência-alvo | Tamanho do artefato | Requer R no receptor |
 |---|---|---|---|
-| Script `.R` | Desenvolvedor / analista avançado | Médio (100–300 linhas) | Sim |
-| Receita YAML | Qualquer analista com `climasus4r` | Compacto (< 50 linhas) | Sim |
-| GUI Shiny | Pesquisador sem experiência em R | Interface web | Não (para uso) |
-| Projeto completo | Novo projeto de longa duração | Diretório estruturado | Sim |
+| Script `.R` | Desenvolvedor / analista avançado | Médio (100–300 linhas) | Sim (R + `climasus4r`) |
+| Receita YAML | Qualquer analista com `climasus4r` | Compacto (< 50 linhas) | Sim (R + `climasus4r` + `yaml`) |
+| GUI Shiny | Pesquisador sem experiência em R | Aplicação web local | Sim (R + `climasus4r` + `shiny`) |
+| Projeto completo | Novo projeto de longa duração | Diretório estruturado | Sim (R + `renv`/`targets` para reproduzir) |
 
 ```{=html}
 <div class="callout callout-note">
-**Pré-requisito:** Este tutorial assume familiaridade com os conceitos de RAP introduzidos em <a href="rap-01-exportar-executar.html">RAP 1 — Exportar e Executar Pipelines</a> e com a estrutura <code>rap_object</code> do <code>climasus4r</code>. Se você ainda não leu aquele tutorial, recomendamos começar por ele.
+<strong>Pré-requisito:</strong> Este tutorial assume familiaridade com os conceitos de
+RAP introduzidos em <a href="rap-01-exportar-executar.html">RAP 1 — Exportar e
+Executar Pipelines</a> e com a estrutura <code>rap_object</code> do
+<code>climasus4r</code>. Se você ainda não leu aquele tutorial, recomendamos
+começar por ele.
 </div>
 ```
 
@@ -120,14 +129,23 @@ A tabela a seguir resume quando usar cada abordagem:
 
 ## Motivação
 
-Imagine que um analista em São Paulo desenvolveu um pipeline completo de mortalidade por causas respiratórias e quer compartilhá-lo com uma colega no Rio de Janeiro. Enviar um script `.R` de 200 linhas pode ser intimidante; enviar um arquivo YAML de 40 linhas é muito mais acessível. `sus_rap_recipe()` faz exatamente isso: serializa os parâmetros, as etapas e as versões do pacote em um formato legível por humanos e reimportável por máquinas.
+Imagine que um analista em São Paulo desenvolveu um pipeline completo de
+mortalidade por causas respiratórias e quer compartilhá-lo com uma colega no Rio
+de Janeiro. Enviar um script `.R` de 200 linhas pode ser intimidante; enviar um
+arquivo YAML de 40 linhas é muito mais acessível. `sus_rap_recipe()` serializa
+os parâmetros, as etapas e as versões do pacote em um formato legível por
+humanos e reimportável por máquinas.
 
 ## Uso básico
+
+O argumento `rap` deve ser um `rap_object` obtido com `sus_rap_read()` (o vetor
+de caracteres devolvido por `sus_rap_export()` não é aceito). Leia o script
+exportado no RAP 1 antes de gerar a receita:
 
 ```r
 library(climasus4r)
 
-# Partir de um rap_object existente (criado com sus_rap_export())
+# Partir de um rap_object existente (criado com sus_rap_export() e lido com sus_rap_read())
 rap <- sus_rap_read("analise_mortalidade_sp.R")
 
 # Exportar como receita YAML
@@ -137,16 +155,18 @@ sus_rap_recipe(
   include_data_hash = TRUE,
   lang              = "pt"
 )
-#> v Receita RAP exportada: pipeline_mortalidade.yaml
+#> ✔ Receita RAP exportada: 'pipeline_mortalidade.yaml'
 ```
 
-O arquivo gerado é compacto e editável diretamente em qualquer editor de texto:
+O arquivo gerado é compacto e editável diretamente em qualquer editor de texto
+(os valores de `steps` aparecem como `~` quando o leitor não capturou
+parâmetros daquela etapa):
 
 ```yaml
 rap_version: '1.0'
 created: '2026-06-18 10:30:00'
-climasus4r_version: '1.0.0'
-pipeline_type: Pipeline SIM-DO
+climasus4r_version: '1.0.1'
+pipeline_type: Pipeline Generico
 parameters:
   uf: SP
   years:
@@ -156,6 +176,8 @@ parameters:
   system: SIM-DO
   time_unit: month
   lang: pt
+  seed: 42
+  output_dir: resultados
 steps:
 - function_name: sus_data_import
   params: ~
@@ -164,34 +186,43 @@ steps:
 - function_name: sus_data_standardize
   params: ~
 - function_name: sus_data_filter_cid
-  params:
-    cid_group: respiratory
+  params: ~
 - function_name: sus_data_aggregate
-  params:
-    by: month
+  params: ~
 metadata:
-  r_version: R version 4.4.0 (2024-04-24)
-  platform: unix
-  package_version: 1.0.0
+  r_version: R version 4.4.1 (2024-06-14)
+  platform: macos
+  package_version: 1.0.1
 data_hash: a3f9c21b
 ```
+
+Quando o leitor reconhece parâmetros de uma etapa (`important_params`), eles
+aparecem sob `params` com os nomes atuais das funções, por exemplo
+`disease_group: respiratory` em `sus_data_filter_cid` ou `time_unit: month` em
+`sus_data_aggregate`.
 
 ## Anatomia da receita
 
 | Campo | Descrição |
 |---|---|
-| `rap_version` | Versão do esquema de receita (controle de compatibilidade) |
-| `created` | Timestamp de geração (ISO 8601) |
+| `rap_version` | Versão do esquema de receita (controle de compatibilidade; atualmente `"1.0"`) |
+| `created` | Data e hora de geração (`YYYY-MM-DD HH:MM:SS`) |
 | `climasus4r_version` | Versão do pacote no momento da exportação |
-| `pipeline_type` | Tipo inferido do pipeline (ex.: "Pipeline SIM-DO") |
-| `parameters` | Bloco editável com UF, anos, sistema e outros parâmetros |
-| `steps` | Lista ordenada de etapas com nome da função e parâmetros-chave |
+| `pipeline_type` | Tipo inferido do pipeline (ex.: `"Pipeline Generico"`) |
+| `parameters` | Bloco editável com `uf`, `years`, `system`, `time_unit`, `lang`, `seed` e `output_dir` |
+| `steps` | Lista ordenada de etapas com `function_name` e `params` (parâmetros reconhecidos, ou `~`) |
 | `metadata` | Versão do R, plataforma e versão do pacote |
-| `data_hash` | Hash xxhash32 dos parâmetros de entrada — garante rastreabilidade |
+| `data_hash` | Hash xxhash32 dos parâmetros de entrada (`uf`/`years`/`system` concatenados) |
 
 ```{=html}
 <div class="callout callout-tip">
-**Dica — `data_hash`:** O campo `data_hash` é calculado a partir dos parâmetros de entrada (`uf`, `years`, `system`). Se dois analistas gerarem o mesmo hash a partir de receitas diferentes, isso indica que partiram de exatamente os mesmos dados de entrada — útil para auditorias e reprodução certificada.
+<strong>Dica — <code>data_hash</code>:</strong> o campo <code>data_hash</code> é
+calculado a partir dos parâmetros de entrada (<code>uf</code>, <code>years</code>,
+<code>system</code>), não do conteúdo dos arquivos baixados. Dois analistas que
+gerarem o mesmo hash a partir de receitas diferentes partiram da mesma
+combinação de parâmetros de entrada — útil para comparar escopos, mas não
+substitui um hash dos dados propriamente ditos. O cálculo requer o pacote
+<code>digest</code>.
 </div>
 ```
 
@@ -200,14 +231,17 @@ data_hash: a3f9c21b
 ```r
 sus_rap_recipe(
   rap               = rap,        # rap_object (obrigatório)
-  file_path         = NULL,       # NULL → nome com timestamp no diretório atual
-  include_data_hash = TRUE,       # incluir hash para rastreabilidade
+  file_path         = NULL,       # NULL → rap_recipe_YYYYMMDD_HHMMSS.yaml no diretório atual
+  include_data_hash = TRUE,       # incluir hash dos parâmetros para rastreabilidade
   lang              = "pt",       # idioma das mensagens ("pt", "en", "es")
   overwrite         = FALSE       # sobrescrever arquivo existente?
 )
 ```
 
-Quando `file_path = NULL`, o arquivo é criado no diretório de trabalho atual com nome no formato `rap_recipe_YYYYMMDD_HHMMSS.yaml`.
+Quando `file_path = NULL`, o arquivo é criado no diretório de trabalho atual com
+nome no formato `rap_recipe_YYYYMMDD_HHMMSS.yaml`. Em caso de sucesso,
+`sus_rap_recipe()` devolve invisivelmente o caminho do arquivo criado. Se o
+arquivo já existir e `overwrite = FALSE`, a função aborta com erro.
 
 ---
 
@@ -215,7 +249,8 @@ Quando `file_path = NULL`, o arquivo é criado no diretório de trabalho atual c
 
 ## Importação básica
 
-A colega no Rio de Janeiro recebe o arquivo `pipeline_mortalidade.yaml` e o importa com uma única função:
+A colega no Rio de Janeiro recebe o arquivo `pipeline_mortalidade.yaml` e o
+importa com uma única função:
 
 ```r
 # Colega no RJ importa a receita
@@ -224,24 +259,29 @@ rap_rj <- sus_rap_from_recipe(
   override_params = list(uf = "RJ", years = 2021:2023),
   lang            = "pt"
 )
-#> i Importando receita: Pipeline SIM-DO
-#> v Receita carregada: 5 etapa(s).
+#> ℹ Importando receita: Pipeline Generico
+#> ✔ Receita carregada: 5 etapa(s).
 
 print(rap_rj)
 #> <rap_object>
-#>  - Tipo     : Pipeline SIM-DO
-#>  - Formato  : recipe
-#>  - Etapas   : 5
-#>  - UF       : RJ
-#>  - Anos     : 2021–2023
-#>  - Sistema  : SIM-DO
+#>   source : /caminho/pipeline_mortalidade.yaml
+#>   format : recipe
+#>   type   : Pipeline Generico
+#>   steps  : 5
+#>   uf     : RJ
+#>   years  : 2021:2022:2023
 ```
 
-O parâmetro `override_params` permite **adaptar** a receita original sem editar o arquivo YAML: aqui a UF foi trocada de SP para RJ e o período foi estendido. Todos os demais parâmetros — filtros CID, agregação temporal, idioma — são herdados da receita original.
+O parâmetro `override_params` permite **adaptar** a receita original sem editar o
+arquivo YAML: aqui a UF foi trocada de SP para RJ e o período foi estendido.
+Todos os demais parâmetros — filtros, agregação temporal, idioma — são herdados
+da receita original. Assim como em `sus_data_import()`, `years = c(2020, 2024)`
+significa exatamente os anos 2020 e 2024; use `2020:2024` para o intervalo.
 
 ## Importar e executar em uma única chamada
 
-Para fluxos de automação, `execute = TRUE` encadeia a importação e a execução do pipeline:
+Para fluxos de automação, `execute = TRUE` encadeia a importação e a execução do
+pipeline com `sus_rap_run()`:
 
 ```r
 resultado <- sus_rap_from_recipe(
@@ -250,13 +290,16 @@ resultado <- sus_rap_from_recipe(
   execute         = TRUE,
   lang            = "pt"
 )
-#> i Importando receita: Pipeline SIM-DO
-#> v Receita carregada: 5 etapa(s).
-#> i Iniciando execucao do pipeline...
-#> v Pipeline concluido em 12.3s | 2847 linhas
+#> ℹ Importando receita: Pipeline Generico
+#> ✔ Receita carregada: 5 etapa(s).
+#> ℹ Executando | uf=RJ | years=2020:2022
+#> ✔ Concluido | N linhas x K colunas | T s
 ```
 
-Quando `execute = TRUE`, a função retorna o resultado do pipeline (um `climasus_df`) em vez do `rap_object`.
+Quando `execute = TRUE`, a função retorna (invisivelmente) o resultado do
+pipeline — normalmente um `climasus_df` — em vez do `rap_object`. Argumentos
+adicionais em `...` são repassados a `sus_rap_run()`, por exemplo
+`dry_run = TRUE` para apenas visualizar o código que seria executado.
 
 ## Fluxo colaborativo SP → RJ
 
@@ -283,16 +326,22 @@ Quando `execute = TRUE`, a função retorna o resultado do pipeline (um `climasu
 ```r
 sus_rap_from_recipe(
   recipe_path     = "pipeline_mortalidade.yaml",  # caminho para o .yaml (obrigatório)
-  override_params = list(),     # parâmetros a sobrescrever (lista nomeada)
+  override_params = list(),     # parâmetros a sobrescrever (lista nomeada, valores R)
   execute         = FALSE,      # TRUE = executar imediatamente após importar
   lang            = "pt",       # idioma das mensagens
-  ...                           # argumentos extras para sus_rap_run() quando execute=TRUE
+  ...                           # argumentos extras para sus_rap_run() quando execute = TRUE
 )
 ```
 
 ```{=html}
 <div class="callout callout-note">
-**Verificação de versão:** Se a receita foi criada com uma versão anterior do `climasus4r`, a função emite um aviso mas prossegue. Para ambientes críticos de produção, verifique o campo `climasus4r_version` na receita antes de executar.
+<strong>Versão do pacote:</strong> a receita registra o campo
+<code>climasus4r_version</code>, mas <code>sus_rap_from_recipe()</code> não
+compara automaticamente essa versão com a instalada nem emite aviso. Em
+ambientes críticos, verifique o campo na receita antes de executar. A função
+também requer os pacotes <code>yaml</code> e, na execução, os mesmos pacotes
+usados por <code>sus_rap_run()</code> (<code>climasus4r</code>, <code>dplyr</code>
+e <code>glue</code>).
 </div>
 ```
 
@@ -304,9 +353,9 @@ sus_rap_from_recipe(
 
 A interface gráfica do `climasus4r` é voltada para três perfis:
 
-1. **Pesquisadores sem experiência em R** que precisam configurar e executar um pipeline
-2. **Demonstrações e workshops** onde o foco está nos resultados, não no código
-3. **Exploração rápida** de combinações de parâmetros antes de formalizar o pipeline
+1. **Pesquisadores sem experiência em R** que precisam configurar e visualizar um pipeline;
+2. **Demonstrações e workshops** onde o foco está nos resultados e nos parâmetros;
+3. **Exploração rápida** de combinações de parâmetros antes de formalizar o pipeline.
 
 ## Lançar a GUI
 
@@ -315,62 +364,85 @@ A interface gráfica do `climasus4r` é voltada para três perfis:
 sus_rap_gui(rap = rap, launch.browser = TRUE)
 ```
 
-A interface abre no navegador padrão do sistema. Se preferir visualizar no Viewer do RStudio, use `launch.browser = FALSE`.
+A interface abre no navegador padrão do sistema. Se preferir visualizar no Viewer
+do RStudio, use `launch.browser = FALSE`. Argumentos adicionais em `...` são
+repassados a `shiny::runApp()` (por exemplo, `port = 3838`). O argumento `rap`
+deve ser um `rap_object` ou `NULL`.
 
 ```{=html}
 <div class="callout callout-warning">
-**Pacote shiny necessário:** `sus_rap_gui()` requer o pacote `shiny` (listado em Suggests). Instale com `install.packages("shiny")` antes de usar.
+<strong>Pacote shiny necessário:</strong> <code>sus_rap_gui()</code> requer o
+pacote <code>shiny</code> e aborta com orientação de instalação se ele não
+estiver disponível. Instale com <code>install.packages("shiny")</code> antes de
+usar.
 </div>
 ```
 
 ## A interface em três painéis
 
-A GUI é organizada em três painéis laterais que trabalham em conjunto:
+A GUI é organizada em três colunas que trabalham em conjunto:
 
 **Painel esquerdo — Parâmetros:**
 
-- Campo de texto para UF(s) separadas por vírgula (ex.: `SP, RJ, MG`)
-- Slider de intervalo de anos (2000–2024)
-- Dropdown para sistema DATASUS (`SIM-DO`, `SIH`, `SINAN`, `SIA`, `CNES`, `SINASC`)
-- Dropdown para unidade de agregação temporal (`day`, `week`, `month`, `quarter`, `year`)
-- Selector de idioma (`pt`, `en`, `es`)
-- Campo para diretório de saída
+- Campo de texto para UF(s) separadas por vírgula (ex.: `SP, RJ, MG`; padrão `SP`);
+- Slider de intervalo de anos (2000–2024; padrão derivado do `rap` ou 2019–2022);
+- Dropdown para sistema DATASUS (`SIM-DO`, `SIH`, `SINAN`, `SIA`, `CNES`, `SINASC`);
+- Dropdown para unidade de agregação temporal (`day`, `week`, `month`, `quarter`, `year`);
+- Selector de idioma (`pt`, `en`, `es`);
+- Campo para diretório de saída (padrão `resultados`);
+- Botões de ação.
 
-**Painel central — Pipeline:**
+**Painel central — Etapas do pipeline:**
 
-- Cards visuais, um por etapa do RAP, listando o nome da função e os argumentos configurados
-- Atualizado automaticamente conforme os parâmetros são alterados
+- Cartões estáticos, um por etapa do `rap_object` informado (ou das quatro etapas
+  padrão: `sus_data_import`, `sus_data_clean_encoding`, `sus_data_standardize`,
+  `sus_data_aggregate`), listando apenas o nome da função.
 
-**Painel direito — Console:**
+**Painel direito — Console e código:**
 
-- Log em tempo real com timestamps (`[HH:MM:SS] mensagem`)
-- Pré-visualização do código R que será executado
+- Log com marcações de tempo (`[HH:MM:SS] mensagem`);
+- Pré-visualização do código gerado.
+
+```{=html}
+<div class="callout callout-warning">
+<strong>Limitações atuais da GUI:</strong> na versão em desenvolvimento,
+<ul>
+<li>os botões de prévia e exportação chamam <code>sus_rap_export()</code> com
+<code>pipeline = quote(placeholder)</code>, de modo que o script exibido/exportado
+não reflete os parâmetros nem as etapas configuradas na interface;</li>
+<li>o botão <strong>Executar Pipeline</strong> chama
+<code>sus_rap_run(..., dry_run = TRUE)</code> e registra no log que a execução
+real deve ser feita no console R com <code>dry_run = FALSE</code> — ele não baixa
+dados;</li>
+<li>o dropdown de sistemas usa o rótulo genérico <code>"SINAN"</code>, enquanto
+<code>sus_data_import()</code> exige os subtipos (<code>"SINAN-DENGUE"</code>,
+<code>"SINAN-ZIKA"</code> etc.).</li>
+</ul>
+Para produzir o artefato final, prefira <code>sus_rap_export()</code>,
+<code>sus_rap_recipe()</code> ou <code>sus_rap_targets()</code> diretamente.
+</div>
+```
 
 ## Botões de ação
 
-| Botão | Ação |
+| Botão | Ação na versão atual |
 |---|---|
-| **Prévia do Código** | Exibe o código R equivalente no painel direito |
-| **Executar Pipeline** | Chama `sus_rap_run()` em modo `dry_run = FALSE` |
-| **Exportar RAP** | Salva o pipeline como script `.R` via `sus_rap_export()` |
-| **Salvar Receita YAML** | Salva o pipeline como receita `.yaml` via `sus_rap_recipe()` |
+| **Prévia do Código** | Gera prévia com `sus_rap_export(..., file_path = NULL)` a partir de `quote(placeholder)` |
+| **Executar Pipeline** | Chama `sus_rap_run()` em modo `dry_run = TRUE` e orienta a executar no console |
+| **Exportar RAP** | Salva um script `.R` via `sus_rap_export()` em `output_dir` (com a limitação acima) |
+| **Salvar Receita YAML** | Salva o `rap_object` montado na interface como `.yaml` via `sus_rap_recipe()` |
 
 ## Iniciar do zero
 
-Para criar um pipeline interativamente sem ponto de partida, passe `rap = NULL`:
+Para abrir a interface sem ponto de partida, passe `rap = NULL`:
 
 ```r
 # Lançar sem RAP pré-carregado
 sus_rap_gui(rap = NULL)
 ```
 
-A GUI inicializa com um template padrão (`SIM-DO`, SP, 2019–2022) que pode ser editado livremente.
-
-```{=html}
-<div class="callout callout-tip">
-**Dica de workflow:** Use a GUI para explorar combinações de parâmetros rapidamente, clique em "Prévia do Código" para ver o R gerado, copie-o para o seu script, e então refine com `sus_rap_export()` para o artefato final. Isso combina o melhor dos dois mundos: velocidade da GUI e rastreabilidade do script.
-</div>
-```
+A GUI inicializa com valores padrão (`SIM-DO`, UF `SP`, anos 2019–2022, unidade
+`month`, idioma `pt`), que podem ser editados livremente.
 
 ---
 
@@ -378,7 +450,10 @@ A GUI inicializa com um template padrão (`SIM-DO`, SP, 2019–2022) que pode se
 
 ## O que são addins do RStudio?
 
-Addins são extensões do RStudio IDE que aparecem no menu **Addins** (barra de ferramentas superior) e podem ser acionadas com um atalho de teclado ou via `Tools → Addins`. Eles executam funções R no contexto da sessão ativa, podendo interagir com o editor de código, o ambiente e o console.
+Addins são extensões do RStudio IDE que aparecem no menu **Addins** (barra de
+ferramentas superior) e podem ser acionadas com um atalho de teclado ou via
+`Tools → Addins`. Eles executam funções R no contexto da sessão ativa, podendo
+interagir com o editor de código, o ambiente e o console.
 
 O `climasus4r` registra dois addins no arquivo `inst/rstudio/addins.dcf`:
 
@@ -394,43 +469,57 @@ Binding: sus_rap_gui
 Interactive: true
 ```
 
-Após instalar o `climasus4r`, os addins ficam automaticamente disponíveis no menu **Addins** do RStudio — nenhuma configuração adicional é necessária.
+Após instalar o `climasus4r`, os addins ficam disponíveis no menu **Addins** do
+RStudio — nenhuma configuração adicional é necessária.
 
 ## Como usar `sus_rap_addin_export()`
 
-O fluxo de trabalho é intuitivo:
+O fluxo de trabalho é:
 
-1. Abra um script `.R` no RStudio com um pipeline `climasus4r`
-2. Selecione o código do pipeline com o cursor (do `sus_data_import()` até o último passo)
-3. Acesse **Addins → Exportar Pipeline como RAP**
-4. O addin captura o texto selecionado via `rstudioapi::getSourceEditorContext()`, faz o parse da expressão, e chama `sus_rap_export()` para criar um arquivo `.R` no mesmo diretório do script ativo
+1. Abra um script `.R` no RStudio com um pipeline `climasus4r`;
+2. Selecione o código do pipeline com o cursor (do `sus_data_import()` até o
+   último passo);
+3. Acesse **Addins → Exportar Pipeline como RAP**;
+4. O addin captura o texto selecionado via `rstudioapi::getSourceEditorContext()`,
+   faz o parse da expressão e chama `sus_rap_export()` para criar um arquivo `.R`
+   no mesmo diretório do script ativo.
 
-O arquivo exportado terá nome no formato `rap_YYYYMMDD_HHMMSS.R` e conterá o pipeline completo com metadados embutidos, bloco de parâmetros editável e validações.
+O arquivo exportado terá nome no formato `rap_YYYYMMDD_HHMMSS.R` e conterá o
+pipeline no formato do `sus_rap_export()` (com as mesmas limitações de API
+descritas no RAP 1; revise o script antes de executar).
 
 ## Exemplo de interação
 
 ```r
-# Código selecionado no editor:
-sus_data_import(uf = "SP", years = 2020:2022, system = "SIM-DO") |>
-  sus_data_clean_encoding() |>
-  sus_data_standardize() |>
-  sus_data_filter_cid(cid_group = "respiratory") |>
-  sus_data_aggregate(by = "month")
+# Código selecionado no editor (use %>% na captura do RAP)
+sus_data_import(uf = "SP", year = 2020:2022, system = "SIM-DO") %>%
+  sus_data_clean_encoding() %>%
+  sus_data_standardize() %>%
+  sus_data_filter_cid(disease_group = "respiratory") %>%
+  sus_data_aggregate(time_unit = "month")
 
 # Após acionar o addin → cria: ./rap_20260618_103045.R
-#> [Dialogo RStudio] Pipeline exportado com sucesso:
-#>   /home/usuario/analises/rap_20260618_103045.R
+#> [Diálogo RStudio] climasus4r RAP Addin
+#> Pipeline exportado com sucesso:
+#>  /home/usuario/analises/rap_20260618_103045.R
 ```
 
 ```{=html}
 <div class="callout callout-tip">
-**Dica:** O addin funciona apenas dentro do RStudio IDE. Para uso em linha de comando ou VS Code, use `sus_rap_export()` diretamente (ver RAP Tutorial 1).
+<strong>Dica:</strong> O addin funciona apenas dentro do RStudio IDE e requer o
+pacote <code>rstudioapi</code>. Para uso em linha de comando ou VS Code, use
+<code>sus_rap_export()</code> diretamente (ver RAP 1).
 </div>
 ```
 
 ```{=html}
 <div class="callout callout-note">
-**Seleção parcial:** O addin espera que o código selecionado seja uma expressão R válida (com pipe `|>` ou `%>%`). Se a seleção não for parseável, uma caixa de diálogo informará o erro. Selecione apenas as linhas do pipeline, sem comentários no meio.
+<strong>Seleção e pipe:</strong> o addin faz <code>parse(text = selecao)[[1L]]</code>
+e espera uma única expressão R válida. Use <code>%&gt;%</code> no código
+selecionado: com o pipe nativo <code>|&gt;</code>, o interpretador transforma a
+expressão em chamadas aninhadas antes do parse e o extrator atual só reconhece a
+etapa mais externa. Se a seleção não for parseável, uma caixa de diálogo
+informará o erro; selecione apenas as linhas do pipeline.
 </div>
 ```
 
@@ -440,27 +529,43 @@ sus_data_import(uf = "SP", years = 2020:2022, system = "SIM-DO") |>
 
 ## O problema que ele resolve
 
-Configurar um projeto de análise reprodutível do zero envolve uma série de decisões repetitivas: criar a estrutura de diretórios, configurar o `renv` para capturar dependências, escrever o `_targets.R` com a lógica do pipeline, criar o relatório Quarto, adicionar o `.gitignore` correto... `sus_rap_template()` automatiza tudo isso em uma única chamada.
+Configurar um projeto de análise reprodutível do zero envolve decisões
+repetitivas: criar a estrutura de diretórios, configurar o `renv` para capturar
+dependências, escrever o `_targets.R` com a lógica do pipeline, criar o
+relatório Quarto, adicionar o `.gitignore` correto... `sus_rap_template()`
+automatiza tudo isso em uma única chamada.
 
-## Criando um projeto SINAN para análise de dengue no Amazonas
+## Criando um projeto SINAN-DENGUE para análise de dengue no Amazonas
 
 ```r
 sus_rap_template(
   path                   = "~/projetos",
   name                   = "dengue_am",
-  system                 = "SINAN",
+  system                 = "SINAN-DENGUE",
   include_renv           = TRUE,
   include_targets        = TRUE,
   include_quarto         = TRUE,
   include_github_actions = FALSE,
   lang                   = "pt"
 )
-#> -- Criando projeto RAP: dengue_am --
-#> i Estrutura de diretorios criada.
-#> i _targets.R e run.R criados.
-#> i analysis.qmd criado.
-#> i renv inicializado.
-#> v Projeto 'dengue_am' pronto em ~/projetos/dengue_am
+#> Criando projeto RAP: dengue_am
+#> ℹ Estrutura de diretorios criada.
+#> ℹ _targets.R e run.R criados.
+#> ℹ analysis.qmd criado.
+#> ℹ renv inicializado.
+#> ✔ Projeto 'dengue_am' pronto em ~/projetos/dengue_am
+```
+
+```{=html}
+<div class="callout callout-warning">
+<strong>Código de sistema válido:</strong> <code>system</code> é gravado
+diretamente no template e não é validado pela função. Use um código aceito por
+<code>sus_data_import()</code>, como <code>"SIM-DO"</code>,
+<code>"SINAN-DENGUE"</code> ou <code>"SIH-RD"</code>. O valor genérico
+<code>"SINAN"</code> não é válido para importação. Sistemas mensais (SIH, SIA,
+CNES) também exigem o argumento <code>month</code> na chamada de importação, que
+precisa ser adicionado manualmente ao template gerado.
+</div>
 ```
 
 ## Estrutura gerada
@@ -468,13 +573,13 @@ sus_rap_template(
 ```
 dengue_am/
 |-- _targets.R          # pipeline targets (gerado automaticamente)
-|-- run.R               # executor: source + tar_make()
-|-- analysis.qmd        # relatorio Quarto parametrizado
+|-- run.R               # executor: targets::tar_make()
+|-- analysis.qmd        # relatório Quarto parametrizado
 |-- R/
-|   `-- functions.R     # funcoes auxiliares do projeto
+|   `-- functions.R     # funções auxiliares do projeto
 |-- data/               # dados brutos (git-ignorado)
 |-- output/             # resultados (git-ignorado)
-|-- renv/               # snapshot de dependencias
+|-- renv/               # biblioteca renv (quando include_renv = TRUE)
 |-- renv.lock
 |-- .gitignore
 `-- README.md
@@ -486,13 +591,13 @@ Cada arquivo cumpre um papel claro na arquitetura RAP:
 |---|---|
 | `_targets.R` | Define o grafo de dependências do pipeline |
 | `run.R` | Entrada única de execução: `targets::tar_make()` |
-| `analysis.qmd` | Relatório parametrizado que carrega os resultados do `_targets` |
+| `analysis.qmd` | Relatório parametrizado que carrega resultados do `_targets` |
 | `R/functions.R` | Funções auxiliares específicas do projeto |
 | `data/` | Dados brutos (nunca commitados no git) |
 | `output/` | Resultados computados (nunca commitados no git) |
-| `renv.lock` | Snapshot exato das versões dos pacotes |
+| `renv.lock` | Snapshot exato das versões dos pacotes (quando `include_renv = TRUE`) |
 
-## Trecho do `_targets.R` gerado
+## Trecho do `_targets.R` gerado (com os nomes de argumento ajustados)
 
 ```r
 # _targets.R  - Generated by climasus4r::sus_rap_template()
@@ -502,59 +607,83 @@ library(targets)
 library(climasus4r)
 
 list(
+  # -- Parameters ----------------------------------------------------------
   tar_target(params, list(
-    uf         = "AM",   # edit: UF code(s)
-    years      = 2019:2021,
-    system     = "SINAN",
+    uf         = "SP",   # edit: UF code(s)
+    years      = 2019:2021,  # edit: year range
+    system     = "SINAN-DENGUE",
     time_unit  = "month",
+    output_dir = "output",
     lang       = "pt"
   )),
 
+  # -- Import ---------------------------------------------------------------
   tar_target(raw_data,
     sus_data_import(
       uf       = params$uf,
-      years    = params$years,
+      year     = params$years,   # API atual: year, não years
       system   = params$system,
       parallel = TRUE,
       lang     = params$lang
     )
   ),
 
+  # -- Clean & standardise --------------------------------------------------
   tar_target(clean_data,
     raw_data |>
       sus_data_clean_encoding(lang = params$lang) |>
       sus_data_standardize(lang = params$lang)
   ),
 
+  # -- Aggregate ------------------------------------------------------------
   tar_target(agg_data,
     clean_data |>
-      sus_data_aggregate(by = params$time_unit, lang = params$lang)
+      sus_data_aggregate(time_unit = params$time_unit, lang = params$lang)
   ),
 
+  # -- Quality control ------------------------------------------------------
   tar_target(qc_report,
     sus_data_quality_report(clean_data, lang = params$lang)
   ),
 
-  # ... etapas adicionais
   NULL
 )
 ```
 
 ```{=html}
+<div class="callout callout-warning">
+<strong>Revise o arquivo gerado:</strong> na versão atual,
+<code>sus_rap_template()</code> ainda escreve <code>years = params$years</code> na
+chamada a <code>sus_data_import()</code> e <code>by = params$time_unit</code> na
+chamada a <code>sus_data_aggregate()</code>. Após criar o projeto, ajuste essas
+linhas para <code>year = params$years</code> e
+<code>time_unit = params$time_unit</code>, como no trecho acima, antes de
+executar <code>targets::tar_make()</code>. O template também grava o relatório
+<code>analysis.qmd</code> com parâmetros padrão (<code>uf = "SP"</code>,
+<code>years = "2019:2021"</code>) que você pode editar.
+</div>
+```
+
+```{=html}
 <div class="callout callout-tip">
-**Dica:** Após criar o projeto, edite o campo `uf` e o intervalo `years` no bloco `tar_target(params, ...)` no topo do `_targets.R`. Em seguida, execute `targets::tar_make()` a partir do diretório do projeto para rodar o pipeline completo.
+<strong>Dica:</strong> Após criar o projeto, edite o campo <code>uf</code> e o
+intervalo <code>years</code> no bloco <code>tar_target(params, ...)</code> no topo
+do <code>_targets.R</code> e ajuste os nomes de argumento indicados. Em seguida,
+execute <code>targets::tar_make()</code> a partir do diretório do projeto para
+rodar o pipeline completo.
 </div>
 ```
 
 ## Integração contínua com GitHub Actions
 
-Para projetos que precisam de execução automatizada — por exemplo, atualização mensal de um painel epidemiológico — use `include_github_actions = TRUE`:
+Para projetos que precisam de execução automatizada — por exemplo, atualização
+mensal de um painel epidemiológico — use `include_github_actions = TRUE`:
 
 ```r
 sus_rap_template(
   path                   = "~/projetos",
   name                   = "dengue_am_ci",
-  system                 = "SINAN",
+  system                 = "SINAN-DENGUE",
   include_github_actions = TRUE
 )
 ```
@@ -593,11 +722,16 @@ jobs:
           path: output/
 ```
 
-O workflow é acionado em cada push para `main` e também pode ser disparado manualmente via `workflow_dispatch`. Os resultados são disponibilizados como artefato de build no GitHub Actions.
+O workflow é acionado em cada push para `main` e também pode ser disparado
+manualmente via `workflow_dispatch`. Os resultados são disponibilizados como
+artefato de build no GitHub Actions.
 
 ```{=html}
 <div class="callout callout-note">
-**Dados sensíveis:** O diretório `data/` está no `.gitignore` gerado automaticamente. Nunca commite dados brutos do DATASUS em repositórios públicos. Para pipelines com CI/CD, considere armazenar os dados em um bucket S3 ou equivalente e recuperá-los na etapa de CI.
+<strong>Dados sensíveis:</strong> O diretório <code>data/</code> está no
+<code>.gitignore</code> gerado automaticamente. Nunca commite dados brutos do
+DATASUS em repositórios públicos. Para pipelines com CI/CD, considere armazenar
+os dados em um bucket S3 ou equivalente e recuperá-los na etapa de CI.
 </div>
 ```
 
@@ -605,22 +739,26 @@ O workflow é acionado em cada push para `main` e também pode ser disparado man
 
 ```r
 sus_rap_template(
-  path                   = "~/projetos",  # diretório pai (obrigatório)
-  name                   = "meu_projeto", # nome do projeto/diretório (obrigatório)
-  system                 = "SIM-DO",      # sistema DATASUS para o template
-  include_renv           = TRUE,          # inicializar renv?
-  include_targets        = TRUE,          # criar _targets.R e run.R?
-  include_quarto         = TRUE,          # criar analysis.qmd?
-  include_github_actions = FALSE,         # criar .github/workflows/rap.yml?
-  lang                   = "pt"           # idioma dos comentários gerados
+  path                   = "~/projetos",     # diretório pai (obrigatório)
+  name                   = "meu_projeto",    # nome do projeto/diretório (obrigatório)
+  system                 = "SIM-DO",         # sistema DATASUS para o template
+  include_renv           = TRUE,             # inicializar renv? (requer renv)
+  include_targets        = TRUE,             # criar _targets.R e run.R?
+  include_quarto         = TRUE,             # criar analysis.qmd?
+  include_github_actions = FALSE,            # criar .github/workflows/rap.yml?
+  lang                   = "pt"              # idioma dos comentários e mensagens
 )
 ```
+
+**Retorno:** invisivelmente, o caminho do diretório do projeto criado.
 
 ---
 
 # Fluxo Colaborativo Completo
 
-As cinco funções deste tutorial são projetadas para trabalhar em conjunto. O diagrama a seguir ilustra um fluxo completo: da criação do pipeline até a reprodução por outro analista.
+As funções deste tutorial são projetadas para trabalhar em conjunto. O diagrama
+a seguir ilustra um fluxo completo: da criação do pipeline até a reprodução por
+outro analista.
 
 ```{=html}
 <div class="workflow-container">
@@ -644,11 +782,11 @@ As cinco funções deste tutorial são projetadas para trabalhar em conjunto. O 
 
 | Função | Entrada | Saída | Caso de uso principal |
 |---|---|---|---|
-| `sus_rap_recipe()` | `rap_object` | arquivo `.yaml` | Compartilhar pipeline compacto com colegas |
-| `sus_rap_from_recipe()` | arquivo `.yaml` | `rap_object` | Importar e opcionalmente reexecutar |
-| `sus_rap_gui()` | `rap_object` ou NULL | Shiny app | Interface visual para não-programadores |
-| `sus_rap_addin_export()` | seleção no editor RStudio | arquivo `.R` | Fluxo rápido dentro do IDE |
-| `sus_rap_template()` | parâmetros de configuração | diretório de projeto | Scaffolding de novo projeto reprodutível |
+| `sus_rap_recipe()` | `rap_object` | caminho do arquivo `.yaml` (invisível) | Compartilhar pipeline compacto com colegas |
+| `sus_rap_from_recipe()` | arquivo `.yaml` | `rap_object` ou resultado do pipeline (se `execute = TRUE`) | Importar e opcionalmente reexecutar |
+| `sus_rap_gui()` | `rap_object` ou `NULL` | executa um app Shiny (sem retorno) | Interface visual para explorar parâmetros |
+| `sus_rap_addin_export()` | seleção no editor RStudio | arquivo `.R` (efeito colateral) | Fluxo rápido dentro do IDE |
+| `sus_rap_template()` | parâmetros de configuração | caminho do diretório do projeto (invisível) | Scaffolding de novo projeto reprodutível |
 
 ```{=html}
 <div class="callout callout-tip">
@@ -666,21 +804,21 @@ As cinco funções deste tutorial são projetadas para trabalhar em conjunto. O 
 
 # Referências
 
-- Marwick B, Boettiger C, Mullen L (2018). Packaging data analytical work reproducibly using R (and friends). *The American Statistician*, 72(1), 80–88.
+- Marwick B, Boettiger C, Mullen L (2018). Packaging data analytical work reproducibly using R (and friends). *The American Statistician*, 72(1), 80–88. <https://doi.org/10.1080/00031305.2017.1375986>
 
-- UK Government Data Science (2022). Reproducible Analytical Pipelines (RAP) Strategy. Cabinet Office. Disponível em: <https://www.gov.uk/government/publications/better-broader-safer-using-health-data-for-research-and-analysis>.
+- UK Government Data Science (2022). *Reproducible Analytical Pipelines (RAP) Strategy*. Cabinet Office, His Majesty's Government. <https://analysisfunction.civilservice.gov.uk/support/reproducible-analytical-pipelines/>
 
-- Wilson G et al. (2017). Good enough practices in scientific computing. *PLOS Computational Biology*, 13(6), e1005510.
+- Wilson G, Bryan J, Cranston K, Kitzes J, Nederbragt L, Teal TK (2017). Good enough practices in scientific computing. *PLOS Computational Biology*, 13(6), e1005510. <https://doi.org/10.1371/journal.pcbi.1005510>
 
 ---
 
 **Navegação:**
-[Anterior: RAP 2 - Pipelines com targets](rap-02-targets.html) | [Todos os tutoriais](tutorials.html)
+[Anterior: RAP 2 — Pipelines com targets](rap-02-targets.html) | [Todos os tutoriais](tutorials.html)
 
 ```{=html}
 <div style="text-align: center; margin-top: 3rem; padding-top: 2rem; border-top: 2px solid #e1e1e1;">
 
-<p><strong>climasus4r</strong> · Análise integrada saúde-clima-ambiente no Brasil</p>
+<p><strong>climasus4r</strong> · Análise integrada saúde–clima–ambiente no Brasil</p>
 
 <p>Encontrou um problema ou tem sugestões para este tutorial?</p>
 

@@ -63,12 +63,18 @@ COR_ACENTO     <- "#EF6C00"
 
 ANOS <- 2014:2019
 
-# Municipios da RMSP por nome (argumento city de sus_data_filter_demographics).
-# A funcao resolve nomes para codigos IBGE 7 digitos internamente, com
-# tolerancia a acentos e variantes graficas.
-RMSP_CIDADES <- c(
-  "Sao Paulo", "Guarulhos", "Sao Bernardo do Campo",
-  "Santo Andre", "Osasco", "Maua", "Carapicuiba", "Diadema"
+# Municipios da RMSP por codigo IBGE de 7 digitos (argumento municipality_code
+# de sus_data_filter_demographics), os mesmos usados no .Rmd. A funcao expande
+# para o formato de 6 digitos do DATASUS internamente.
+RMSP_CODIGOS <- c(
+  "3550308",  # Sao Paulo
+  "3518800",  # Guarulhos
+  "3548708",  # Sao Bernardo do Campo
+  "3547809",  # Santo Andre
+  "3534401",  # Osasco
+  "3529401",  # Maua
+  "3510609",  # Carapicuiba
+  "3513801"   # Diadema
 )
 
 
@@ -104,8 +110,7 @@ ENTRADA <- file.path("vignettes-pt", "dados", "caso_padronizado.rds")
   sexo  <- sample(c("Masculino", "Feminino"), n, replace = TRUE)
 
   # Municipios da Regiao Metropolitana de Sao Paulo (codigos IBGE 7 digitos).
-  munis_rmsp <- c("3550308", "3548708", "3509502", "3548500",
-                  "3547809", "3530607", "3534401", "3505708")
+  munis_rmsp <- RMSP_CODIGOS
   muni <- sample(munis_rmsp, n, replace = TRUE)
 
   datas <- as.Date("2014-01-01") + sample(0:(6 * 365), n, replace = TRUE)
@@ -255,21 +260,44 @@ n_cardio <- if (!is.null(cardio)) nrow(dplyr::as_tibble(cardio)) else NA_integer
 # =============================================================================
 # Encadeamos o recorte demografico sobre o subconjunto respiratorio: faixa
 # etaria 60+ (age_range = c(60, Inf)). O argumento age_range exige a coluna
-# age_years, criada na padronizacao/criacao de variaveis. Tambem ilustramos o
-# recorte espacial por municipio usando o argumento 'city' (nomes de municipo),
-# que substitui 'municipality_code' e resolve internamente para codigos IBGE.
+# age_years, que o sus_data_standardize() nao cria: se ausente, derivamos a idade
+# com sus_data_create_variables() (sem calendario/clima) antes do filtro.
+# O recorte espacial usa municipality_code (codigos IBGE 7 digitos da RMSP).
 message(">> Bloco 3: filtrando demografia (idosos 60+, RMSP)...")
+
+.garantir_age_years <- function(d) {
+  if (is.null(d)) return(NULL)
+  if (!"age_years" %in% names(dplyr::as_tibble(d))) {
+    d <- sus_data_create_variables(
+      d,
+      create_age_groups    = TRUE,
+      create_calendar_vars = FALSE,
+      create_climate_vars  = FALSE,
+      backend              = "tibble",
+      lang                 = "pt",
+      verbose              = FALSE
+    )
+  }
+  d
+}
+
+resp_idade   <- tryCatch(.garantir_age_years(resp), error = function(e) {
+  message("   preparo de age_years (resp) falhou: ", conditionMessage(e)); NULL
+})
+cardio_idade <- tryCatch(.garantir_age_years(cardio), error = function(e) {
+  message("   preparo de age_years (cardio) falhou: ", conditionMessage(e)); NULL
+})
 
 resp_idosos <- tryCatch(
   sus_data_filter_demographics(
-    df           = resp,
-    age_range    = c(60, Inf),   # idosos: 60 anos ou mais
-    city         = RMSP_CIDADES, # recorte espacial: RMSP por nome de municipio
-    drop_ignored = FALSE,        # TRUE removeria sexo/raca ignorados
-    backend      = "tibble",
-    use_cache    = TRUE,
-    lang         = "pt",
-    verbose      = TRUE
+    df                = resp_idade,
+    age_range         = c(60, Inf),     # idosos: 60 anos ou mais
+    municipality_code = RMSP_CODIGOS,   # recorte espacial: RMSP
+    drop_ignored      = FALSE,          # TRUE removeria sexo/raca ignorados
+    backend           = "tibble",
+    use_cache         = TRUE,
+    lang              = "pt",
+    verbose           = TRUE
   ),
   error = function(e) {
     message("   filtro demografico falhou: ", conditionMessage(e)); NULL
@@ -278,13 +306,13 @@ resp_idosos <- tryCatch(
 
 cardio_idosos <- tryCatch(
   sus_data_filter_demographics(
-    df        = cardio,
-    age_range = c(60, Inf),
-    city      = RMSP_CIDADES,
-    backend   = "tibble",
-    use_cache = TRUE,
-    lang      = "pt",
-    verbose   = TRUE
+    df                = cardio_idade,
+    age_range         = c(60, Inf),
+    municipality_code = RMSP_CODIGOS,
+    backend           = "tibble",
+    use_cache         = TRUE,
+    lang              = "pt",
+    verbose           = TRUE
   ),
   error = function(e) {
     message("   filtro demografico (cardio) falhou: ", conditionMessage(e)); NULL
@@ -386,7 +414,8 @@ save_fig(p_comp, "filt_resp_vs_cardio", width = 8, height = 5)
 message(">> Bloco 7: figura da distribuicao etaria antes/depois do recorte 60+...")
 
 p_idade <- tryCatch({
-  resp_df <- dplyr::as_tibble(resp)
+  # Usa resp_idade (resp com age_years derivada no Bloco 3, se necessario).
+  resp_df <- dplyr::as_tibble(if (!is.null(resp_idade)) resp_idade else resp)
   if (!"age_years" %in% names(resp_df)) stop("coluna age_years ausente")
 
   base_idade <- resp_df |>
@@ -473,12 +502,15 @@ if (!is.null(p_serie)) {
 # os carregue como ponto de partida.
 message(">> Bloco 9: salvando a base filtrada para o proximo tutorial...")
 
+# Preservamos os objetos climasus_df (com sus_meta: requested, municipalities,
+# stage, history) para que o Tutorial 4 herde o periodo e os municipios do
+# estudo em sus_data_aggregate(complete_dates = TRUE).
 caso_filtrado <- list(
-  respiratorio   = if (!is.null(resp_idosos))   dplyr::as_tibble(resp_idosos)   else NULL,
-  cardiovascular = if (!is.null(cardio_idosos)) dplyr::as_tibble(cardio_idosos) else NULL,
+  respiratorio   = resp_idosos,
+  cardiovascular = cardio_idosos,
   meta = list(
     uf            = "SP",
-    recorte       = "RMSP (nomes de municipio via argumento city)",
+    recorte       = "RMSP (codigos IBGE de 7 digitos via municipality_code)",
     anos          = ANOS,
     faixa_etaria  = "60+",
     grupos_cid    = c(respiratorio = "J00-J99", cardiovascular = "I00-I99"),

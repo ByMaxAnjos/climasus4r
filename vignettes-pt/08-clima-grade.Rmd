@@ -83,12 +83,14 @@ tbl_ou_nota <- function(path, nota, caption = NULL) {
 # Objetivo
 
 Ao final deste tutorial você será capaz de **integrar dados climáticos e
-ambientais em grade** (sensoriamento remoto e reanálise) à sua série de saúde:
-importar o **ERA5-Land** (~10 km) com `sus_grid_era5()` e agregá-lo a polígonos
-municipais; conhecer a família completa `sus_grid_*` (precipitação CHIRPS,
-focos de queimada, secas PDSI/SMVI, desmatamento PRODES e poluição
-CAMS/GHAP/MERRA-2); e derivar **indicadores climáticos para epidemiologia**:
-anomalias (`sus_climate_anomaly()`), índices bioclimáticos
+ambientais em grade** (sensoriamento remoto, reanálise e interpolação de
+estações) à sua série de saúde: importar o **ERA5-Land** (~10 km) com
+`sus_grid_era5()` e agregá-lo a polígonos municipais; conhecer a família
+completa `sus_grid_*` (precipitação CHIRPS, interpolação BR-DWGD, focos de
+queimada, secas PDSI/SMVI, desmatamento PRODES, poluição CAMS/GHAP/MERRA-2,
+altura de dossel Meta/WRI e a classificação climática de Köppen); e derivar
+**indicadores climáticos para epidemiologia**: anomalias
+(`sus_climate_anomaly()`), índices bioclimáticos
 (`sus_climate_compute_indicators()`), ondas de calor
 (`sus_climate_compute_heatwaves()` + `sus_climate_plot_heatwaves()`) e os
 índices de seca **SPI** (`sus_climate_compute_spi()`) e **SPEI**
@@ -97,8 +99,8 @@ anomalias (`sus_climate_anomaly()`), índices bioclimáticos
 Esta é a **oitava etapa** do pipeline: enquanto o Tutorial 7 construiu a
 exposição climática a partir de **estações** INMET (medições pontuais), aqui
 construímos uma exposição **alternativa e complementar em grade** — cobertura
-espacial contínua, sem lacunas de observação — que alimentará o modelo DLNM do
-Tutorial 9.
+espacial contínua, sem lacunas de amostragem pontual — que alimentará o modelo
+DLNM do Tutorial 9.
 
 # Contexto científico
 
@@ -108,30 +110,65 @@ Uma estação meteorológica mede o clima em um **ponto**; um produto em grade
 representa o valor **médio de um pixel** (uma célula de área fixa). O
 **ERA5-Land** (Muñoz-Sabater et al., 2021) é uma **reanálise**: um modelo
 físico de superfície terrestre alimentado por observações, que produz campos
-horários contínuos desde 1950 em resolução de ~0,1° (**~10 km** no equador).
-Para o Brasil, o projeto *ERA5-Land Daily Aggregates for Latin America*
-(Saldanha, Zenodo, CC-BY 4.0) disponibiliza agregados **diários** prontos, sem
-chave de API — é essa a fonte usada por `sus_grid_era5()`.
+horários contínuos desde 1950 em resolução de ~0,1° (**~10 km** na latitude do
+Brasil). Para o Brasil, o projeto *ERA5-Land Daily Aggregates for Latin
+America* (Saldanha, Zenodo, CC-BY 4.0) disponibiliza agregados **diários**
+prontos, de 1950 a 2025, sem chave de API — é essa a fonte usada por
+`sus_grid_era5()`.
 
-Três cuidados de quem trabalha com sensoriamento remoto/reanálise:
+Outras duas fontes de referência completam o quadro:
 
-1. **Resolução e representatividade.** Um pixel de ~10 km é uma média areal:
-   suaviza extremos locais (ilhas de calor urbanas, microclimas de vale) que
-   uma estação pontual captura. Em contrapartida, cobre municípios **sem
-   estação** e não tem dados faltantes. Para um município extenso como São
-   Paulo (~1.500 km²), dezenas de pixels são agregados ao polígono — o
-   `climasus4r` faz isso com média **ponderada pela área** de interseção
-   (via `exactextractr`), o que evita viés de borda.
-2. **Unidades físicas.** Os arquivos NetCDF originais vêm em unidades do
-   sistema internacional: temperatura em **Kelvin** (conversão K → °C:
-   subtrair 273,15), precipitação em **metros** (m → mm: multiplicar por
-   1.000) e pressão em **Pa** (Pa → hPa: dividir por 100). `sus_grid_era5()`
-   aplica essas conversões automaticamente e entrega colunas canônicas
-   (`tair_dry_bulb_c`, `rainfall_mm`, ...).
-3. **Validação cruzada.** Reanálise não substitui observação: o recomendado é
-   comparar a série de grade com a estação INMET mais próxima (Tutorial 7)
-   antes de escolher a exposição do modelo — diferenças sistemáticas (viés)
-   são esperadas e documentáveis.
+- **BR-DWGD** (Xavier et al., 2022; versões 3.2.3 e 3.2.4, 1961–2025,
+  ~0,1°): grade diária **interpolada a partir de estações** meteorológicas
+  brasileiras, com temperatura máxima, mínima, precipitação, umidade relativa,
+  vento, radiação e evapotranspiração de referência. Como é uma interpolação de
+  estações, e não uma reanálise, **não deve ser misturada com o ERA5-Land na
+  mesma série** temporal.
+- **CHIRPS** (Funk et al., 2015; 0,05°, **~5 km**, 1981–presente): precipitação
+  diária/mensal/anual que combina satélite e estações. A versão 2.0 é a padrão,
+  mas o CHC anunciou produção da v2.0 somente até 2026; a v3.0 já está
+  disponível para dados diários e mensais. As duas versões produzem valores
+  diferentes e **não devem ser misturadas na mesma série**.
+
+Três cuidados de quem trabalha com sensoriamento remoto e reanálise:
+
+1. **Resolução e representatividade espacial.** Um pixel de ~10 km (cerca de
+   100 km²) é uma média areal: suaviza extremos locais (ilhas de calor urbanas,
+   microclimas de vale e encostas) que uma estação pontual captura. Em
+   contrapartida, cobre municípios **sem estação** e raramente apresenta
+   lacunas. Para um município extenso como São Paulo (~1.521 km²), cerca de
+   15 células são agregadas ao polígono — o `climasus4r` faz isso com média
+   **ponderada pela área** de interseção (via `exactextractr`), o que evita
+   viés de borda. Após reprojetar os polígonos para o CRS do raster (WGS 84,
+   EPSG:4326, nos produtos usados aqui), a ponderação usa a fração de cada
+   célula dentro do município. Ainda assim, a média municipal **não** representa
+   a exposição no interior de cada bairro nem o efeito de ilha de calor urbana.
+2. **Unidades físicas e conversões.** Os arquivos NetCDF originais do
+   ERA5-Land vêm em unidades do sistema internacional: temperatura em
+   **Kelvin** (K → °C: subtrair 273,15), precipitação em **metros** de água
+   equivalente (m → mm: multiplicar por 1.000) e pressão em **Pa** (Pa → hPa:
+   dividir por 100). `sus_grid_era5()` aplica essas conversões automaticamente
+   e entrega colunas canônicas (`tair_dry_bulb_c`, `rainfall_mm`,
+   `patm_hpa`, ...). O BR-DWGD já é distribuído em °C, mm, %, m/s, MJ/m²/dia e
+   mm/dia; o CHIRPS, em mm/dia, mm/mês ou mm/ano (valor -9999 convertido em
+   `NA`). Os poluentes usam µg/m³ (CAMS e GHAP, exceto CO em ppm na CAMS),
+   AOD adimensional e SO₂ em µg/m³ no MERRA-2.
+3. **Validação cruzada e viés.** Reanálise ou interpolação não substituem a
+   observação: recomenda-se comparar a série de grade com a estação INMET mais
+   próxima (Tutorial 7) antes de escolher a exposição do modelo. Diferenças
+   sistemáticas (**viés** médio), erro quadrático médio (RMSE) e correlação são
+   esperados e devem ser documentados — sobretudo para chuva convectiva,
+   temperatura urbana e municípios com relevo acidentado. Lembre que a estação
+   representa um ponto (frequentemente em área urbana ou aeroporto) e o pixel
+   representa uma média areal; parte da diferença é de **representatividade
+   espacial**, não apenas erro do produto.
+4. **Fuso horário e datas.** Os agregados diários do ERA5-Land seguem o
+   calendário UTC do produto original, e o pacote não os converte para hora
+   local. No Brasil (UTC−3, UTC−4 no oeste), eventos próximos à meia-noite
+   podem ser atribuídos ao dia anterior ou seguinte em relação ao dia civil
+   local. Para séries diárias agregadas a município, registre essa aproximação
+   como limitação; para exposições agudas, avalie a sensibilidade a uma janela
+   de ±1 dia.
 
 ## Dos campos brutos aos indicadores epidemiológicos
 
@@ -151,38 +188,72 @@ A literatura de clima-saúde raramente usa a temperatura bruta diretamente:
   uma única medida de estresse térmico humano.
 
 > **Caso condutor.** Seguimos com **temperatura e desfechos de saúde em idosos
-> (60+) na RM de São Paulo, 2014–2019**. Neste tutorial importamos o ERA5-Land
-> para o município de São Paulo e derivamos anomalias, ondas de calor e
-> SPI/SPEI. O resultado (`caso_clima_grade.rds`) entra no Tutorial 9 como
-> exposição alternativa/complementar à de estação (`caso_clima_estacao.rds`,
-> Tutorial 7).
+> (60+) na RM de São Paulo, 2014–2019**. A série de saúde do Tutorial 4 cobre
+> cinco municípios da RMSP; neste tutorial, para manter o exemplo leve, importamos
+> o ERA5-Land apenas para o município de São Paulo e derivamos anomalias, ondas
+> de calor e SPI/SPEI. O resultado (`caso_clima_grade.rds`) entra no Tutorial 9
+> como exposição alternativa/complementar à de estação
+> (`caso_clima_estacao.rds`, Tutorial 7).
 
 # Dados utilizados
 
 | Fonte | Função | Resolução | Variáveis | Papel no caso |
 |-------|--------|-----------|-----------|---------------|
-| ERA5-Land (Zenodo) | `sus_grid_era5()` | ~10 km, diária | Tmédia, Tmáx, Tmín, precipitação | Exposição de grade principal |
-| Série de saúde (T4) | `dados/caso_serie.rds` | Município × dia | Óbitos J00–J99/I00–I99, 60+ | Esqueleto temporal/espacial |
+| ERA5-Land (Zenodo; Saldanha) | `sus_grid_era5()` | ~10 km (~0,1°), diária, 1950–2025 | Tmédia, Tmáx, Tmín, precipitação | Exposição de grade principal |
+| BR-DWGD v3.2.3 / v3.2.4 | `sus_grid_brdwgd()` | ~10 km (~0,1°), municipal diária, 1961–2025 | Tmáx, Tmín, Tmédia (derivada), chuva, UR, vento, radiação, ETo | Alternativa observacional interpolada |
+| Série de saúde (T4) | `dados/caso_serie.rds` | Município × dia | Óbitos J00–J99/I00–I99, 60+ | Esqueleto temporal/espacial (5 municípios da RMSP; filtro para São Paulo) |
 
-Entrada encadeada: `dados/caso_serie.rds` (Tutorial 4). Saída:
+Entrada encadeada: `dados/caso_serie.rds` (Tutorial 4). O arquivo é uma
+**lista** com `serie_diaria` (diária, por município), `serie_municipio`
+(mensal), `serie_mensal_faixa` e `meta`; a série diária tem as colunas `date`,
+`codigo_municipio_residencia` e `n_obitos`, sem `code_muni`. Saída:
 `dados/caso_clima_grade.rds` (lista com a série diária ERA5-Land, a série
-saúde+clima alinhada, SPI/SPEI mensais e os eventos de onda de calor).
+saúde+clima alinhada pelo pacote, SPI/SPEI mensais e os eventos de onda de
+calor).
 
 A família `sus_grid_*` cobre outras fontes ambientais com a **mesma
-gramática** (anos/meses, `municipalities` como objeto `sf`, agregação por
-pixel→polígono, cache):
+gramática** (anos/meses, `municipalities` como objeto `sf` ou como os próprios
+dados de saúde, agregação pixel→polígono, cache, `time_unit`):
 
-| Função | Fonte | Tema |
-|--------|-------|------|
-| `sus_grid_chirps()` | CHIRPS (0,05°) | Precipitação (Funk et al., 2015) |
-| `sus_grid_fires()` | INPE/Queimadas | Focos de calor |
-| `sus_grid_pdsi()` | PDSI | Seca (índice de Palmer) |
-| `sus_grid_smvi()` | SMVI | Seca-relâmpago (umidade do solo) |
-| `sus_grid_prodes()` | PRODES/TerraBrasilis | Desmatamento |
-| `sus_grid_pollution_cams()` | CAMS/Copernicus | Poluição do ar (reanálise) |
-| `sus_grid_pollution_ghap()` | GHAP | PM2.5 em alta resolução |
-| `sus_grid_pollution_merra2()` | MERRA-2/NASA | Aerossóis e poluentes |
-| `sus_grid_join()` | — | Junta grades à base de saúde por `code_muni` × `date` |
+| Função | Fonte | Tema / notas |
+|--------|-------|--------------|
+| `sus_grid_era5()` | ERA5-Land/Zenodo | Reanálise diária 1950–2025, ~10 km (`type = "era5_land"`); `time_unit`, `parallel/workers` |
+| `sus_grid_brdwgd()` | BR-DWGD v3.2.3/v3.2.4 (Xavier et al., 2022) | Interpolação de estações, municipal diária 1961–2025, ~0,1°; `type = "brdwgd"`; não misturar com ERA5-Land |
+| `sus_grid_chirps()` | CHIRPS v2.0/v3.0 (Funk et al., 2015) | Precipitação 0,05° (~5 km), 1981–presente; `resolution = "monthly"/"daily"/"annual"`; `version` |
+| `sus_grid_fires()` | INPE Queimadas (CSV desde 2003) / NASA FIRMS | Focos de calor (`n_fires`) e FRP médio (`frp_mean`, MW); fontes MODIS e VIIRS |
+| `sus_grid_pdsi()` | TerraClimate (Abatzoglou et al., 2018) / NOAA PSL | Seca PDSI mensal adimensional; TerraClimate ~4 km (1950–2025) ou NOAA PSL 2,5° (1850–2018) |
+| `sus_grid_smvi()` | GLDAS-2 / Global Flash Drought Inventory (Osman et al., 2024) | Seca-relâmpago (eventos, duração, severidade); 1990–2021; `aggregate_by = "year"/"month"` |
+| `sus_grid_prodes()` | PRODES/TerraBrasilis (INPE) | Desmatamento anual (km², fragmentos e bioma); ano PRODES de agosto a julho |
+| `sus_grid_pollution_cams()` | CAMS/Copernicus (Zenodo) | Poluição do ar diária por município (2003–2024), já agregada; µg/m³ (CO em ppm) |
+| `sus_grid_pollution_ghap()` | GHAP v2 (Zenodo) | PM2.5, NO2, O3 e CO em 1–10 km; cobertura varia por poluente e resolução (ver adiante) |
+| `sus_grid_pollution_merra2()` | MERRA-2/NASA (Gelaro et al., 2017) | Aerossóis e poluentes, ~55 km (0,625° × 0,5°), 1980–presente; requer login Earthdata |
+| `sus_grid_meta_tree()` | Meta & WRI CHMv2 | Altura de dossel (~1,2 m nativo; agregação configurável, padrão 30 m), estática (sem `date`) |
+| `sus_grid_koppen()` | Alvares et al. (2013) | **Não baixa grade**: atribui a zona climática de Köppen (`zona_koppen`) a municípios; `mode = "approx"/"exact"` |
+| `sus_grid_plot()` | — | Plota rasters/arquivos da família ou mapa coroplético de tabelas municipais |
+| `sus_grid_join()` | — | Junta grades à ciência de saúde por `code_muni` × `date` (ou `by = "code_muni"`), com `lag_days` |
+
+**Novidades de API refletidas aqui:**
+
+- `time_unit` foi adicionado a `sus_grid_era5()`, `sus_grid_brdwgd()`,
+  `sus_grid_chirps()`, `sus_grid_fires()`, `sus_grid_pdsi()`,
+  `sus_grid_pollution_cams()`, `sus_grid_pollution_ghap()` e
+  `sus_grid_pollution_merra2()`, com a mesma sintaxe de `sus_data_aggregate()`:
+  `"day"`, `"week"`, `"epiweek"`, `"month"`, `"bimonth"`, `"quarter"`,
+  `"halfyear"`, `"season"`, `"year"`, `"5 days"`, `"14 days"`, `"3 months"`, etc.
+  O padrão é `"day"` nas fontes diárias e `NULL` nas demais (mantém a resolução
+  nativa).
+- `municipalities` em `sus_grid_chirps()`, `sus_grid_era5()`,
+  `sus_grid_fires()`, `sus_grid_pdsi()`, `sus_grid_pollution_merra2()`,
+  `sus_grid_prodes()` e `sus_grid_smvi()` também aceita os **próprios dados de
+  saúde** (`data.frame`, `climasus_df`, tabela lazy Arrow/DuckDB ou saída de
+  `sus_spatial_join()`), sem precisar chamar `geobr::read_municipality()`
+  manualmente. O `sus_grid_pollution_ghap()` aceita `sf`, `climasus_df` ou
+  `data.frame` com `code_muni`/`code_tract` (os polígonos são buscados e
+  cacheados internamente).
+- `sus_climate_aggregate()` reconhece uma grade municipal como
+  `climate_data` (presença de `code_muni` e ausência de `station_code`), faz o
+  join por `code_muni` e não por estação mais próxima; e `sus_grid_join()`
+  ganhou `lag_days` para gerar colunas `<var>_lag<N>` para o DLNM.
 
 # Pipeline completo
 
@@ -192,15 +263,22 @@ Comece carregando o pacote e a série de saúde encadeada:
 ```{r carregar}
 library(climasus4r)
 
-caso_serie <- readRDS("dados/caso_serie.rds")  # série diária de saúde (T4)
+caso_serie <- readRDS("dados/caso_serie.rds")  # lista salva pelo T4
+# A série diária de saúde fica em caso_serie$serie_diaria (5 municípios da RMSP):
+saude_diaria <- caso_serie$serie_diaria
+names(saude_diaria)  # date, codigo_municipio_residencia, n_obitos
+
+# Restaura a classe climasus_df (o sus_meta está preservado no RDS):
+attr(saude_diaria, "sus_meta") <- attr(caso_serie$serie_diaria, "sus_meta")
+class(saude_diaria) <- c("climasus_df", setdiff(class(saude_diaria), "climasus_df"))
 ```
 
 ## Importar ERA5-Land para o município de São Paulo
 
 Primeiro obtemos o polígono municipal (objeto `sf` via `geobr`) e então
 chamamos `sus_grid_era5()`. A função baixa os NetCDF do Zenodo (sem chave de
-API), converte unidades (K → °C; m → mm) e agrega cada pixel ao polígono com
-média ponderada pela área:
+API), converte unidades (K → °C; m → mm; Pa → hPa) e agrega cada pixel ao
+polígono com média ponderada pela área:
 
 ```{r import-era5}
 library(geobr)
@@ -216,6 +294,8 @@ era5_sp <- sus_grid_era5(
   agg_fun        = "mean",     # média areal (ponderada) do município
   use_cache      = TRUE,       # NetCDF reaproveitados em ~/.climasus4r_cache/era5
   parallel       = FALSE,
+  workers        = 2,          # usado só se parallel = TRUE
+  time_unit      = "day",      # padrão: série diária
   lang           = "pt",
   verbose        = TRUE
 )
@@ -224,8 +304,15 @@ sus_meta(era5_sp, "stage")  # "climate"
 sus_meta(era5_sp, "type")   # "era5_land"
 ```
 
-O retorno é um `climasus_df` com `code_muni`, `date` e uma coluna por
-variável: `tair_dry_bulb_c` (t2m), `tair_max_c` (t2m_max), `tair_min_c`
+> **Sem `geobr` manual?** `municipalities` também aceita a própria base de
+> saúde (`saude_diaria`, um `climasus_df`/`data.frame`/tabela lazy ou a saída de
+> `sus_spatial_join()`), com `code_muni` ou código de residência de 6/7 dígitos.
+> Nesse caso, os polígonos vêm da camada municipal em cache do pacote. Aqui
+> usamos `sp_geom` porque o tutorial isola São Paulo e compara com a estação do
+> Tutorial 7.
+
+O retorno é um `climasus_df` com `code_muni` (6 dígitos), `date` e uma coluna
+por variável: `tair_dry_bulb_c` (t2m), `tair_max_c` (t2m_max), `tair_min_c`
 (t2m_min) e `rainfall_mm` (tp).
 
 ```{r tab-resumo, eval=TRUE, echo=FALSE}
@@ -233,68 +320,150 @@ tbl_ou_nota("dados/grid_resumo.rds", .nota_gerar,
             caption = "Tabela 1. Resumo da série diária ERA5-Land para São Paulo, 2014–2019.")
 ```
 
+## Agregação temporal com `time_unit`
+
+Quando o interesse não é diário, `time_unit` agrega a série já municipalizada
+para períodos compatíveis com `sus_data_aggregate()`: `"week"` (domingo a
+sábado), `"epiweek"` (as mesmas semanas, acrescentando `epi_year` e `epi_week`,
+a semana epidemiológica brasileira), `"month"`, `"bimonth"`, `"quarter"`,
+`"halfyear"`, `"season"` (DJF, MAM, JJA, SON; dezembro inicia o verão do ano
+seguinte), `"year"` e múltiplos como `"5 days"` ou `"3 months"`. A data do
+período é o **primeiro dia** do período, e `n_days` (ou `n_months`) informa
+quantos dias/meses foram resumidos.
+
+```{r time-unit}
+era5_mensal <- sus_grid_era5(
+  years          = 2014:2019,
+  vars           = c("t2m", "tp"),
+  municipalities = sp_geom,
+  time_unit      = "month",   # ou "epiweek", "season", "5 days", ...
+  lang           = "pt"
+)
+```
+
+Regras de agregação: precipitação (`rainfall_mm`, `rainfall_chirps_mm`),
+evapotranspiração (`eto_mm`) e contagem de focos (`n_fires`) são **somadas**;
+temperaturas, umidade, vento, radiação diária e poluentes são **médias**; o
+`frp_mean` é ponderado por `n_fires`. Não é possível refinar a resolução
+(ex.: pedir `"week"` a partir de uma fonte mensal gera erro). Em
+`sus_climate_aggregate()` a mesma ideia vale para `time_unit`, mas as janelas
+móveis (`temporal_strategy = "moving_window"`) somam chuva e radiação
+(`_sum_w`) e fazem média nas demais variáveis (`_mean_w`).
+
 ## Anomalias climáticas
 
 `sus_climate_anomaly()` compara observações às **normais climatológicas** do
 INMET (de `sus_climate_normals()`), com três métodos — absoluto, relativo e
 padronizado:
 
-```{r anomalia}
+```{r normais}
 normais <- sus_climate_normals(
-  period     = "1991-2020",
-  target_var = c("t_max", "t_min", "t_mean_comp", "precipitation")
+  period     = "1991-2020",          # ou "1961-1990", "1981-2010"
+  target_var = c("t_max", "t_min", "t_mean_comp", "precipitation"),
+  use_cache  = TRUE,
+  lang       = "pt"
 )
+```
 
+`sus_climate_normals()` retorna um `climasus_df` em formato longo com `codigo`
+(código da estação INMET), `nome_estacao`, `uf`, `mes`, `decada`, `var_code`,
+`valor` e `period`. Use `sus_climate_normals_meta()` para consultar os códigos
+disponíveis.
+
+```{r anomalia}
 anom <- sus_climate_anomaly(
   observed   = clima_estacao,        # climasus_df do T7 (estações INMET)
   normals    = normais,
   method     = "standardized",       # z-score: comparável entre cidades
   time_scale = "monthly",
+  vars       = NULL,                 # NULL autodetecta: tair_max_c -> t_max etc.
   lang       = "pt"
 )
 ```
 
-Como a série ERA5-Land usa `code_muni` (e não `station_code` casado às
-normais INMET), o script de geração ilustra a **mesma matemática** com a
-climatologia mensal derivada da própria série — obs − média do mês e o
-z-score correspondente (ver fórmulas adiante).
+Como a série ERA5-Land usa `code_muni` (e não `station_code` casado às normais
+INMET), o script de geração ilustra a **mesma matemática** com a climatologia
+mensal derivada da própria série — obs − média do mês e o z-score
+correspondente (ver fórmulas adiante). Isso é didático, mas tem uma limitação
+importante: com apenas 6 anos (2014–2019), a climatologia local é pouco
+estável; para anomalias de pesquisa, use as normais oficiais de 30 anos
+(`1991-2020`) quando a estação estiver disponível, ou calibre a climatologia
+com uma série longa.
 
 ## Indicadores bioclimáticos (demonstrativo)
 
-`sus_climate_compute_indicators()` calcula WBGT, HI, THI, UTCI, PET,
-graus-dia (CDD/HDD/GDD) e outros, a partir de dados **horários** com
-temperatura, umidade (`rh_mean_porc`), radiação (`sr_kj_m2`) e vento
-(`ws_2_m_s`):
+`sus_climate_compute_indicators()` calcula WBGT, HI, THI, WCET, WCT, ET, UTCI,
+PET, graus-dia (CDD/HDD/GDD), amplitude diurna, pressão de vapor, risco de
+estresse térmico e classificação de umidade de Köppen a partir de dados
+**horários** com temperatura (`tair_dry_bulb_c`), umidade relativa
+(`rh_mean_porc`), radiação (`sr_kj_m2`) e vento (`ws_2_m_s`):
 
 ```{r indicadores}
 clima_ind <- sus_climate_compute_indicators(
-  df         = clima_horario,                  # T7 (INMET horário) ou ERA5 com td2m/u10/v10/sp
-  indicators = c("wbgt", "hi", "utci"),
-  region     = "atlantic_forest",              # limiares adaptados ao bioma
-  lang       = "pt"
+  df                  = clima_horario,               # T7 (INMET horário)
+  indicators          = c("wbgt", "hi", "utci"),
+  region              = "atlantic_forest",           # limiares adaptados ao bioma
+  keep_source_vars    = TRUE,                        # preserva tair_*, rh, sr, ws
+  confidence_flags    = TRUE,
+  verify_physics      = TRUE,
+  compute_uncertainty = FALSE,
+  lang                = "pt"
 )
 ```
 
-A série ERA5-Land mínima deste tutorial (apenas temperatura e chuva) não traz
-umidade/vento/radiação; em fluxo real, aplique a função sobre o INMET horário
-(T7) ou peça `vars = "all"` em `sus_grid_era5()` (inclui `td2m`, `u10`, `v10`,
-`sp`).
+Por padrão (`keep_source_vars = FALSE`), a saída contém apenas identificadores,
+indicadores e metadados da estação — **sem** as colunas de temperatura,
+umidade, radiação e vento de entrada. Se você pretende encadear
+`sus_climate_compute_indicators()` com `sus_climate_compute_heatwaves()` e usar
+os métodos **WHO, WMO, INMET ou EHF**, que precisam de `tair_*`, informe
+**`keep_source_vars = TRUE`** (os métodos UTCI, WBGT e HI usam apenas
+`utci_c`, `wbgt_c` e `hi_c` e funcionam sem as variáveis de origem).
+
+A série ERA5-Land mínima deste tutorial (apenas temperatura e chuva, agregados
+diariamente) não traz umidade relativa, radiação solar nem velocidade do vento
+horária. Em fluxo real, aplique a função sobre o INMET horário (T7) ou outra
+fonte horária. Pedir `vars = "all"` em `sus_grid_era5()` inclui `td2m`
+(ponto de orvalho), `u10`, `v10` (componentes do vento), `sp` (pressão), mas
+**não** fornece `rh_mean_porc`, `sr_kj_m2` nem `ws_2_m_s` prontos; além disso,
+os agregados do Zenodo são diários, não horários.
 
 ## Ondas de calor
 
 `sus_climate_compute_heatwaves()` espera um `climasus_df` em
-`stage = "climate"` com `date`, `station_code` e colunas de temperatura.
-Adaptamos a série de grade a esse contrato (`station_code = code_muni`) e
+`stage = "climate"` com `type` em `inmet`, `filled` ou `indicators`, contendo
+`date` e `station_code` e as colunas exigidas por cada método. Adaptamos a
+série de grade a esse contrato (`station_code = code_muni`, `type = "inmet"`) e
 aplicamos três métodos:
 
 ```{r ondas-calor}
+# Adaptação didática: a função espera station_code/date em stage "climate",
+# type = "inmet"/"filled"/"indicators". Aqui o município faz o papel de "estação".
+era5_hw <- dplyr::as_tibble(era5_sp) |>
+  dplyr::transmute(
+    station_code    = code_muni,
+    date            = date,
+    tair_dry_bulb_c = tair_dry_bulb_c,
+    tair_max_c      = tair_max_c,
+    tair_min_c      = tair_min_c
+  )
+attr(era5_hw, "sus_meta") <- list(
+  system = NULL, stage = "climate", type = "inmet", spatial = FALSE,
+  temporal = list(start = min(era5_hw$date), end = max(era5_hw$date), unit = "day"),
+  backend = "tibble",
+  history = "[derivado] ERA5-Land -> contrato de heatwaves",
+  user = list()
+)
+class(era5_hw) <- c("climasus_df", setdiff(class(era5_hw), "climasus_df"))
+
 hw <- sus_climate_compute_heatwaves(
   df             = era5_hw,                   # ERA5 adaptado ao contrato de estação
-  method         = c("WHO", "WMO", "INMET"),  # ou "all" (inclui EHF, UTCI, WBGT, HI)
+  method         = c("WHO", "WMO", "INMET"),  # ou incluir "EHF", "UTCI", "WBGT", "HI"
   baseline_start = "2014-01-01",              # período de referência dos percentis
   baseline_end   = "2019-12-31",
-  percentile     = 90,                        # P90 para WHO/WMO
-  lang           = "pt"
+  percentile     = 90,                        # P90 para WHO/WMO/UTCI/WBGT/HI
+  min_duration   = NULL,                      # padrões: WHO=3, WMO=5, INMET=5, EHF=3, UTCI/WBGT/HI=3
+  lang           = "pt",
+  verbose        = TRUE
 )
 
 hw$events    # um evento por linha: início, fim, duração, pico, intensidade
@@ -302,22 +471,52 @@ hw$daily     # flags diárias hw_who, hw_wmo, hw_inmet, hw_any
 hw$summary   # resumo anual por estação e método
 ```
 
+**Definições e cuidados:**
+
+- **WHO:** `Tmax > P90(Tmax)` por ≥ 3 dias consecutivos (limiar suavizado em
+  janela de 15 dias por dia do ano).
+- **WMO:** `Tmax > P90(Tmax)` **e** `Tmin > P90(Tmin)` por ≥ 5 dias.
+- **INMET:** `Tmax > média histórica(Tmax) + 5 °C` por ≥ 5 dias (não usa
+  `percentile`).
+- **EHF (Nairn & Fawcett, 2015):** usa `Tmean`, com limiar fixo P95 do
+  baseline e janela de 30 dias; não usa `percentile` nem `min_duration` padrão
+  de 3 dias (ver fórmulas).
+- **Baseline curto:** o período 2014–2019 tem 6 anos; a função emite aviso
+  quando o baseline tem menos de 10 anos, e percentis estimados com 6 anos são
+  **ilustrativos**. Em pesquisa, use pelo menos 20–30 anos de referência (por
+  exemplo, ERA5-Land desde 1950 ou BR-DWGD desde 1961), separando o período de
+  calibração do período de estudo.
+- **Saída de indicadores:** se `df` vier de `sus_climate_compute_indicators()`
+  sem `keep_source_vars = TRUE`, não haverá `tair_max_c`, `tair_min_c` nem
+  `tair_dry_bulb_c`; WHO/WMO/INMET/EHF então emitem erro pedindo
+  `keep_source_vars = TRUE`. Métodos sem as colunas exigidas são pulados com
+  aviso, e **sem eventos** a função devolve tabelas vazias (não falha).
+
 A visualização pronta vem de `sus_climate_plot_heatwaves()`:
 
 ```{r plot-hw}
 sus_climate_plot_heatwaves(
   hw,
-  type        = "trend",     # ou "timeline", "calendar", "intensity"
-  interactive = FALSE,       # TRUE -> plotly
-  lang        = "pt"
+  type          = "trend",     # ou "timeline", "calendar", "intensity"
+  station_code  = NULL,        # filtro opcional por estação/município
+  method        = NULL,        # filtro opcional por método
+  year          = NULL,        # filtro opcional por ano(s)
+  interactive   = FALSE,       # TRUE -> plotly
+  color_palette = "npg",       # paleta ggsci (sem prefixo "pal_")
+  lang          = "pt",
+  save_plot     = NULL
 )
 ```
+
+Se nenhum evento restar após os filtros, `sus_climate_plot_heatwaves()` emite
+aviso e retorna `NULL`; por isso o script gera a figura com guarda e um
+fallback.
 
 ## SPI e SPEI: secas e períodos úmidos
 
 Ambas as funções exigem dados **mensais** (uma linha por município × mês, com
-`date` no 1º dia do mês). Agregamos a série diária: precipitação por **soma**,
-temperatura por **média**:
+`date` no 1º dia do mês e `code_muni`). Agregamos a série diária: precipitação
+por **soma**, temperatura por **média**:
 
 ```{r spi-spei}
 mensal <- era5_sp |>
@@ -329,22 +528,37 @@ mensal <- era5_sp |>
   ) |>
   dplyr::rename(date = date_m)
 
-# SPI: apenas precipitação (gamma + zeros)
+# As funções de SPI/SPEI exigem climasus_df no stage "climate"
+attr(mensal, "sus_meta") <- list(
+  system = NULL, stage = "climate", type = "era5_land", spatial = FALSE,
+  temporal = list(start = min(mensal$date), end = max(mensal$date), unit = "month"),
+  backend = "tibble",
+  history = "[derivado] ERA5-Land mensal para SPI/SPEI",
+  user = list()
+)
+class(mensal) <- c("climasus_df", setdiff(class(mensal), "climasus_df"))
+
+# SPI: apenas precipitação (gamma + mistura para zeros)
 spi <- sus_climate_compute_spi(
-  df     = mensal,
-  var    = "rainfall_mm",        # padrão é "rainfall_chirps_mm" (sus_grid_chirps)
-  scales = c(1L, 3L, 6L),        # série de 6 anos: escalas curtas
-  min_n  = 24L,                  # mínimo de 24 meses para ajustar a distribuição
-  lang   = "pt"
+  df        = mensal,
+  var       = "rainfall_mm",     # padrão é "rainfall_chirps_mm" (sus_grid_chirps)
+  scales    = c(1L, 3L, 6L),     # série de 6 anos: escalas curtas
+  ref_start = "2014-01-01",      # período de calibração (NULL = série toda)
+  ref_end   = "2019-12-31",
+  min_n     = 24L,               # mínimo de 24 meses para ajustar a distribuição
+  lang      = "pt"
 )
 
 # SPEI: balanço hídrico P - PET (PET de Thornthwaite, só temperatura)
 spei <- sus_climate_compute_spei(
   df         = spi,
-  rain_var   = "rainfall_mm",
-  pet_method = "thornthwaite",   # ou "column" com pet_var = "pet_mm"
+  rain_var   = "rainfall_mm",    # padrão "rainfall_chirps_mm"
+  pet_method = "thornthwaite",   # padrão "column"; use pet_var = "pet_mm" nesse caso
+  pet_var    = "pet_mm",         # ignorado quando pet_method = "thornthwaite"
   temp_var   = "tair_dry_bulb_c",
   scales     = c(1L, 3L, 6L),
+  ref_start  = "2014-01-01",
+  ref_end    = "2019-12-31",
   min_n      = 24L,
   lang       = "pt"
 )
@@ -353,31 +567,109 @@ names(spei)  # ..., spi_1mo, spi_3mo, spi_6mo, spei_1mo, spei_3mo, spei_6mo
 ```
 
 > **Nota metodológica.** A OMM recomenda **≥ 30 anos** de calibração para
-> SPI/SPEI (`ref_start`/`ref_end`). Com 6 anos (72 meses) os índices deste
-> caso são **ilustrativos**: em pesquisa real, calibre com CHIRPS 1981–2010
-> (`sus_grid_chirps()`) ou ERA5-Land desde 1950.
+> SPI/SPEI (`ref_start`/`ref_end`). `min_n = 24` é apenas o mínimo
+> computacional do ajuste, não uma garantia de robustez estatística: com
+> 6 anos (72 meses), a distribuição é estimada com poucos valores e os índices
+> deste caso são **ilustrativos**. Em pesquisa real, calibre com CHIRPS
+> 1981–2020 (`sus_grid_chirps()`, `resolution = "monthly"`) ou ERA5-Land desde
+> 1950, e prefira `scales` de 1–6 meses quando a série for curta. O ajuste do
+> SPI é feito por momentos, agrupando todos os meses do calendário (não há
+> ajuste separado por mês); o SPEI desta implementação usa a CDF empírica com
+> posições de plotagem de Hazen, uma simplificação da log-logística de 3
+> parâmetros de Vicente-Serrano et al. (2010). Além disso, a PET de
+> Thornthwaite depende apenas de temperatura média e latitude — é uma
+> aproximação simples, que não considera vento, umidade e radiação.
 
 ## Encadeamento: alinhar clima de grade à saúde e salvar para o T9
 
-Por fim, juntamos a temperatura ERA5-Land diária à série de saúde por `date`
-e salvamos o pacote de exposição de grade que o Tutorial 9 usará:
+Por fim, alinhamos o clima ERA5-Land diário à série de saúde **de São Paulo**,
+preservando o objeto `climasus_df` e seus metadados, e salvamos o pacote de
+exposição de grade que o Tutorial 9 usará. Como `caso_serie$serie_diaria`
+contém cinco municípios da RMSP e `era5_sp` contém apenas São Paulo, filtramos
+a saúde para o código IBGE de 6 dígitos `355030` antes do join — evita que um
+`left_join` manual por `date` replique o clima de São Paulo para os demais
+municípios ou perca o vínculo por município.
 
 ```{r encadear}
-saude_clima <- dplyr::left_join(
-  caso_serie,
-  era5_sp |> dplyr::select(date, tair_dry_bulb_c, tair_max_c,
-                           tair_min_c, rainfall_mm),
-  by = "date"
+# 1) Saúde de São Paulo (T4) como climasus_df e vínculo espacial (T5)
+saude_sp <- saude_diaria |>
+  dplyr::filter(substr(as.character(codigo_municipio_residencia), 1, 6) == "355030")
+attr(saude_sp, "sus_meta") <- attr(saude_diaria, "sus_meta")
+class(saude_sp) <- c("climasus_df", setdiff(class(saude_sp), "climasus_df"))
+
+saude_sp_sf <- sus_spatial_join(
+  df       = saude_sp,
+  level    = "munic",
+  join_col = "codigo_municipio_residencia",  # renomeado para code_muni na saída
+  lang     = "pt"
+)
+
+# 2) Junção da grade à saúde: preserva climasus_df e metadados (stage "climate")
+#    O join casa code_muni pelos 6 primeiros dígitos e date exatamente.
+saude_clima <- sus_grid_join(
+  health_data = saude_sp_sf,
+  grid_data   = era5_sp,
+  by          = c("code_muni", "date"),
+  lang        = "pt"
+)
+
+# 3) Mesma junção com defasagens para o DLNM: <var>_lag0 ... <var>_lag7
+#    (lag_days = 7 gera 0 a 7; um vetor gera exatamente as defasagens pedidas)
+saude_clima_lags <- sus_grid_join(
+  health_data = saude_sp_sf,
+  grid_data   = era5_sp,
+  by          = c("code_muni", "date"),
+  lag_days    = 0:7,
+  lang        = "pt"
+)
+
+# 4) Alternativa via sus_climate_aggregate(): grade municipal reconhecida por
+#    code_muni sem station_code; join por code_muni; manter diário para que
+#    janelas e defasagens sejam contadas em dias
+saude_clima_janela <- sus_climate_aggregate(
+  health_data       = saude_sp_sf,
+  climate_data      = era5_sp,
+  climate_var       = c("tair_dry_bulb_c", "tair_max_c", "tair_min_c", "rainfall_mm"),
+  time_unit         = "day",
+  temporal_strategy = "moving_window",
+  window_days       = 7,       # chuva/radiação somadas (_sum_w); demais, média (_mean_w)
+  min_obs           = 0.7,
+  lang              = "pt"
 )
 
 caso_clima_grade <- list(
-  era5_diario = era5_sp,
-  saude_clima = saude_clima,
-  spi_spei    = spei,
-  ondas_calor = hw$events
+  era5_diario       = era5_sp,
+  saude_clima       = saude_clima,
+  saude_clima_lags  = saude_clima_lags,
+  saude_clima_janela = saude_clima_janela,
+  spi_spei          = spei,
+  ondas_calor       = hw$events
 )
 saveRDS(caso_clima_grade, "dados/caso_clima_grade.rds")
 ```
+
+**Por que usar as funções do pacote em vez de `dplyr::left_join()` manual?**
+
+- `sus_grid_join()` exige e preserva o `climasus_df`: atualiza `stage` para
+  `"climate"`, herda `type` (ou grava `"distributed_lag"` quando há
+  `lag_days`), mantém o histórico e alinha `code_muni` de 6 e 7 dígitos pelos
+  seis primeiros algarismos, além de manter todas as linhas da saúde (left
+  join) e avisar quando a granularidade temporal não casa.
+- `sus_grid_join(lag_days = )` monta as colunas `<var>_lag<N>` a partir da
+  série completa de `grid_data`, por município. Se `grid_data` começar no mesmo
+  dia que `health_data`, as primeiras defasagens ficam `NA` (aviso); para o
+  DLNM, baixe a grade alguns dias antes do início da série de saúde.
+- `sus_climate_aggregate()` é o equivalente para a integração com janelas,
+  lags distribuídos, graus-dia e limiares. No caso de grade municipal, ele
+  detecta `code_muni` sem `station_code`, dispensa o casamento espacial por
+  estação mais próxima e faz o join por `code_muni`. Exige `health_data` no
+  estágio `"spatial"` com a coluna de geometria (`saude_sp_sf`) e aceita
+  `time_unit` de semana a ano; para janelas e lags **em dias**, mantenha a
+  grade diária e `time_unit = "day"`.
+- Um `left_join` manual por `date` em uma série com cinco municípios repetiria
+  o clima de São Paulo em todos eles; se a intenção fosse analisar toda a RMSP,
+  importe o ERA5-Land para os cinco municípios (`municipalities = sp_rmsp_sf` ou
+  a própria série de saúde) e faça o join por `code_muni` + `date`.
 
 # Características das funções
 
@@ -391,15 +683,196 @@ Porta de entrada do ERA5-Land: baixa agregados diários do Zenodo (Saldanha,
 | `years` | sim | Anos (1950–2025), ex.: `2014:2019` |
 | `months` | opcional | Meses 1–12 (padrão: todos) |
 | `vars` | opcional | Apelidos ERA5: `"t2m"`, `"t2m_max"`, `"t2m_min"`, `"td2m"`, `"u10"`, `"v10"`, `"sp"`, `"tp"` ou `"all"` (padrão `c("t2m","tp")`) |
-| `municipalities` | recomendado | Objeto `sf` com os polígonos (detecta `code_muni`/`CD_MUN`); `NULL` devolve só os caminhos NetCDF |
-| `agg_fun` | opcional | Agregação pixel→polígono via `exactextractr`: `"mean"` (padrão, ponderada por área), `"sum"`, `"median"`, `"min"`, `"max"` |
+| `municipalities` | recomendado | Objeto `sf` com os polígonos (detecta `code_muni`/`CD_MUN`); `NULL` devolve só os caminhos NetCDF; aceita os dados de saúde (`climasus_df`, `data.frame`, Arrow/DuckDB, saída de `sus_spatial_join()`) |
+| `raster_area` | opcional | Só com `municipalities = NULL`: `FALSE` (caminhos), `TRUE` (`SpatRaster`), `sf` ou código de UF para recortar/mascarar |
+| `agg_fun` | opcional | Agregação pixel→polígono via `exactextractr`: `"mean"` (padrão, ponderada por área), `"sum"`, `"median"`, `"min"`, `"max"`, `"majority"`, `"minority"`, `"count"`, `"variety"` |
 | `use_cache` / `cache_dir` | recomendado | Reusa NetCDF baixados (`~/.climasus4r_cache/era5`) |
 | `parallel` / `workers` | opcional | Downloads em paralelo; respeita o `future::plan()` do usuário |
+| `time_unit` | opcional | `"day"` (padrão), `"week"`, `"epiweek"`, `"month"`, `"bimonth"`, `"quarter"`, `"halfyear"`, `"season"`, `"year"`, `"5 days"`, etc. |
 | `lang` / `verbose` | opcional | Idioma (`"pt"`, `"en"`, `"es"`) e mensagens |
 
 **Retorno:** `climasus_df` [`stage = "climate"`, `type = "era5_land"`] com
-`code_muni`, `date` e colunas canônicas já em unidades práticas
+`code_muni` (6 dígitos), `date` e colunas canônicas já em unidades práticas
 (`tair_dry_bulb_c` em °C, `rainfall_mm` em mm, `patm_hpa` em hPa).
+
+## `sus_grid_brdwgd()` (novo)
+
+Importa a grade brasileira BR-DWGD (Xavier et al., 2022) de 1961 a 2025,
+municipal e diária na resolução nativa (~0,1°). Para os anos **até 2023**
+(mais 2024 até 20 de março), `source = "auto"` lê as estatísticas zonais
+v3.2.3 de R. Saldanha no Zenodo, via Parquet e DuckDB, sem baixar rasters. Para
+**2024, 2025 ou qualquer ano anterior pedido junto com eles**, `source = "auto"`
+usa a grade v3.2.4 (NetCDF anuais de `fcoliveira-utfpr/dados_met`, recortados
+e agregados localmente com `terra`/`exactextractr`/`sf`), garantindo que uma
+chamada não misture versões. `source = "zenodo"` ou `source = "grid"` forçam
+cada caminho (`"zenodo"` não cobre 2025).
+
+| Argumento | Descrição |
+|-----------|-----------|
+| `years` | 1961–2025 |
+| `months` | Meses 1–12 |
+| `vars` | `"tmax"` → `tair_max_c` (°C), `"tmin"` → `tair_min_c` (°C), `"tmean"` → `tair_dry_bulb_c` (**derivada** como `(tmax + tmin)/2`), `"pr"` → `rainfall_mm` (mm), `"rh"` → `rh_mean_porc` (%), `"u2"` → `ws_2_m_s` (m/s), `"rs"` → `sr_mj_m2` (MJ/m²/dia), `"eto"` → `eto_mm` (mm/dia), ou `"all"` |
+| `municipalities` / `uf` | Códigos IBGE de 6/7 dígitos, `sf`/data.frame com `code_muni`, ou sigla de UF; sem ambos, lê o país inteiro |
+| `source` | `"auto"` (padrão), `"zenodo"` ou `"grid"` |
+| `time_unit` | Igual às demais grades; padrão `"day"` |
+| `parallel` / `workers` | Processamento paralelo (uma tarefa por variável/ano na grade; por variável no Zenodo) |
+| `use_cache` / `cache_dir` | Reusa arquivos em `~/.climasus4r_cache/brdwgd` |
+| `lang` / `verbose` | Idioma e mensagens |
+
+**Retorno:** `climasus_df` [`stage = "climate"`, `type = "brdwgd"`] com
+`code_muni` (6 dígitos), `date` e as variáveis pedidas.
+
+**Atenção científica:** o BR-DWGD é uma **interpolação de estações** e o
+ERA5-Land é uma **reanálise**; não misture as duas fontes na mesma série nem
+compare os dois sem documentar a diferença de metodologia. Para municípios com
+poucas estações na região, a interpolação pode ser mais suave que a realidade
+local.
+
+## `sus_grid_koppen()`
+
+Não é um produto em grade baixável: atribui a **zona climática de Köppen-Geiger**
+(`zona_koppen`) segundo Alvares et al. (2013) a um `climasus_df`, `data.frame`
+ou `sf` que tenha `code_muni` (6 ou 7 dígitos; o 7º é ignorado). Use-a em
+qualquer etapa após o vínculo espacial, como covariável ou estratificador do
+DLNM.
+
+| Argumento | Descrição |
+|-----------|-----------|
+| `data` | `climasus_df`, `data.frame` ou `sf` com `code_muni`; `sf` é devolvido como tibble sem geometria |
+| `mode` | `"approx"` (padrão, regras baseadas em centróides/UF; acurácia ~85% municipal, sem dependências) ou `"exact"` (join espacial contra `koppen_sf`) |
+| `koppen_sf` | Para `mode = "exact"`: polígonos `sf` com coluna `koppen` (ex.: shapefile original de Alvares et al., 2013); reprojetado para EPSG:4326 |
+| `as_factor` | `TRUE` (padrão): fator ordenado com 7 níveis `Af < Am < As < Aw < BSh < Cf < Cw`; `FALSE`: códigos detalhados como caractere |
+| `lang` / `verbose` | Idioma e mensagens |
+
+**Retorno:** as mesmas linhas com `zona_koppen`; em `climasus_df`, classe e
+`sus_meta` são mantidos (apenas o histórico é atualizado).
+
+## Demais fontes da família `sus_grid_*`
+
+**`sus_grid_chirps()`** — chuva CHIRPS (Funk et al., 2015), 0,05° (~5 km),
+1981–presente. `resolution`: `"monthly"` (padrão, mm/mês), `"daily"` (mm/dia)
+ou `"annual"` (mm/ano; disponível apenas na v2.0). `version`: `"2.0"` (padrão)
+ou `"3.0"` (diária/mensal; a v3.0 diária é o produto `rnl`, desagregado com
+ERA5; a v2.0 será produzida só até 2026). Com `municipalities` (ou
+`raster_area`), lê apenas a **janela dos municípios** via requisições HTTP
+parciais; sem `municipalities`, devolve caminhos/Raster. Datas que falharem
+são listadas em aviso e em `sus_meta(x, "user")$missing_dates`; meses
+incompletos não entram no cache. Aceita os dados de saúde em `municipalities`.
+`time_unit`, `parallel/workers`. Retorno: `climasus_df`
+[`type = "chirps"`], coluna `rainfall_chirps_mm` (código `code_muni` com 7
+dígitos quando os polígonos vêm da camada municipal; o join com a saúde casa
+pelos 6 primeiros).
+
+**`sus_grid_fires()`** — focos de calor. `source = "inpe"` (padrão) lê os
+**CSV abertos do INPE Queimadas desde 2003** (a API antiga foi removida; anos
+fechados usam o arquivo anual do satélite de referência e anos em aberto usam
+mensais filtrados para `AQUA_M-T`, mantendo a comparabilidade; arquivos anuais
+não trazem FRP, então `frp_mean` fica `NA`). `"firms_modis"` (1 km, desde 2000)
+e `"firms_viirs"` (375 m, desde 2012) exigem `firms_key`/`FIRMS_MAP_KEY`.
+`municipalities` aceita `sf` ou os dados de saúde; com agregação municipal,
+devolve `n_fires` (contagem de focos, não área queimada) e `frp_mean` (MW);
+`agg_fun` é reservado e não altera essa agregação. `biome` filtra biomas no
+INPE; `bbox` é derivado de `uf` no FIRMS. `time_unit`, `parallel/workers`.
+Retorno: `climasus_df` [`type = "fires"`].
+
+**`sus_grid_pdsi()`** — índice de seca de Palmer mensal (adimensional;
+negativo = seco), derivado do balanço hídrico e com "memória" de seca.
+`source = "terraclimate"` (padrão; ~1/24°, ~4 km, 1950–2025) ou
+`"noaa_psl"` (Dai, 2011; 2,5°, 1850–2018). `municipalities` aceita `sf` ou os
+dados de saúde; `agg_fun` média ponderada por área (padrão). `time_unit`,
+`parallel/workers`. Retorno: `climasus_df` [`type = "pdsi"`], coluna `pdsi`,
+data no 1º dia do mês. Fontes e formulações diferentes não devem ser
+misturadas na mesma série.
+
+**`sus_grid_smvi()`** — índice de volatilidade da umidade do solo para
+**seca-relâmpago** (Osman et al., 2024; GLDAS-2, 1990–2021, 0,25°). Diferente
+de SPI/SPEI/PDSI, não é um índice contínuo: devolve **estatísticas de eventos**
+por município (`n_fd_events`, `fd_total_days`, `fd_mean_severity`,
+`fd_max_severity`) agregadas por ano (`aggregate_by = "year"`, padrão, data em
+1º de janeiro) ou mês (`"month"`). Não tem `time_unit` nem `parallel/workers`.
+`municipalities` aceita `sf` ou os dados de saúde. `brazil_only` restringe ao
+Brasil; `use_cache`/`cache_dir`. Retorno: `climasus_df` [`type = "smvi"`].
+
+**`sus_grid_prodes()`** — desmatamento anual do PRODES/TerraBrasilis (INPE)
+por interseção de polígonos. O ano PRODES `N` cobre 1º de agosto de `N−1` a
+31 de julho de `N`, com `date` em 1º de janeiro do ano `N`. `biomes`:
+`"Amazon"` (desde 2007), `"Cerrado"`, `"MataAtlantica"`, `"Caatinga"`,
+`"Pampa"`, `"Pantanal"` (desde 2000). `municipalities` aceita `sf` ou os dados
+de saúde; saída municipal com `deforested_area_km2`, `n_patches` e `biome`.
+`parallel/workers`. Para juntar anualmente à saúde mensal/diária, use
+`sus_grid_join(by = "code_muni")`. Retorno: `climasus_df`
+[`type = "prodes"`].
+
+**`sus_grid_pollution_cams()`** — poluição diária da CAMS/Copernicus já
+agregada por município (Zenodo, 2003–2024; não precisa de `municipalities`).
+`pollutants = c("pm25", "pm10")` (ou `"all"`: `"pm25"`, `"pm10"`, `"co"`,
+`"o3"`, `"no2"`, `"so2"`), `metric = "mean"/"max"/"min"/"all"`. Unidades:
+µg/m³ para PM2.5, PM10, O3, NO2 e SO2; ppm para CO. `time_unit`,
+`parallel/workers`. Retorno: `climasus_df` [`type = "pollution_cams"`] com
+`code_muni` (7 dígitos), `date` e colunas `<poluente>_<métrica>`.
+
+**`sus_grid_pollution_ghap()`** — GHAP v2 em alta resolução (PM2.5 e NO2 a
+1 km; O3 a 10 km; CO a 1 km), agregado pixel→polígono e cacheado em Parquet.
+`resolution = "monthly"` (padrão), `"daily"` ou `"annual"`. Cobertura por
+poluente: PM2.5 diário/mensal/anual 2000–2022 (V2); NO2 diário/mensal
+2018–2022 (2018 começa em julho) e anual 2019–2022; O3 e CO são **anuais**
+(O3 2000–2020; CO 2019–2022) e caem para `"annual"` com aviso se outra
+resolução for pedida. Os ZIPs diários de PM2.5 são grandes (~3 GB por mês) e
+por isso `remote_subset = TRUE` lê só a caixa dos municípios via HTTP range.
+`municipalities` aceita `sf` ou `climasus_df`/data.frame com `code_muni` (6/7
+dígitos) ou `code_tract` (quando há setor censitário, agrega por setor e
+informa `code_tract` e `code_muni`); o resultado municipal tem coluna
+`<poluente>_<agg_fun>` (ex.: `pm25_mean`). `time_unit` (respeitando a
+resolução efetiva; O3/CO anuais não podem ser refinados para mês/dia).
+`crop_brazil`, `use_cache`, `geotiff_path`, `raster_area`. Retorno:
+`climasus_df` [`type = "pollution_ghap"`] com `code_muni` (7 dígitos).
+
+**`sus_grid_pollution_merra2()`** — reanálise MERRA-2/NASA (Gelaro et al.,
+2017), ~55 km (0,625° × 0,5°), 1980–presente. `pollutants`:
+`"pm25"` (derivado dos componentes de aerossol, µg/m³), `"aod"` (profundidade
+óptica adimensional, 550 nm), `"so2"` (experimental, µg/m³; apenas mensal).
+`resolution = "monthly"` (padrão) ou `"daily"` (médias de 24 camadas horárias;
+não disponível para SO2). Requer login NASA Earthdata
+(`earthdata_user`/`earthdata_pass` ou `.netrc` via `netrc_path`). Unidade de
+saída: `pm25_merra2` em µg/m³, `aod_merra2` adimensional. `municipalities`
+aceita `sf` ou os dados de saúde; `time_unit`, `parallel/workers`. Retorno:
+`climasus_df` [`type = "pollution_merra2"`] com `code_muni` (7 dígitos).
+
+**`sus_grid_meta_tree()`** — altura de dossel (CHMv2, Meta & WRI, ~1,2 m
+nativo; `res` é o tamanho do pixel de saída em metros, padrão 30). É um
+produto **estático** (sem `date`): devolve `canopy_height_<agg_fun>` por
+município/setor e, se `canopy_threshold` for informado, `canopy_cover_pct` (%).
+Use `sus_grid_join(by = "code_muni")` para anexar à saúde.
+
+## `sus_grid_join()`
+
+| Argumento | Descrição |
+|-----------|-----------|
+| `health_data` | `climasus_df` em `stage` `"spatial"`, `"aggregate"` ou `"census"`, com as colunas de `by` (por padrão `code_muni` e `date`); geometria é descartada no join |
+| `grid_data` | `climasus_df` em `stage = "climate"` de qualquer `sus_grid_*()`, com `by` e ao menos uma variável ambiental |
+| `by` | Colunas-chave comuns (padrão `c("code_muni", "date")`); use `"code_muni"` para dados anuais/estáticos (repete o valor em todas as linhas do município) |
+| `type_out` | Sobrescreve `sus_meta$type`; `NULL` herda o tipo da grade |
+| `lag_days` | `NULL` ou inteiros não negativos: adiciona `<var>_lag<N>` (um número gera 0..N; um vetor gera exatamente os lags pedidos) e ajusta `type = "distributed_lag"` |
+| `lang` / `verbose` | Idioma e mensagens |
+
+**Retorno:** `climasus_df` com todas as colunas de `health_data` mais as
+variáveis da grade, em `stage = "climate"`, preservando os demais metadados da
+saúde. É um left join; códigos `code_muni` de 6 e 7 dígitos casam pelos seis
+primeiros. Datas de saúde mensais (`YYYY-MM-01`) contra grade diária produzem
+muitos `NA`s (há aviso): agregue a grade para o mesmo `time_unit` antes.
+
+## `sus_climate_normals()`
+
+| Argumento | Descrição |
+|-----------|-----------|
+| `period` | `"1961-1990"`, `"1981-2010"` ou `"1991-2020"` (padrão) |
+| `target_var` | Códigos `var_code` do catálogo INMET (ex.: `"t_max"`, `"t_min"`, `"t_mean_comp"`, `"precipitation"`); `NULL` baixa todos os disponíveis no período |
+| `cache_dir` / `use_cache` | Cache local (`~/.climasus4r_cache/normals`) |
+| `lang` / `verbose` | Idioma e mensagens |
+
+**Retorno:** `climasus_df` [`stage = "climate"`, `type = "normals"`] em
+formato longo (`codigo`, `nome_estacao`, `uf`, `mes`, `decada`, `valor`,
+`var_code`, `period`). São normais **por estação INMET**, não por município.
 
 ## `sus_climate_anomaly()`
 
@@ -407,58 +880,75 @@ Porta de entrada do ERA5-Land: baixa agregados diários do Zenodo (Saldanha,
 |-----------|-----------|
 | `observed` | `climasus_df` de `sus_climate_inmet()` ou `sus_climate_aggregate()` |
 | `normals` | `climasus_df` de `sus_climate_normals()` (colunas `codigo`, `mes`, `decada`, `var_code`, `valor`) |
-| `vars` | Mapa coluna observada → `var_code` das normais, ex.: `c(tair_max_c = "t_max")`; `NULL` autodetecta |
+| `vars` | Mapa coluna observada → `var_code` das normais, ex.: `c(tair_max_c = "t_max")`; `NULL` autodetecta (`tair_max_c`→`t_max`, `tair_min_c`→`t_min`, `tair_dry_bulb_c`→`t_mean_comp`, `rainfall_mm`→`precipitation`, `rh_mean_porc`→`rh_mean`) |
 | `method` | `"absolute"` (padrão), `"relative"`, `"standardized"` ou `"all"` |
 | `time_scale` | `"monthly"` (padrão) ou `"decadal"` (decêndios de 10 dias) |
 | `station_col` / `date_col` | Nomes das colunas de estação e data (`"station_code"`, `"date"`) |
+| `lang` / `verbose` | Idioma e mensagens |
 
 **Retorno:** `climasus_df` [`stage = "climate"`, `type = "anomaly"`], uma linha
-por estação × ano × mês, com `{v}_obs`, `{v}_normal`, `{v}_anomaly` e, conforme
-o método, `{v}_anomaly_pct` e `{v}_anomaly_std`.
+por estação × ano × mês (ou × decêndio), com `{v}_obs`, `{v}_normal`,
+`{v}_anomaly` e, conforme o método, `{v}_anomaly_pct` e `{v}_anomaly_std`.
 
 ## `sus_climate_compute_indicators()`
 
 | Argumento | Descrição |
 |-----------|-----------|
-| `df` | Dados horários de `sus_climate_inmet()`/`sus_climate_fill_inmet()` |
+| `df` | `climasus_df` em `stage = "climate"` ou posterior, tipicamente de `sus_climate_inmet()`/`sus_climate_fill_inmet()`; precisa de coluna de data/hora, estação e variáveis de entrada dos indicadores |
 | `indicators` | `"all"` (padrão) ou códigos: `"wbgt"`, `"hi"`, `"thi"`, `"wcet"`, `"wct"`, `"et"`, `"utci"`, `"pet"`, `"cdd"`, `"hdd"`, `"gdd"`, `"diurnal_range"`, `"vapor_pressure"`, `"heat_stress_risk"`, `"koppen_humidity"` |
-| `region` | `"auto"` (padrão) ou bioma: `"amazon"`, `"cerrado"`, `"caatinga"`, `"atlantic_forest"`, `"pampa"`, `"pantanal"`, `"southeast"`, `"south"` |
-| `confidence_flags` | Flags `_flag_extreme`/`_flag_high`/`_flag_low` por indicador |
-| `verify_physics` | Verifica radiação solar contra limites extraterrestres |
+| `region` | `"auto"` (padrão) ou bioma: `"amazon"`, `"cerrado"`, `"caatinga"`, `"atlantic_forest"`, `"pampa"`, `"pantanal"`, `"southeast"`, `"south"`; `"none"` desliga adaptação regional |
+| `datetime_col` / `station_col` | Nomes das colunas de data/hora e estação (`NULL` autodetecta) |
+| `apply_validity_mask` | Máscara de validade para HI/WCET/WCT quando `region = "none"` |
+| `confidence_flags` | Flags `_flag_extreme`/`_flag_high`/`_flag_low` por indicador (`NULL` = `TRUE` com região) |
+| `custom_thresholds` | Lista nomeada para sobrescrever limiares regionais |
+| `keep_source_vars` | `TRUE` mantém as colunas de entrada exigidas; **obrigatório** para WHO/WMO/INMET/EHF depois |
+| `verify_physics` | Verifica radiação solar contra limites extraterrestres (precisa de `latitude` e `sr_kj_m2`) |
 | `compute_uncertainty` | IC 95% por Monte Carlo (200 simulações) |
+| `use_cache` / `cache_dir` | Cache dos metadados de estações |
+| `lang` / `verbose` | Idioma e mensagens |
 
-**Retorno:** `climasus_df` com colunas como `wbgt_c`, `hi_c`, `utci_c` —
-pré-requisito dos métodos UTCI/WBGT/HI de ondas de calor.
+**Retorno:** `climasus_df` [`stage = "climate"`, `type = "indicators"`] com uma
+linha por linha de entrada, colunas `wbgt_c`, `hi_c`, `utci_c`, etc. e
+metadados da estação; sem `keep_source_vars = TRUE`, as variáveis de origem não
+são mantidas.
 
 ## `sus_climate_compute_heatwaves()`
 
 | Argumento | Descrição |
 |-----------|-----------|
-| `df` | `climasus_df` [`stage="climate"`, type `inmet`/`filled`/`indicators`] com `date`, `station_code` e temperaturas |
-| `method` | `"WHO"`, `"WMO"`, `"INMET"`, `"EHF"`, `"UTCI"`, `"WBGT"`, `"HI"` ou `"all"` (métodos sem coluna requerida são pulados com aviso) |
-| `baseline_start` / `baseline_end` | Período de referência dos limiares; `NULL` usa a série toda |
-| `percentile` | Percentil dos limiares (padrão 90) |
-| `min_duration` | Dias consecutivos mínimos; `NULL` usa o padrão de cada método (WHO=3, WMO=5, INMET=5, EHF=3...) |
+| `df` | `climasus_df` [`stage = "climate"`, `type` em `"inmet"`, `"filled"`, `"indicators"`] com `date`, `station_code` e temperaturas; WHO/WMO/INMET/EHF exigem `tair_*` (use `keep_source_vars = TRUE` se vier de indicadores) |
+| `method` | `"WHO"`, `"WMO"`, `"INMET"`, `"EHF"`, `"UTCI"`, `"WBGT"`, `"HI"` (padrão: todos) ou `"all"`; métodos sem coluna requerida são pulados com aviso |
+| `baseline_start` / `baseline_end` | Período de referência dos limiares; `NULL` usa a série toda; aviso se o baseline tiver < 10 anos |
+| `percentile` | Percentil dos limiares (padrão 90); usado por WHO, WMO, UTCI, WBGT e HI; não por INMET nem EHF |
+| `min_duration` | Dias consecutivos mínimos aplicado a todos os métodos; `NULL` usa os padrões (WHO=3, WMO=5, INMET=5, EHF=3, UTCI=3, WBGT=3, HI=3) |
+| `lang` / `verbose` | Idioma e mensagens |
 
-**Retorno:** lista `climasus_hw` com `events` (eventos discretos), `daily`
-(flags diárias `hw_<método>`, `hw_any`) e `summary` (resumo anual).
-Visualização com `sus_climate_plot_heatwaves(hw_result, type = "timeline" |
-"calendar" | "intensity" | "trend", interactive, lang)`.
+**Retorno:** lista `climasus_hw` (com `sus_meta` stage `"climate"`,
+type `"heatwaves"`) com `events` (eventos discretos), `daily` (flags diárias
+`hw_<método>`, `hw_any`) e `summary` (resumo anual). Sem eventos, `events` e
+`summary` são tabelas vazias. Visualização com
+`sus_climate_plot_heatwaves(hw_result, type = "timeline" | "calendar" |
+"intensity" | "trend", station_code, method, year, interactive, color_palette,
+lang, save_plot)`: retorna `ggplot` (`interactive = FALSE`) ou `plotly`
+(`TRUE`); se nenhum evento restar após filtros, emite aviso e retorna `NULL`.
 
 ## `sus_climate_compute_spi()` e `sus_climate_compute_spei()`
 
 | Argumento | SPI | SPEI |
 |-----------|-----|------|
-| `df` | mensal, com `code_muni` + `date` | idem |
-| variável de chuva | `var` (padrão `"rainfall_chirps_mm"`) | `rain_var` |
-| PET | — | `pet_method = "column"` (`pet_var`) ou `"thornthwaite"` (`temp_var`) |
-| `scales` | escalas em meses (padrão `c(1,3,6,12)`) | idem |
-| `ref_start` / `ref_end` | período de calibração (OMM: ≥ 30 anos) | idem |
-| `min_n` | mínimo de meses válidos por município (padrão 24) | idem |
+| `df` | mensal, `climasus_df` em `stage = "climate"`, com `code_muni` + `date` (1º dia do mês) | idem |
+| variável de chuva | `var` (padrão `"rainfall_chirps_mm"`) | `rain_var` (padrão `"rainfall_chirps_mm"`) |
+| PET | — | `pet_method = "column"` (padrão; `pet_var`, padrão `"pet_mm"`) ou `"thornthwaite"` (`temp_var`, padrão `"tair_dry_bulb_c"`) |
+| `scales` | escalas em meses (padrão `c(1, 3, 6, 12)`) | idem |
+| `ref_start` / `ref_end` | período de calibração (OMM: ≥ 30 anos; `NULL` = série toda) | idem |
+| `min_n` | mínimo de meses válidos por município (padrão 24; ≥ 2) | idem |
+| `lang` / `verbose` | Idioma e mensagens | idem |
 
 **Retorno:** o `climasus_df` de entrada com colunas `spi_{s}mo` /
-`spei_{s}mo` (`type = "spi"` / `"spei"`). Distribuições: gamma com mistura
-para zeros (SPI); log-logística de 3 parâmetros via L-momentos (SPEI).
+`spei_{s}mo` (`type = "spi"` / `"spei"`), ordenado por `code_muni` e `date`.
+Distribuições: gamma por momentos com mistura para zeros (SPI; ajuste único
+agrupando os meses do calendário); CDF empírica com posições de Hazen (SPEI;
+simplificação da log-logística de 3 parâmetros).
 
 # Fórmulas
 
@@ -479,8 +969,8 @@ O método `"relative"` divide por $|\bar{x}_m|$ e multiplica por 100 (%, usual
 para precipitação).
 
 **SPI** (McKee et al., 1993). A precipitação acumulada em $s$ meses,
-$P_s$, é ajustada a uma distribuição gamma (com probabilidade $p_0$ de meses
-secos) e transformada à normal padrão:
+$P_s$, é ajustada a uma distribuição gamma (parâmetros estimados por momentos;
+com proporção $p_0$ de meses secos) e transformada à normal padrão:
 
 $$
 \mathrm{SPI}_s = \Phi^{-1}\!\big[\, p_0 + (1 - p_0)\, F_\gamma(P_s)\,\big]
@@ -488,20 +978,23 @@ $$
 
 onde $F_\gamma$ é a CDF gamma e $\Phi^{-1}$ a inversa da normal padrão.
 Valores $\le -1$ indicam seca moderada; $\le -1{,}5$ severa; $\le -2$ extrema.
+O ajuste é único para a localidade (agrupa todos os meses do calendário).
 
 **SPEI** (Vicente-Serrano et al., 2010). Substitui $P$ pelo **balanço hídrico
 climático** acumulado, sensível ao aquecimento:
 
 $$
 D = P - \mathrm{PET}, \qquad
-\mathrm{SPEI}_s = \Phi^{-1}\!\big[\, F_{LL}\!\big(\textstyle\sum_s D\big)\,\big]
+\mathrm{SPEI}_s = \Phi^{-1}\!\big[\, \hat{F}\!\big(\textstyle\sum_s D\big)\,\big]
 $$
 
-com $F_{LL}$ a CDF log-logística de 3 parâmetros e PET estimada por
-Thornthwaite (1948) quando só há temperatura.
+Na implementação do pacote, $\hat{F}$ é a **CDF empírica** com posições de
+plotagem de Hazen (não o ajuste paramétrico log-logístico de 3 parâmetros), e
+a PET é estimada por Thornthwaite (1948) quando só há temperatura — uma
+aproximação que depende de temperatura média e latitude.
 
 **EHF — Excess Heat Factor** (Nairn & Fawcett, 2015). Combina a anomalia
-contra o clima ($\mathrm{EHI}_{sig}$) e contra os 30 dias recentes
+contra o clima ($\mathrm{EHI}_{sig}$) e contra 30 dias recentes
 (aclimatação, $\mathrm{EHI}_{acc}$):
 
 $$
@@ -513,10 +1006,17 @@ $$
 \mathrm{EHF} = \mathrm{EHI}_{sig} \times \max(1,\ \mathrm{EHI}_{acc})
 $$
 
-onde $\bar{T}_3$ e $\bar{T}_{30}$ são as médias de $T_{mean}$ nos últimos 3 e
-30 dias e $T_{95}$ é o percentil 95 do baseline. Os métodos WHO/WMO, por sua
-vez, exigem $T_{max} > P_{90}(T_{max})$ (WMO também $T_{min} > P_{90}(T_{min})$)
-por um número mínimo de dias consecutivos.
+onde $\bar{T}_3$ é a média de $T_{mean}$ nos últimos 3 dias, $T_{95}$ é o
+percentil 95 do baseline e $\bar{T}_{30}$ é a média de $T_{mean}$ em 30 dias
+(no código, a janela de 30 dias termina três dias antes do dia avaliado,
+$t-32$ a $t-3$). A severidade é classificada pelo percentil 85 dos valores
+positivos de EHF (EHF85).
+
+**Métodos por limiar.** WHO/WMO usam $T_{max} > P_{90}(T_{max})$ (WMO também
+$T_{min} > P_{90}(T_{min})$) por um número mínimo de dias consecutivos
+(WHO ≥ 3; WMO ≥ 5). O INMET usa $T_{max} > \overline{T_{max}}_{hist} + 5\,°C$
+por ≥ 5 dias, com média histórica do baseline; não usa percentil. O limiar
+WHO/WMO é suavizado em janela rolante de 15 dias por dia do ano.
 
 # Resultados ilustrados
 
@@ -526,7 +1026,7 @@ fig_ou_nota("figuras/grid_serie.png", .nota_gerar)
 
 **Figura 1.** Temperatura média diária do ERA5-Land (~10 km) agregada ao
 município de São Paulo, 2014–2019. Note a suavidade típica do valor areal:
-a média de dezenas de pixels atenua extremos pontuais que uma estação
+a média de cerca de 15 células atenua extremos pontuais que uma estação
 registraria — é a contrapartida da cobertura espacial completa.
 
 ```{r fig-anomalia, eval=TRUE, echo=FALSE}
@@ -536,7 +1036,8 @@ fig_ou_nota("figuras/grid_anomalia.png", .nota_gerar)
 **Figura 2.** Anomalia mensal de temperatura (observado − normal mensal),
 São Paulo, 2014–2019. Barras laranjas (positivas) marcam meses mais quentes
 que a climatologia local; é exatamente este sinal — e não a temperatura
-absoluta — que viaja entre cidades em análises multicêntricas.
+absoluta — que viaja entre cidades em análises multicêntricas. Como a
+climatologia aqui é derivada dos próprios 6 anos, a figura é ilustrativa.
 
 ```{r tab-eventos, eval=TRUE, echo=FALSE}
 tbl_ou_nota("dados/grid_eventos_hw.rds", .nota_gerar,
@@ -548,23 +1049,31 @@ fig_ou_nota("figuras/grid_ondas_calor.png", .nota_gerar)
 ```
 
 **Figura 3.** Ondas de calor detectadas por ano e método (WHO/WMO/INMET) na
-série ERA5-Land de São Paulo, 2014–2019. Métodos mais exigentes (WMO: limiar
-duplo Tmáx **e** Tmín por ≥ 5 dias) detectam menos eventos que o critério WHO
-(P90 de Tmáx por ≥ 3 dias) — a escolha deve refletir o mecanismo fisiológico
-de interesse (calor diurno vs. noites quentes sem alívio).
+série ERA5-Land de São Paulo, 2014–2019. Espera-se que métodos mais exigentes
+(WMO: limiar duplo Tmáx **e** Tmín por ≥ 5 dias) detectem menos eventos que o
+critério WHO (P90 de Tmáx por ≥ 3 dias) — a escolha deve refletir o mecanismo
+fisiológico de interesse (calor diurno vs. noites quentes sem alívio).
 
 ```{r fig-spi, eval=TRUE, echo=FALSE}
 fig_ou_nota("figuras/grid_spi_spei.png", .nota_gerar)
 ```
 
 **Figura 4.** SPI-3 vs. SPEI-3 mensais (linhas tracejadas: ±1 = limiar
-moderado). Quando a temperatura sobe sem mudança na chuva, o SPEI cai mais que
-o SPI — a evapotranspiração potencial amplia o déficit hídrico. A crise
-hídrica paulista de 2014–2015 é o tipo de episódio que esses índices
-sinalizam com antecedência para desfechos como doenças diarreicas.
+moderado). Quando a temperatura sobe sem mudança na chuva, o SPEI tende a cair
+mais que o SPI — a evapotranspiração potencial amplia o déficit hídrico. A
+crise hídrica paulista de 2014–2015 é o tipo de episódio que esses índices
+buscam sinalizar; com apenas 6 anos de calibração, os valores desta figura são
+ilustrativos e não devem ser interpretados como classificação operacional de
+seca.
 
 # Referências
 
+- Abatzoglou, J. T., Dobrowski, S. Z., Parks, S. A., & Hegewisch, K. C.
+  (2018). TerraClimate, a high-resolution global dataset of monthly climate and
+  climatic water balance from 1958–2015. *Scientific Data*, 5, 170191.
+- Alvares, C. A., Stape, J. L., Sentelhas, P. C., Gonçalves, J. L. M., &
+  Sparovek, G. (2013). Köppen's climate classification map for Brazil.
+  *Meteorologische Zeitschrift*, 22(6), 711–728.
 - Bröde, P., et al. (2012). Deriving the operational procedure for the
   Universal Thermal Climate Index (UTCI). *International Journal of
   Biometeorology*, 56(3), 481–494.
@@ -577,6 +1086,9 @@ sinalizam com antecedência para desfechos como doenças diarreicas.
 - Geirinhas, J. L., et al. (2018). Climatic and synoptic characterization of
   heat waves in Brazil. *International Journal of Climatology*, 38(4),
   1760–1776.
+- Gelaro, R., et al. (2017). The Modern-Era Retrospective Analysis for Research
+  and Applications, Version 2 (MERRA-2). *Journal of Climate*, 30(14),
+  5419–5454.
 - Liljegren, J. C., et al. (2008). Modeling the wet bulb globe temperature
   using standard meteorological measurements. *Journal of Occupational and
   Environmental Hygiene*, 5(10), 645–655.
@@ -590,6 +1102,8 @@ sinalizam com antecedência para desfechos como doenças diarreicas.
   for heatwave intensity and its use in classifying heatwave severity.
   *International Journal of Environmental Research and Public Health*, 12(1),
   227–253.
+- Osman, M., et al. (2024). A global flash drought inventory based on soil
+  moisture volatility. *Scientific Data*, 11, 916.
 - Perkins, S. E., & Alexander, L. V. (2013). On the measurement of heat waves.
   *Journal of Climate*, 26(13), 4500–4517.
 - Rothfusz, L. P. (1990). The heat index "equation". NWS Technical Attachment
@@ -604,6 +1118,9 @@ sinalizam com antecedência para desfechos como doenças diarreicas.
   1696–1718.
 - WMO (2017). *WMO Guidelines on the Calculation of Climate Normals*
   (WMO-No. 1203). Genebra.
+- Xavier, A. C., Scanlon, B. R., King, C. W., & Alves, A. I. (2022). New
+  improved Brazilian daily weather gridded data (1961–2020). *International
+  Journal of Climatology*, 42(16), 8390–8404.
 
 ---
 
@@ -612,4 +1129,3 @@ sinalizam com antecedência para desfechos como doenças diarreicas.
 - [Voltar ao hub de tutoriais](tutorials.html)
 - **Anterior:** [Tutorial 7 — Clima por Estações (INMET)](07-clima-estacoes.html)
 - **Próximo:** [Tutorial 9 — Modelagem Epidemiológica (DLNM)](09-modelagem.html)
-

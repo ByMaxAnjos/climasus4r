@@ -334,12 +334,12 @@ implementa as sete definições mais utilizadas na literatura (Tabela 1),
 permitindo análises de sensibilidade e comparações intermetodológicas.
 
 ::: {.callout .callout-tip}
-**Por que comparar métodos?** Em regiões tropicais e subtropicais como o
-Brasil, o método INMET — calibrado para a realidade climática nacional —
-tende a detectar eventos que métodos percentílicos genéricos podem
-subestimar. Por outro lado, índices de conforto térmico como UTCI e WBGT
-capturam a percepção fisiológica de calor de forma mais completa do que
-a temperatura do ar isolada. Comparar resultados entre métodos é uma boa
+**Por que comparar métodos?** No Brasil, cada método responde a uma
+pergunta diferente: o INMET mede o desvio absoluto em relação à média
+climatológica local, enquanto métodos percentílicos medem a extremidade
+relativa da distribuição. Índices de conforto térmico como UTCI e WBGT
+capturam a percepção fisiológica de calor de forma mais completa do que a
+temperatura do ar isolada. Comparar resultados entre métodos é uma boa
 prática de análise de sensibilidade.
 :::
 
@@ -356,9 +356,14 @@ sus_climate_compute_indicators()]{.workflow-step} [→]{.workflow-arrow}
 ::::
 
 Cada etapa recebe o produto da anterior e adiciona informação. A função
-`sus_climate_compute_heatwaves()` espera dados **horários** com colunas
-padronizadas de temperatura e índices de conforto térmico — exatamente o
-que `sus_climate_compute_indicators()` produz.
+`sus_climate_compute_heatwaves()` aceita um `climasus_df` no estágio
+`climate` com tipos `"inmet"`, `"filled"` ou `"indicators"`, em resolução
+**horária** (ou diária) e com colunas padronizadas de temperatura do ar e,
+para os métodos UTCI, WBGT e HI, dos índices de conforto térmico. Os métodos
+WHO, WMO, INMET e EHF exigem temperatura do ar (`tair_max_c`, `tair_min_c`,
+`tair_dry_bulb_c`); quando a entrada é a saída de
+`sus_climate_compute_indicators()`, é necessário usar
+`keep_source_vars = TRUE` para mantê-las (ver a nota na Etapa 4).
 
 ------------------------------------------------------------------------
 
@@ -413,7 +418,8 @@ df_inmet <- sus_climate_inmet(
   parallel     = TRUE,        # Download paralelo
   workers      = 4,           # Número de workers
   lang         = "pt",
-  verbose      = TRUE
+  verbose      = TRUE,
+  time_unit    = NULL         # NULL = série horária (recomendado para ondas)
 )
 ```
 
@@ -421,10 +427,11 @@ df_inmet <- sus_climate_inmet(
 |---------------------------|------------------|---------------------------|
 | `years` | inteiro ou vetor | Anos a baixar (ex.: `2010:2023`) |
 | `uf` | character | Sigla do estado para filtrar estações (ex.: `"RN"`, `"SP"`) |
-| `station_code` | character | Código(s) específico(s) de estação INMET (ex.: `"A304"`) |
+| `station_code` | character | Código(s) específico(s) de estação INMET (ex.: `"A304"`); filtro aplicado após o download |
 | `use_cache` | lógico | Se `TRUE`, reaproveita arquivos já baixados em `cache_dir` |
 | `parallel` | lógico | Habilita download paralelo via `furrr`/`future` |
 | `workers` | inteiro | Número de workers para execução paralela |
+| `time_unit` | character ou `NULL` | `NULL` (padrão) devolve a série horária; `"day"`, `"week"`, `"epiweek"`, `"month"`, `"quarter"`, `"season"`, `"year"` ou múltiplos (ex.: `"5 days"`) agregam por período |
 
 ## Exemplo: estação de Natal (RN)
 
@@ -450,34 +457,34 @@ glimpse(df_inmet)
 A saída é um `data.frame` com resolução horária e colunas padronizadas
 pelo `climasus4r`:
 
-```{r estrutura-inmet, eval=TRUE, echo=FALSE}
-# Colunas típicas do output de sus_climate_inmet()
-cat(
-  "Rows: ~122,640  (14 anos × 365 dias × 24 horas)\n",
-  "Columns: ~20\n\n",
-  "$ date               <POSIXct>  2010-01-01 00:00:00, 2010-01-01 01:00:00 ...\n",
-  "$ station_code       <chr>      'A304', 'A304', ...\n",
-  "$ station_name       <chr>      'NATAL', 'NATAL', ...\n",
-  "$ federal_unit       <chr>      'RN', 'RN', ...\n",
-  "$ region             <chr>      'Nordeste', 'Nordeste', ...\n",
-  "$ latitude           <dbl>      -5.84, -5.84, ...\n",
-  "$ longitude          <dbl>      -35.21, -35.21, ...\n",
-  "$ tair_dry_bulb_c    <dbl>      28.4, 27.9, ...\n",
-  "$ tair_max_c         <dbl>      29.1, 28.6, ...\n",
-  "$ tair_min_c         <dbl>      27.8, 27.3, ...\n",
-  "$ rh_pct             <dbl>      82.0, 84.0, ...\n",
-  "$ wind_speed_ms      <dbl>      3.2, 2.8, ...\n",
-  "$ precip_mm          <dbl>      0.0, 0.0, ...\n"
-)
+```text
+# Colunas típicas do output de sus_climate_inmet() (saída ilustrativa)
+Rows: ~122,712  (14 anos × 365 dias + 3 anos bissextos × 24 horas)
+Columns: ~20
+
+$ date               <POSIXct>  2010-01-01 00:00:00, 2010-01-01 01:00:00 ...
+$ station_code       <chr>      'A304', 'A304', ...
+$ station_name       <chr>      'NATAL', 'NATAL', ...
+$ UF                 <chr>      'RN', 'RN', ...
+$ region             <chr>      'Nordeste', 'Nordeste', ...
+$ latitude           <dbl>      -5.84, -5.84, ...
+$ longitude          <dbl>      -35.21, -35.21, ...
+$ tair_dry_bulb_c    <dbl>      28.4, 27.9, ...
+$ tair_max_c         <dbl>      29.1, 28.6, ...
+$ tair_min_c         <dbl>      27.8, 27.3, ...
+$ rh_mean_porc       <dbl>      82.0, 84.0, ...
+$ ws_2_m_s           <dbl>      3.2, 2.8, ...
+$ rainfall_mm        <dbl>      0.0, 0.0, ...
 ```
 
 ::: {.callout .callout-info}
 **Origem dos dados:** Os dados brutos são os arquivos CSV
 disponibilizados publicamente pelo INMET em
 `https://portal.inmet.gov.br/dadoshistoricos`. O `climasus4r` faz o
-parsing automático de cada arquivo anual, aplica controle de qualidade e
-padroniza os nomes de colunas. Nenhuma interpolação ou modificação de
-valores é realizada nesta etapa.
+parsing automático de cada arquivo anual, aplica controle de qualidade
+(faixas físicas, consistência do ponto de orvalho, radiação noturna) e
+padroniza os nomes de colunas. Nenhuma interpolação é realizada nesta
+etapa. Os horários são registrados em **UTC**.
 :::
 
 ------------------------------------------------------------------------
@@ -493,31 +500,32 @@ temperatura pode inviabilizar o cálculo de índices de conforto térmico e
 comprometer as estimativas percentílicas utilizadas na detecção de ondas
 de calor.
 
-A função `sus_climate_fill_inmet()` implementa um preenchimento
-inteligente baseado em modelos de regressão treinados com covariáveis
-meteorológicas correlacionadas (temperatura do ar, umidade relativa,
-velocidade do vento, hora do dia, sazonalidade). O preenchimento é
-realizado variável por variável e respeita um limiar máximo de lacunas
-(`gap_percentage`): se a proporção de valores ausentes em determinada
-série superar esse limiar, a estação é marcada como de baixa qualidade e
-nenhum preenchimento é aplicado.
+A função `sus_climate_fill_inmet()` implementa um preenchimento baseado em
+modelos **XGBoost**, treinados separadamente por estação e por variável com
+características temporais (defasagens, médias móveis, hora do dia e
+sazonalidade). O preenchimento é interpolação — as características podem usar
+horas passadas e futuras — e não previsão. A função respeita um limiar máximo
+de faltantes por estação e variável (`quality_threshold`, padrão 40%): estações
+acima desse limiar **não são imputadas, mas permanecem na saída com as lacunas**.
+Na etapa de integração, `sus_climate_aggregate()` casa apenas estações com até
+40% de faltantes na variável climática selecionada.
 
 ## Parâmetros principais
 
 ```{r fill-args, eval=FALSE}
 df_filled <- sus_climate_fill_inmet(
-  df               = df_inmet,
-  target_var       = "tair_dry_bulb_c",  # Variável a preencher
-  datetime_col     = NULL,     # Detectado automaticamente
-  station_col      = NULL,     # Detectado automaticamente
-  quality_threshold = 0.4,    # Máximo de NAs para aceitar a série (40%)
-  run_evaluation   = FALSE,   # Se TRUE: avalia métricas de ajuste
-  gap_percentage   = 0.2,     # Intervalo máximo de gap contínuo a preencher (20%)
-  keep_features    = FALSE,   # Manter covariáveis auxiliares no output
-  parallel         = TRUE,
-  workers          = NULL,    # NULL = detectar automaticamente
-  verbose          = TRUE,
-  lang             = "pt"
+  df                = df_inmet,
+  target_var        = "tair_dry_bulb_c",  # Variável(is) a preencher; "all" = todas as conhecidas
+  datetime_col      = NULL,     # Detectado automaticamente
+  station_col       = NULL,     # Detectado automaticamente
+  quality_threshold = 0.4,      # Máximo de NAs por estação/variável para imputar (40%)
+  run_evaluation    = FALSE,    # Se TRUE: modo avaliação (métricas de ajuste)
+  gap_percentage    = 0.2,      # Só no modo avaliação: proporção de valores ocultados
+  keep_features     = FALSE,    # Manter features temporais engenheiradas no output
+  parallel          = TRUE,
+  workers           = NULL,     # NULL = detectar automaticamente
+  verbose           = TRUE,
+  lang              = "pt"
 )
 ```
 
@@ -540,7 +548,7 @@ df_filled <- sus_climate_fill_inmet(df_filled, target_var = "tair_max_c",  lang 
 df_filled <- sus_climate_fill_inmet(df_filled, target_var = "tair_min_c",  lang = "pt")
 
 # Preencher umidade relativa (necessária para UTCI, WBGT, HI)
-df_filled <- sus_climate_fill_inmet(df_filled, target_var = "rh_pct",       lang = "pt")
+df_filled <- sus_climate_fill_inmet(df_filled, target_var = "rh_mean_porc", lang = "pt")
 
 # Verificar proporção de NAs remanescentes
 df_filled |>
@@ -549,7 +557,7 @@ df_filled |>
     na_tmax    = mean(is.na(tair_max_c)),
     na_tmin    = mean(is.na(tair_min_c)),
     na_tair    = mean(is.na(tair_dry_bulb_c)),
-    na_rh      = mean(is.na(rh_pct))
+    na_rh      = mean(is.na(rh_mean_porc))
   )
 ```
 
@@ -559,6 +567,8 @@ df_filled |>
 (`cli_warn`) se encontrar `NA`s nas colunas de temperatura, mas **não**
 os preenche automaticamente — essa decisão cabe ao analista, pois
 diferentes estratégias de imputação podem influenciar os resultados.
+Cada variável imputada recebe uma coluna lógica `is_imputed_<var>`, útil
+para avaliar a proporção de valores estimados.
 :::
 
 ------------------------------------------------------------------------
@@ -583,7 +593,7 @@ implementadas no `climasus4r`:
 ```         
 <div class="feature-icon">🌡️</div>
 <h3>UTCI</h3>
-<p><strong>Universal Thermal Climate Index.</strong> Modelo biometeorológico de referência da ISO 15743. Integra temperatura, umidade, vento e radiação em uma temperatura equivalente fisiológica (°C).</p>
+<p><strong>Universal Thermal Climate Index.</strong> Modelo biometeorológico multinodal (Bröde et al., 2012) que integra temperatura, umidade, vento e radiação em uma temperatura equivalente fisiológica (°C). No pacote, é calculado por uma aproximação polinomial inspirada no modelo de Fiala.</p>
 ```
 :::
 
@@ -591,7 +601,7 @@ implementadas no `climasus4r`:
 ```         
 <div class="feature-icon">💧</div>
 <h3>WBGT</h3>
-<p><strong>Wet Bulb Globe Temperature.</strong> Índice operacional amplamente utilizado em saúde ocupacional e esportes. Combina temperatura úmida, temperatura do globo negro e temperatura do ar seco.</p>
+<p><strong>Wet Bulb Globe Temperature.</strong> Índice operacional amplamente utilizado em saúde ocupacional e esportes (ISO 7243:2017). É estimado a partir de temperatura do ar, umidade relativa, radiação solar e velocidade do vento (Liljegren et al., 2008; Bernard &amp; Pourmoghani, 1999), combinando bulbo úmido, globo negro e ar seco.</p>
 ```
 :::
 
@@ -599,7 +609,7 @@ implementadas no `climasus4r`:
 ```         
 <div class="feature-icon">🥵</div>
 <h3>HI</h3>
-<p><strong>Heat Index (Índice de Calor).</strong> Temperatura aparente calculada a partir do bulbo seco e da umidade relativa. Indica como o calor é percebido pela população em geral.</p>
+<p><strong>Heat Index (Índice de Calor).</strong> Temperatura aparente calculada a partir do bulbo seco e da umidade relativa pela regressão de Rothfusz (1990), com ajustes da NWS, derivada dos estudos de Steadman (1979, 1984). Indica como o calor é percebido pela população em geral.</p>
 ```
 :::
 
@@ -607,7 +617,7 @@ implementadas no `climasus4r`:
 ```         
 <div class="feature-icon">🌿</div>
 <h3>PET</h3>
-<p><strong>Physiological Equivalent Temperature.</strong> Temperatura de um ambiente de referência com as mesmas trocas de calor do corpo. Frequentemente utilizado em estudos de conforto urbano.</p>
+<p><strong>Physiological Equivalent Temperature.</strong> Temperatura de um ambiente de referência com as mesmas trocas de calor do corpo. Frequentemente utilizado em estudos de conforto urbano; no pacote é estimado por uma aproximação de balanço energético (Matzarakis et al., 1999).</p>
 ```
 :::
 :::::::
@@ -617,11 +627,12 @@ implementadas no `climasus4r`:
 ```{r compute-indicators, eval=FALSE}
 df_indicators <- sus_climate_compute_indicators(
   df                   = df_filled,
-  indicators           = "all",      # Calcular todos os indicadores disponíveis
-  region               = "auto",     # Detectar região automaticamente por metadados
-  apply_validity_mask  = TRUE,       # Mascarar valores fora dos limites físicos
-  verify_physics       = TRUE,       # Verificar consistência física
-  keep_source_vars     = TRUE,       # Manter variáveis originais no output
+  indicators           = "all",   # Todos os indicadores disponíveis (15 códigos)
+  region               = "auto",  # Adaptação regional (biomas/regiões brasileiras)
+  apply_validity_mask  = FALSE,   # Só tem efeito com region = "none" (mascara HI/WCET/WCT fora do domínio)
+  confidence_flags     = TRUE,    # Colunas _flag_extreme/_flag_high/_flag_low (padrão TRUE com região)
+  verify_physics       = TRUE,    # Verificar radiação solar contra limite extraterrestre
+  keep_source_vars     = TRUE,    # Manter temperatura do ar e demais entradas no output
   verbose              = TRUE,
   lang                 = "pt"
 )
@@ -630,8 +641,12 @@ df_indicators <- sus_climate_compute_indicators(
 names(df_indicators) |> grep("utci|wbgt|hi_c|pet", x = _, value = TRUE)
 ```
 
-Após esta etapa, o `data.frame` contém as colunas adicionais necessárias
-para a detecção de ondas de calor pelos métodos UTCI, WBGT e HI:
+Com `region = "auto"`, o pacote aplica correções regionais aos índices
+(por exemplo, UTCI e PET) e gera os sinalizadores de confiança; com
+`region = "none"`, aplica os limites padrão e só então o mascaramento de
+validade (`apply_validity_mask`) tem efeito. Após esta etapa, o `data.frame`
+contém as colunas adicionais necessárias para a detecção de ondas de calor
+pelos métodos UTCI, WBGT e HI:
 
 | Coluna nova           | Índice                 | Unidade |
 |-----------------------|------------------------|---------|
@@ -639,9 +654,15 @@ para a detecção de ondas de calor pelos métodos UTCI, WBGT e HI:
 | `wbgt_c`              | WBGT                   | °C      |
 | `hi_c`                | Heat Index             | °C      |
 | `pet_c`               | PET                    | °C      |
-| `utci_c_flag_extreme` | Horas com UTCI \> 38°C | lógico  |
-| `wbgt_c_flag_extreme` | Horas com WBGT \> 32°C | lógico  |
-| `hi_c_flag_extreme`   | Horas com HI \> 51°C   | lógico  |
+| `utci_c_flag_extreme` | Horas com UTCI \> 46 °C (estresse por calor extremo) | lógico  |
+| `wbgt_c_flag_extreme` | Horas com WBGT \> 31 °C (calor extremo) | lógico  |
+| `hi_c_flag_extreme`   | Horas com HI \> 54 °C (perigo extremo) | lógico  |
+
+As colunas `_flag_high` e `_flag_low` (quando disponíveis) marcam níveis
+intermediários de estresse: UTCI \> 38 °C e \< 9 °C; WBGT \> 28 °C e
+\< 15 °C; HI \> 41 °C (o HI não possui limiar de frio). Para PET, há
+`pet_c_flag_extreme` (\> 41 °C). Em todas as tabelas e figuras, os índices
+térmicos são expressos em °C.
 
 ------------------------------------------------------------------------
 
@@ -660,7 +681,7 @@ retorna uma lista estruturada com três componentes.
 
 ```{r hw-signature, eval=FALSE}
 hw_result <- sus_climate_compute_heatwaves(
-  data           = df_indicators,   # Output de sus_climate_compute_indicators()
+  df             = df_indicators,   # Output de sus_climate_compute_indicators()
   method         = c("WHO", "WMO", "INMET", "EHF", "UTCI", "WBGT", "HI"),
   baseline_start = "2010-01-01",    # Início do período de referência
   baseline_end   = "2020-12-31",    # Fim do período de referência
@@ -670,6 +691,21 @@ hw_result <- sus_climate_compute_heatwaves(
   verbose        = TRUE
 )
 ```
+
+::: {.callout .callout-warning}
+**Temperatura do ar na saída de indicadores:** por padrão,
+`sus_climate_compute_indicators()` devolve apenas identificadores,
+metadados das estações e os indicadores calculados. Como os métodos WHO,
+WMO, INMET e EHF dependem de temperatura do ar (`tair_*`), chamar
+`sus_climate_compute_heatwaves()` com essa saída sem preservar as variáveis
+de origem interrompe a execução com uma mensagem pedindo
+`keep_source_vars = TRUE`. Use, portanto,
+`sus_climate_compute_indicators(..., keep_source_vars = TRUE)` sempre que
+pretender combinar esses métodos com UTCI/WBGT/HI. Se, após a detecção,
+nenhum evento for encontrado, a função **não falha**: retorna `events` e
+`summary` como tabelas vazias (com as colunas esperadas) e `daily` com os
+sinalizadores em `FALSE`/`NA`.
+:::
 
 ## Metodologias implementadas
 
@@ -683,20 +719,36 @@ variável-base, o critério de limiar e a duração mínima padrão.
 |--------------|--------------|----------------|--------------|--------------|
 | **WHO** | Tmax diária | Tmax \> P90(Tmax) | 3 dias | WMO & WHO (2015) |
 | **WMO** | Tmax e Tmin diárias | Tmax \> P90(Tmax) **E** Tmin \> P90(Tmin) | 5 dias | Perkins & Alexander (2013) |
-| **INMET** | Tmax diária | Tmax \> média histórica + 5°C | 5 dias | INMET (2009) |
+| **INMET** | Tmax diária | Tmax \> média histórica + 5 °C | 5 dias | INMET (2009) |
 | **EHF** | Tmean diária | EHF \> 0 (fórmula composta; ver abaixo) | 3 dias | Nairn & Fawcett (2015) |
-| **UTCI** | UTCImax diário | UTCImax \> P90(UTCImax) | 3 dias | Broede et al. (2012) |
+| **UTCI** | UTCImax diário | UTCImax \> P90(UTCImax) | 3 dias | Bröde et al. (2012) |
 | **WBGT** | WBGTmax diário | WBGTmax \> P90(WBGTmax) | 3 dias | Liljegren et al. (2008) |
-| **HI** | HImax diário | HImax \> P90(HImax) | 3 dias | Steadman (1979) |
+| **HI** | HImax diário | HImax \> P90(HImax) | 3 dias | Steadman (1979, 1984); Rothfusz (1990) |
+
+**Tabela 1 (continuação) — observações sobre os limiares**
+
+- `percentile` (padrão 90) é aplicado aos métodos WHO, WMO, UTCI, WBGT e
+  HI. O método INMET usa sempre `média + 5 °C` e o EHF usa sempre P95 de
+  Tmean; ambos ignoram `percentile`.
+- `min_duration`, quando informado, substitui a duração mínima de **todos**
+  os métodos selecionados.
+- A detecção é feita por estação e os limiares são calculados por dia do
+  ano (ver caixa abaixo).
 
 ::: {.callout .callout-info}
-**Suavização sazonal dos percentis:** Para todos os métodos baseados em
-percentil, o `climasus4r` utiliza uma janela deslizante de ±15 dias em
-torno de cada dia do ano (calculada sobre o período de referência), e
-não um percentil fixo calculado sobre toda a série. Essa abordagem,
-recomendada por Fischer & Schär (2010), elimina o viés sazonal e garante
-que o mesmo nível de extremidade relativa seja detectado em qualquer
-época do ano.
+**Suavização sazonal dos percentis:** Para os métodos percentílicos
+WHO, WMO, UTCI, WBGT e HI, o `climasus4r` utiliza uma janela deslizante de
+±15 dias em torno de cada dia do ano (calculada sobre o período de
+referência), e não um percentil fixo calculado sobre toda a série. A mesma
+janela é usada para a média climatológica do método INMET. Essa abordagem,
+recomendada por Fischer & Schär (2010) e discutida por Perkins (2015),
+reduz o viés sazonal e permite comparar o nível de extremidade relativa ao
+longo do ano. O EHF é a exceção: usa o P95 fixo de Tmean por estação e
+classifica a intensidade pelo P85 dos valores de EHF dos dias de onda; esses
+limiares são calculados sobre toda a série diária fornecida, sem recorte por
+`baseline_start`/`baseline_end`. A classificação de eventos extremos segue a
+proposta de Nairn & Fawcett (2015). A escolha de percentil e duração mínima deve ser registrada e
+testada em análise de sensibilidade (WMO, 2021).
 :::
 
 ### Fundamentos do Excess Heat Factor (EHF)
@@ -708,19 +760,20 @@ $$\text{EHF} = \text{EHI}_{sig} \times \max(1, \text{EHI}_{acc})$$
 
 Onde:
 
--   **EHI_sig** (índice de significância): $\bar{T}_3 - T_{95}$, mede o
-    quanto a temperatura média dos últimos 3 dias supera o percentil 95
-    climatológico da temperatura média. Captura a magnitude absoluta do
-    calor.
--   **EHI_acc** (índice de aclimatação): $\bar{T}_3 - \bar{T}_{30}$,
-    mede o quanto a temperatura média dos últimos 3 dias supera a média
-    dos 30 dias anteriores. Captura a velocidade de aquecimento e a
-    capacidade de aclimatação da população.
+-   **EHI_sig** (índice de significância): $\bar{T}_3 - T_{95}$, em que
+    $\bar{T}_3$ é a média da temperatura média diária dos últimos 3 dias
+    (incluindo o dia corrente) e $T_{95}$ é o percentil 95 da temperatura
+    média diária da estação ao longo de toda a série diária fornecida.
+    Captura a magnitude absoluta do calor.
+-   **EHI_acc** (índice de aclimatação): $\bar{T}_3 - \bar{T}_{30}$, em que
+    $\bar{T}_{30}$ é a média de 30 dias que antecede a janela de 3 dias
+    (dias t−32 a t−3). Mede o quanto o período recente está mais quente que
+    o mês anterior e captura a capacidade de aclimatação da população.
 
 Dias com EHF \> 0 são classificados como dias de onda de calor. A
 intensidade do evento é classificada em três categorias com base no
-percentil 85 (EHF85) de todos os valores positivos de EHF observados na
-estação:
+percentil 85 (EHF85) dos valores positivos de EHF observados nos dias de
+onda da estação:
 
 -   **Baixa Intensidade (LIHW):** 0 \< EHF_peak \< EHF85
 -   **Severa (SHW):** EHF85 ≤ EHF_peak \< 3 × EHF85
@@ -730,10 +783,11 @@ estação:
 
 O método INMET define onda de calor quando a temperatura máxima diária
 supera a **média climatológica da temperatura máxima por pelo menos
-5°C** por 5 ou mais dias consecutivos (INMET, 2009). A média
-climatológica é calculada sobre o período de referência definido pelo
-usuário (recomenda-se 1981–2010 ou 1991–2020, conforme disponibilidade
-de dados).
+5 °C** por 5 ou mais dias consecutivos (INMET, 2009; MCTI/Gov.br, 2025). A
+média climatológica é calculada sobre o período de referência definido pelo
+usuário (recomenda-se 1981–2010 ou 1991–2020, conforme disponibilidade de
+dados), com suavização de ±15 dias em torno de cada dia do ano, como nos
+demais limiares.
 
 Este critério é particularmente adequado para o contexto tropical e
 subtropical brasileiro, onde os valores absolutos de temperatura já são
@@ -746,8 +800,9 @@ relação à norma local do que ao valor absoluto.
 
 ```{r hw-temperature-methods, eval=FALSE}
 # Métodos que requerem apenas temperatura do ar (Tmax, Tmin, Tmean)
+# Também aceitam diretamente df_inmet ou df_filled (tipos "inmet"/"filled").
 hw_temp <- sus_climate_compute_heatwaves(
-  data           = df_indicators,
+  df             = df_indicators,
   method         = c("WHO", "WMO", "INMET", "EHF"),
   baseline_start = "2010-01-01",
   baseline_end   = "2020-12-31",
@@ -760,9 +815,10 @@ hw_temp <- sus_climate_compute_heatwaves(
 ### Exemplo 2: todos os métodos (incluindo índices de conforto)
 
 ```{r hw-all-methods, eval=FALSE}
-# Todos os métodos — requer colunas utci_c, wbgt_c, hi_c
+# Todos os métodos — requer colunas utci_c, wbgt_c, hi_c e, para WHO/WMO/INMET/EHF,
+# temperatura do ar (df_indicators foi criado com keep_source_vars = TRUE)
 hw_all <- sus_climate_compute_heatwaves(
-  data           = df_indicators,
+  df             = df_indicators,
   method         = "all",          # Equivale a c("WHO","WMO","INMET","EHF","UTCI","WBGT","HI")
   baseline_start = "2010-01-01",
   baseline_end   = "2020-12-31",
@@ -775,9 +831,10 @@ hw_all <- sus_climate_compute_heatwaves(
 ### Exemplo 3: customizando o percentil e a duração mínima
 
 ```{r hw-custom-params, eval=FALSE}
-# Critério mais conservador: P95 e mínimo de 5 dias para todos os métodos
+# Critério mais conservador: P95 para os métodos percentílicos e mínimo de
+# 5 dias para todos; INMET e EHF mantêm seus limiares fixos (média + 5 °C e P95).
 hw_strict <- sus_climate_compute_heatwaves(
-  data           = df_indicators,
+  df             = df_indicators,
   method         = c("WHO", "INMET"),
   baseline_start = "2010-01-01",
   baseline_end   = "2020-12-31",
@@ -798,19 +855,26 @@ metodológicas.
 
 ## Estrutura do output
 
-A função retorna uma lista nomeada com três componentes:
+A função retorna uma lista nomeada com três componentes (classe
+`climasus_hw`, com atributo `sus_meta` no estágio `climate` e tipo
+`heatwaves`):
 
 ```{r hw-output-structure, eval=FALSE}
 # Inspecionar o output
 names(hw_all)
 #> [1] "events"  "daily"   "summary"
+
+# Sem eventos detectados, events e summary têm 0 linhas (não é erro)
+nrow(hw_all$events)
 ```
 
 ### `$events` — tabela de eventos
 
 Um `data.frame` com uma linha por evento de onda de calor detectado.
 Cada linha representa um episódio contínuo de dias com a condição de
-onda de calor ativa para um determinado método e estação.
+onda de calor ativa para um determinado método e estação. Se nenhum
+evento for encontrado, a tabela é devolvida com zero linhas e as colunas
+abaixo (sem erro).
 
 ```{r hw-events, eval=FALSE}
 # Primeiros eventos detectados
@@ -835,6 +899,7 @@ head(hw_all$events)
 | `intensity_class` | character | Classificação: Low, Severe, Extreme (apenas EHF) |
 | `region` | character | Região geográfica da estação |
 | `federal_unit` | character | UF da estação |
+| `station_name`, `zona_climatica`, `latitude`, `longitude` | character/double | Metadados da estação |
 
 ```{r hw-events-filter, eval=FALSE}
 # Filtrar os 10 eventos mais severos pelo índice de severidade
@@ -855,8 +920,12 @@ hw_all$events |>
 ### `$daily` — série diária com flags
 
 O `data.frame` diário contém uma linha por estação por dia, com as
-variáveis agregadas e colunas lógicas (`TRUE`/`FALSE`) indicando se
-aquele dia pertence a uma onda de calor segundo cada método:
+variáveis agregadas (`tmax`, `tmin`, `tmean`, `utci_max`, `wbgt_max`,
+`hi_max`, `pet_max`, ...), os limiares climatológicos por dia do ano
+(`tmax_p`, `tmin_p`, `utci_p`, `wbgt_p`, `hi_p`), o índice EHF e colunas
+lógicas (`TRUE`/`FALSE`) indicando se aquele dia pertence a uma onda de
+calor segundo cada método. Métodos cujas colunas de entrada não existiam
+ficam com o sinalizador `NA` e são omitidos dos eventos.
 
 ```{r hw-daily, eval=FALSE}
 # Inspecionar colunas de flags
@@ -920,6 +989,36 @@ hw_all$summary |>
 | `mean_anomaly`   | Anomalia média nos eventos                        |
 | `severity_total` | Soma dos índices de severidade dos eventos no ano |
 
+Além dessas colunas, o resumo mantém `region`, `federal_unit` e
+`zona_climatica`. Sem eventos, `$summary` retorna uma tabela vazia com
+essas colunas.
+
+## Funções auxiliares exportadas
+
+Para consultas frequentes sem manipular manualmente a lista, o pacote
+exporta três funções auxiliares:
+
+| Função | Retorno |
+|--------|---------|
+| `hw_get_events(hw_result, method_filter = NULL)` | Tabela de eventos (`$events`), opcionalmente filtrada por um ou mais métodos (ex.: `c("WHO", "INMET")`) |
+| `hw_count_by_year(hw_result)` | Colunas disponíveis do resumo anual por ano, estação e método: `year`, `station_code`, `method`, `n_events`, `total_days_hw`, `mean_duration` |
+| `hw_active_days(hw_result)` | Dias com `hw_any == TRUE`: `station_code`, `date_day`, `tmax`, `tmean` e todas as colunas `hw_*` |
+
+```{r hw-helpers, eval=FALSE}
+# Eventos apenas dos métodos WHO e INMET
+hw_get_events(hw_all, method_filter = c("WHO", "INMET"))
+
+# Número de eventos e dias de onda por ano, estação e método
+hw_count_by_year(hw_all)
+
+# Dias em que pelo menos um método detectou onda de calor
+hw_active_days(hw_all)
+```
+
+Com tabelas vazias (nenhum evento), `hw_get_events()` devolve um tibble
+sem linhas, `hw_count_by_year()` devolve um tibble vazio com as colunas do
+resumo e `hw_active_days()` devolve zero linhas.
+
 ------------------------------------------------------------------------
 
 # Etapa 5 — Visualização de ondas de calor
@@ -976,7 +1075,7 @@ p <- sus_climate_plot_heatwaves(
   year          = NULL,            # Filtrar por ano (útil para "calendar")
   interactive   = TRUE,            # TRUE = plotly; FALSE = ggplot2 estático
   color_palette = "npg",           # Paleta ggsci: "npg", "lancet", "jama", etc.
-  lang          = "pt",            # "pt" | "en" | "es"
+  lang          = "en",            # padrão da função; use "pt", "en" ou "es"
   save_plot     = NULL             # Caminho para salvar (HTML ou PNG)
 )
 ```
@@ -984,10 +1083,17 @@ p <- sus_climate_plot_heatwaves(
 | Parâmetro | Opções | Efeito |
 |-----------------------------|----------------------|----------------------|
 | `type` | `"timeline"`, `"calendar"`, `"intensity"`, `"trend"` | Tipo de gráfico |
+| `method` | vetor de métodos ou `NULL` | Filtra métodos; em `calendar`, usa `hw_any` se `NULL` ou apenas o primeiro método informado |
+| `year` | vetor numérico ou `NULL` | Filtra anos (útil para `calendar`) |
 | `interactive` | `TRUE` (plotly), `FALSE` (ggplot2) | Interatividade |
-| `color_palette` | qualquer paleta do pacote `ggsci` | Esquema de cores |
-| `lang` | `"pt"`, `"en"`, `"es"` | Idioma dos rótulos |
-| `save_plot` | caminho `.html` ou `.png` | Salvar o gráfico em disco |
+| `color_palette` | qualquer paleta do pacote `ggsci` | Esquema de cores (desconhecida cai para `"npg"`) |
+| `lang` | `"pt"`, `"en"`, `"es"` | Idioma dos rótulos; o padrão de `sus_climate_plot_heatwaves()` é `"en"` |
+| `save_plot` | caminho `.html` ou `.png` | Salvar o gráfico em disco (`htmlwidgets` para HTML; `ggsave` 10 × 6 pol., 300 dpi, para imagem) |
+
+A função devolve um objeto `ggplot` (`interactive = FALSE`) ou `plotly`
+(`interactive = TRUE`). Se nenhum evento restar após os filtros, emite um
+aviso e retorna `NULL` — por isso, em rotinas automatizadas, verifique
+`nrow(hw_all$events)` antes de plotar.
 
 ## Plot 1: Linha do tempo (timeline)
 
@@ -1033,10 +1139,10 @@ print(p_timeline)
 ```
 
 **Interpretação:** Segmentos mais longos indicam eventos mais
-duradouros; a espessura reforça visualmente a duração. Observe que o
-método WMO (duplo limiar: Tmax E Tmin) tende a gerar menos eventos e de
-maior duração que o WHO (apenas Tmax), pois exige que tanto o dia quanto
-a noite sejam excepcionalmente quentes.
+duradouros; a espessura reforça visualmente a duração. O método WMO
+(duplo limiar: Tmax E Tmin) tende a gerar menos eventos que o WHO (apenas
+Tmax), pois exige que tanto o dia quanto a noite sejam excepcionalmente
+quentes; a duração de cada episódio depende das condições observadas.
 
 ## Plot 2: Calendário (calendar)
 
@@ -1068,10 +1174,12 @@ sus_climate_plot_heatwaves(
 )
 ```
 
-**Interpretação:** Observe a concentração de dias de onda de calor nos
-meses de verão austral (dezembro–março) no Nordeste. Anos com múltiplos
-blocos vermelhos consecutivos merecem atenção especial: nesses períodos,
-o excesso de mortalidade no SUS tende a ser maior (Fiocruz, 2025).
+**Interpretação:** Em geral, os calendários revelam a sazonalidade da
+exposição — em Natal (RN), exploram-se o verão austral e a estação seca,
+conforme a distribuição local. Períodos com blocos consecutivos de dias
+de onda de calor merecem atenção especial na vigilância, pois estudos
+brasileiros associam episódios de calor extremo a excesso de mortalidade
+cardiovascular e respiratória (Fiocruz, 2025; Observatório do Clima, 2024).
 
 ## Plot 3: Intensidade vs. duração (intensity)
 
@@ -1106,9 +1214,10 @@ sus_climate_plot_heatwaves(
 duração + alta temperatura) são os mais perigosos do ponto de vista de
 saúde pública. Eventos no quadrante inferior direito (longa duração +
 temperatura moderada) podem ser igualmente perigosos para populações sem
-aclimatação. O EHF captura essa nuance através do componente EHI_acc
-(aclimatação), penalizando eventos que ocorrem após período anormalmente
-frio.
+aclimatação. O EHF captura essa nuance pelo componente EHI_acc: quando os
+últimos 3 dias são mais quentes que o mês anterior (EHI_acc > 1), o fator
+amplifica o EHF; quando EHI_acc < 1, o multiplicador fica em 1 e não há
+redução.
 
 ## Plot 4: Tendência anual (trend)
 
@@ -1139,12 +1248,13 @@ sus_climate_plot_heatwaves(
 )
 ```
 
-**Interpretação:** Se a tendência de frequência for crescente, isso é
-consistente com o aquecimento regional. Compare os padrões entre
-métodos: o método INMET tende a ser mais restritivo em regiões já
-quentes (pois exige +5°C sobre a média histórica), enquanto os métodos
-percentílicos capturam aumentos relativos mesmo em regiões onde as
-temperaturas absolutas são elevadas durante todo o ano.
+**Interpretação:** Uma tendência crescente de frequência é consistente
+com o aquecimento regional, mas depende do período e do tamanho da linha
+de base. Compare os padrões entre métodos: o método INMET tende a ser mais
+restritivo em regiões já quentes (pois exige +5 °C sobre a média
+climatológica), enquanto os métodos percentílicos capturam aumentos
+relativos mesmo em regiões onde as temperaturas absolutas são elevadas
+durante todo o ano.
 
 ## Salvando gráficos
 
@@ -1174,22 +1284,26 @@ sus_climate_plot_heatwaves(
 
 ## Integrando eventos ao calendário epidemiológico
 
-O componente `$daily` com a coluna `hw_any` pode ser diretamente cruzado
-com dados de mortalidade e morbidade do SUS para calcular excesso de
-óbitos e internações durante ondas de calor:
+O componente `$daily` com a coluna `hw_any` pode ser cruzado com dados de
+mortalidade e morbidade do SUS para calcular excesso de óbitos e internações
+durante ondas de calor. Como `$daily` tem uma linha por estação e dia, o
+vínculo com dados municipais deve ser feito pelo município correspondente à
+estação (ou usando `sus_climate_aggregate()`, que faz o pareamento espacial);
+o exemplo abaixo mantém o vínculo por data apenas para fins ilustrativos:
 
 ```{r integracao-sus, eval=FALSE}
 # Exemplo conceitual: cruzamento com dados de mortalidade SIM
 # (após completar o pipeline de importação dos dados SIM)
 
 # 1. Preparar a série diária de mortalidade cardiovascular
-# df_sim_diario <- sus_data_aggregate(df_sim, by = "day") |>
-#   filter(cid_grupo == "I" | cid_grupo == "J")  # Cardiovascular + Respiratório
+# df_sim_diario <- df_sim |>
+#   sus_data_filter_cid(disease_group = "cardiovascular") |>
+#   sus_data_aggregate(time_unit = "day", complete_dates = TRUE, lang = "pt")
 
-# 2. Adicionar flag de onda de calor
+# 2. Adicionar flag de onda de calor (município/estação devem ser alinhados)
 # df_analise <- df_sim_diario |>
 #   left_join(
-#     hw_all$daily |> select(date_day, hw_any, hw_inmet, tmax),
+#     hw_all$daily |> select(station_code, date_day, hw_any, hw_inmet, tmax),
 #     by = c("date" = "date_day")
 #   )
 
@@ -1283,7 +1397,7 @@ saúde pode variar significativamente dependendo do critério adotado.
 
 **UTCI (Universal Thermal Climate Index)**
 
--   Broede, P., Fiala, D., Blazejczyk, K., Holmer, I., Jendritzky, G.,
+-   Bröde, P., Fiala, D., Blazejczyk, K., Holmer, I., Jendritzky, G.,
     Kampmann, B., Tinz, B. & Havenith, G. (2012). Deriving the
     operational procedure for the Universal Thermal Climate Index
     (UTCI). *International Journal of Biometeorology*, 56(3), 481–494.
@@ -1295,6 +1409,8 @@ saúde pode variar significativamente dependendo do critério adotado.
     (2008). Modeling the wet bulb globe temperature using standard
     meteorological measurements. *Journal of Occupational and
     Environmental Hygiene*, 5(10), 645–655.
+-   Bernard, T.E. & Pourmoghani, M. (1999). Prediction of workplace wet
+    bulb global temperature. *AIHAJ*, 60(1), 32–37.
 -   ISO 7243:2017. *Ergonomics of the thermal environment — Assessment
     of heat stress using the WBGT index*. Organização Internacional de
     Normalização.
@@ -1306,6 +1422,15 @@ saúde pode variar significativamente dependendo do critério adotado.
     science. *Journal of Applied Meteorology*, 18(7), 861–873.
 -   Steadman, R.G. (1984). A universal scale of apparent temperature.
     *Journal of Applied Meteorology and Climatology*, 23(12), 1674–1687.
+-   Rothfusz, L.P. (1990). *The heat index equation (or, more than you
+    ever wanted to know about heat index)*. NWS Technical Attachment
+    SR/SSD 90-23. National Weather Service, Fort Worth.
+
+**PET (Physiological Equivalent Temperature)**
+
+-   Matzarakis, A., Mayer, H. & Iziomon, M.G. (1999). Applications of a
+    universal thermal index: physiological equivalent temperature.
+    *International Journal of Biometeorology*, 43, 76–84.
 
 **Contexto SUS e saúde pública brasileira**
 

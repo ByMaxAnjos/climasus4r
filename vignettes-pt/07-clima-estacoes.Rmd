@@ -84,9 +84,11 @@ tbl_ou_nota <- function(path, nota, caption = NULL) {
 
 Ao final deste tutorial você será capaz de **trazer a dimensão climática
 observada para o pipeline** usando dados das estações meteorológicas do
-**Instituto Nacional de Meteorologia (INMET)**. Especificamente, você aprenderá a:
+**Instituto Nacional de Meteorologia (INMET)** e, quando o interesse for apenas
+chuva, da rede pluviométrica do **UNIPLU-BR**. Especificamente, você aprenderá a:
 
-1. **Importar** a série horária de uma estação com `sus_climate_inmet()`;
+1. **Importar** a série horária de uma estação com `sus_climate_inmet()` — e
+   agregá-la a outras escalas temporais com o novo argumento `time_unit`;
 2. **Preencher lacunas** da série com modelos de aprendizado de máquina
    (XGBoost) por estação, com `sus_climate_fill_inmet()`;
 3. **Visualizar** o resultado do preenchimento (observado vs imputado) com
@@ -94,11 +96,14 @@ observada para o pipeline** usando dados das estações meteorológicas do
 4. **Calcular as normais climatológicas** de 30 anos com `sus_climate_normals()`,
    que servem de linha de base climatológica;
 5. **Alinhar** a série climática à série de saúde usando estratégias temporais
-   epidemiologicamente fundamentadas (mesmo dia, defasagem, janela móvel...) com
-   `sus_climate_aggregate()`.
+   epidemiologicamente fundamentadas (mesmo dia, defasagem, janela móvel...),
+   com `sus_climate_aggregate()`, inclusive em escalas como semana, mês ou
+   estação via `time_unit`;
+6. **Importar chuva de múltiplas redes** com `sus_climate_uniplu()` quando o
+   desfecho de interesse depende apenas de precipitação.
 
 Esta é a **sétima etapa** do pipeline (`stage = "climate"`). Ela conecta a série
-de saúde já agregada (Tutorial 4) ao clima observado, produzindo a base
+de saúde já espacializada (Tutorial 5) ao clima observado, produzindo a base
 exposição × desfecho que alimentará a etapa de clima por grade (Tutorial 8) e a
 modelagem (Tutorial 9).
 
@@ -110,7 +115,9 @@ horárias de temperatura, umidade, precipitação, pressão e vento, com cobertu
 nacional crescente desde os anos 2000. Diferentemente de produtos de reanálise
 em grade (Tutorial 8), os dados de estação medem o ambiente *in situ*, com alta
 resolução temporal, mas com **representatividade espacial limitada** ao entorno
-da estação (Saldanha et al., 2019; Geirinhas et al., 2018).
+da estação (Geirinhas et al., 2018). A distância entre o centroide do município
+e a estação, o relevo e a ocupação do solo importam: em cidades grandes, uma
+única estação pode não representar toda a mancha urbana.
 
 Três desafios metodológicos atravessam esta etapa:
 
@@ -118,7 +125,9 @@ Três desafios metodológicos atravessam esta etapa:
   inconsistências físicas. O preenchimento por modelos como o XGBoost
   (Chen & Guestrin, 2016) recupera lacunas a partir de padrões temporais
   (defasagens, ciclos diário e sazonal), preservando a estrutura da série sem
-  introduzir vieses grosseiros de interpolação linear.
+  introduzir vieses grosseiros de interpolação linear. Ainda assim, a imputação
+  é uma estimativa: a proporção imputada e as métricas de avaliação devem ser
+  reportadas.
 - **Linha de base climatológica.** As **normais climatológicas** (médias de
   30 anos) definem o clima de referência de cada local — essencial para
   contextualizar anomalias e definir o ponto de referência de modelos de
@@ -134,8 +143,13 @@ Três desafios metodológicos atravessam esta etapa:
 > (60+) na Região Metropolitana de São Paulo (RMSP), 2014–2019**. Nesta etapa,
 > importamos a série da estação de referência da RMSP — **São Paulo – Mirante de
 > Santana (código A701)** —, preenchemos suas lacunas, calculamos as normais e
-> **alinhamos a temperatura à série diária de saúde** herdada do Tutorial 4. A
-> base resultante (saúde × clima) é salva para o Tutorial 8.
+> **alinhamos a temperatura à base de saúde espacializada herdada do Tutorial 5**
+> (`dados/caso_espacial.rds`, estágio `"spatial"`, com `date`, `code_muni` e a
+> geometria `geom`). Essa base é **mensal** (datas no primeiro dia do mês); por
+> isso o alinhamento do caso usa `time_unit = "month"` e
+> `temporal_strategy = "exact"`, de modo que a data da saúde coincide com o
+> primeiro dia do período climático. A série diária da estação é guardada no
+> mesmo objeto de saída para a modelagem com lags diários do Tutorial 9.
 
 # Dados utilizados
 
@@ -144,11 +158,16 @@ Três desafios metodológicos atravessam esta etapa:
 | Série horária INMET, estação A701 (RMSP) | `sus_climate_inmet()` | Exposição climática observada |
 | Série A701 com lacunas preenchidas (XGBoost) | `sus_climate_fill_inmet()` | Série contínua de temperatura |
 | Normais climatológicas 1991–2020 (SP) | `sus_climate_normals()` | Linha de base climatológica |
-| Série de saúde diária do T4 (`dados/caso_serie.rds`) | `sus_climate_aggregate()` | Desfecho a ser alinhado |
+| Base de saúde espacializada do T5 (`dados/caso_espacial.rds`) | `sus_climate_aggregate()` | Desfecho a ser alinhado (estágio `"spatial"`) |
+| (Opcional) Chuva de múltiplas redes | `sus_climate_uniplu()` | Série pluviométrica multi-estação |
 
-**Entrada encadeada:** `dados/caso_serie.rds` (série de saúde do Tutorial 4).
-**Saída encadeada:** `dados/caso_clima_estacao.rds` (saúde + clima alinhado),
-que o Tutorial 8 carregará. Todos os dados são **públicos e reais** (INMET).
+**Entrada encadeada:** `dados/caso_espacial.rds` (saúde com geometria, saída do
+Tutorial 5).
+**Saída encadeada:** `dados/caso_clima_estacao.rds`, uma lista com:
+`saude_clima` (saúde mensal + temperatura alinhada), `clima_diario` (série
+diária da A701, 2014–2019), `normais`, `fill_metricas` e `meta`. Os Tutoriais 8
+e 9 reaproveitam essa saída; o Tutorial 9 usa `$clima_diario` para montar os
+lags diários. Todos os dados são **públicos e reais** (INMET).
 
 # Pipeline completo
 
@@ -171,38 +190,74 @@ clima_horario <- sus_climate_inmet(
   years        = 2014:2019,
   uf           = "SP",
   station_code = "A701",    # São Paulo - Mirante de Santana
-  use_cache    = TRUE,       # cache em dois níveis (memória + disco/Parquet)
-  parallel     = TRUE,       # paraleliza entre anos e entre arquivos do ano
+  use_cache    = TRUE,      # cache em disco: ZIP anual + Parquet por ano
+  parallel     = TRUE,      # paraleliza entre anos e entre arquivos do ano
   workers      = 4,
   lang         = "pt",
   verbose      = TRUE
+  # time_unit = NULL (padrão) mantém a resolução horária, necessária ao
+  # preenchimento de lacunas e às funções de ondas de calor/frio
 )
 ```
 
 O retorno é um `climasus_df` em `stage = "climate"`, `type = "inmet"`, com
-frequência **horária** e datas em **UTC**.
+frequência **horária** e `date` em `POSIXct` com atributo de fuso `"UTC"`. **Atenção
+meteorológica:** o arquivo do INMET traz a hora relógio local da estação e a
+função a converte sem deslocamento de fuso; portanto, no alinhamento diário com
+a saúde use a data como registrada, sem aplicar `lubridate::with_tz()`.
+
+### Quadro novo: `time_unit` em `sus_climate_inmet()`
+
+O argumento `time_unit` agrega a série direto na importação, com uma linha por
+estação e período:
+
+```{r import-time-unit}
+clima_diario_inmet <- sus_climate_inmet(
+  years        = 2014:2019,
+  uf           = "SP",
+  station_code = "A701",
+  time_unit    = "day",     # "week", "epiweek", "month", "quarter", "season",
+                            # "year" ou múltiplos como "5 days"
+  lang         = "pt"
+)
+```
+
+As regras de agregação são as mesmas de `sus_climate_aggregate()`: chuva
+(`rainfall_mm`) e radiação (`sr_kj_m2`) são **somadas**; máximas (ex.
+`tair_max_c`) e índices de calor (WBGT, HI, UTCI, PET...) recebem o **máximo**;
+mínimas (ex. `tair_min_c`) e índices de frio recebem o **mínimo**; as demais
+variáveis recebem a **média**. Períodos são **datados pelo primeiro dia** do
+intervalo. Para `epiweek`, além da data inicial (domingo), são acrescentadas as
+colunas `epi_year` e `epi_week` (semana epidemiológica brasileira). O
+preenchimento de lacunas e a detecção de ondas exigem dados horários ou
+diários: agregue depois, não antes.
 
 ## Preencher lacunas com XGBoost
 
 `sus_climate_fill_inmet()` ajusta um modelo XGBoost **por estação e por
 variável**, criando automaticamente atributos temporais (hora, dia, mês,
-transformações cíclicas), defasagens (1, 2, 3, 12, 24, 168 períodos) e
-estatísticas móveis. Primeiro avaliamos a acurácia (modo avaliação), depois
-preenchemos de fato (modo produção):
+transformações cíclicas), defasagens passadas e futuras (1, 2, 3, 12, 24 e 168
+períodos), defasagens de mesma hora (24 h e 168 h) e estatísticas móveis (média
+e desvio-padrão em janelas de 3, 6, 12 e 24 horas). Os preditores são derivados
+da própria variável-alvo e do calendário — o modelo não usa outras variáveis
+meteorológicas como preditoras. Primeiro avaliamos a acurácia (modo avaliação),
+depois preenchemos de fato (modo produção):
 
 ```{r fill-avaliacao}
 # Modo AVALIAÇÃO: cria lacunas artificiais (MCAR) e devolve métricas por estação
 aval <- sus_climate_fill_inmet(
   df                = clima_horario,
   target_var        = "tair_dry_bulb_c",
-  quality_threshold = 0.4,    # exclui estações com > 40% de faltantes
+  quality_threshold = 0.4,    # elegíveis: estações com <= 40% de faltantes na variável
   run_evaluation    = TRUE,
   gap_percentage    = 0.2,    # 20% de lacunas artificiais
   parallel          = TRUE,
   workers           = 4,
   lang              = "pt"
 )
-aval$tair_dry_bulb_c$metrics   # RMSE, MAE, R², sMAPE, slope_bias, n_gaps
+aval$tair_dry_bulb_c$metrics
+# Colunas: station_id, rmse, mae, r_squared, smape, slope_bias, n_obs,
+#          gap_percentage, gap_mechanism
 ```
 
 ```{r fill-producao}
@@ -222,6 +277,15 @@ clima_preenchido <- sus_climate_fill_inmet(
 Para imputar **todas** as 17 variáveis canônicas do INMET de uma vez, use
 `target_var = "all"`.
 
+> **Regra de lacunas (nova).** No modo produção, `sus_climate_fill_inmet()`
+> **mantém** as estações que ultrapassam `quality_threshold` em uma variável:
+> elas simplesmente não são imputadas nessa variável e permanecem com suas
+> lacunas (`NA`), com a flag `is_imputed_<var>` em `FALSE`. Para evitar que uma
+> estação quase toda ausente seja escolhida como vizinha na junção espacial,
+> `sus_climate_aggregate()` só casa estações com **≤ 40% de faltantes** na
+> `climate_var` (no caso de temperatura do ar, as colunas `tair_*`); estações
+> acima desse limite são deixadas de fora com um aviso.
+
 ## Visualizar o preenchimento
 
 `sus_climate_plot_fill()` detecta automaticamente o modo (produção vs avaliação)
@@ -230,12 +294,13 @@ e desenha a série observada com os pontos imputados destacados. No modo estáti
 
 ```{r plot-fill}
 sus_climate_plot_fill(
-  df_filled   = clima_preenchido,
-  df_original = clima_horario,
-  target_var  = "tair_dry_bulb_c",
-  interactive = FALSE,        # FALSE = ggplot2; TRUE = plotly interativo
-  output_type = "plot",       # "plot", "table", "metrics" ou "all"
-  lang        = "pt"
+  df_filled     = clima_preenchido,
+  df_original   = clima_horario,   # obrigatório no modo produção (tipo "inmet")
+  target_var    = "tair_dry_bulb_c",
+  interactive   = FALSE,           # FALSE = ggplot2; TRUE = plotly
+  output_type   = "plot",          # "plot", "table", "metrics" ou "all"
+  color_palette = "npg",           # 28 paletas ggsci disponíveis
+  lang          = "pt"
 )
 ```
 
@@ -259,33 +324,148 @@ normais <- sus_climate_normals(
 ## Alinhar clima e saúde (estratégias temporais)
 
 `sus_climate_aggregate()` liga cada registro de saúde à estação mais próxima
-(distância euclidiana) e aplica a estratégia temporal escolhida. Comparamos a
-exposição do **mesmo dia** (`exact`) com a **janela móvel de 7 dias**
-(`moving_window`, recomendada para exposição cumulativa):
+(distância euclidiana entre o centroide do município e a estação) e aplica a
+estratégia temporal escolhida. **Contrato de entrada:**
+
+- `health_data` deve ser um `climasus_df` no estágio **`"spatial"`**, com `date`,
+  `code_muni` e a coluna de geometria `geom` — ou seja, a saída de
+  `sus_spatial_join()` (aqui, `dados/caso_espacial.rds` do Tutorial 5). Um
+  `tibble` comum ou um objeto de estágio anterior gera erro.
+- `climate_data` deve estar no estágio **`"climate"`** e pode ser de dois tipos:
+  1. **estação** (`station_code`, `latitude`, `longitude`), como a saída de
+     `sus_climate_fill_inmet()` ou de `sus_climate_compute_indicators()`;
+  2. **grade municipal** (`code_muni`, sem `station_code`), como a saída de
+     `sus_grid_*()`: a junção é feita por `code_muni`, sem busca espacial.
 
 ```{r aggregate}
-# Exposição aguda (mesmo dia)
-saude_exact <- sus_climate_aggregate(
-  health_data       = saude_df,             # série de saúde do T4 (com geometria)
-  climate_data      = clima_preenchido,
+# Base de saúde com geometria (saída do Tutorial 5), mensal no caso condutor
+caso_espacial <- readRDS("dados/caso_espacial.rds")   # stage = "spatial"
+
+# Exposição no mesmo período (mensal): período climático datado pelo 1º dia
+saude_mensal <- sus_climate_aggregate(
+  health_data       = caso_espacial,
+  climate_data      = clima_preenchido,      # stage = "climate", estação
   climate_var       = "tair_dry_bulb_c",
+  time_unit         = "month",               # meses datados pelo 1º dia
   temporal_strategy = "exact",
   lang              = "pt"
 )
 
-# Exposição cumulativa (média móvel retroativa de 7 dias: t-6 .. t)
+# Esquema para saúde DIÁRIA: espacialize a série diária com sus_spatial_join()
+# (estágio "spatial") e mantenha o clima diário para janelas e defasagens.
+# saude_diaria <- sus_spatial_join(serie_diaria, level = "munic") |>
+#   sus_climate_aggregate(
+#     climate_data      = clima_preenchido,
+#     climate_var       = "tair_dry_bulb_c",
+#     time_unit         = "day",
+#     temporal_strategy = "moving_window",
+#     window_days       = 7,
+#     lang              = "pt"
+#   )
+```
+
+### Quadro novo: `time_unit` em `sus_climate_aggregate()`
+
+O argumento `time_unit` (padrão `"day"`) agrega o clima antes da junção, com as
+mesmas regras e datas de `sus_data_aggregate()`: `"week"` (domingo a sábado),
+`"epiweek"` (mesmas semanas + `epi_year` e `epi_week`), `"month"`, `"bimonth"`,
+`"quarter"`, `"halfyear"`, `"year"`, `"season"` (DJF, MAM, JJA, SON; dezembro
+abre o verão do ano seguinte) e múltiplos como `"5 days"`, `"14 days"` ou
+`"3 months"`. Os períodos são **datados pelo primeiro dia**; por isso, **agregue
+a saúde na mesma unidade antes** (por exemplo,
+`sus_data_aggregate(df_saude, time_unit = "month")`), pois a junção compara a
+data da saúde com o início do período climático. Entrada horária é sempre
+agregada primeiro para o dia e depois para a unidade pedida.
+
+**Estratégias temporais (`temporal_strategy`).** As janelas e defasagens são
+contadas em **dias** e pressupõem clima diário: para `moving_window`, defasagens,
+graus-dia e excedências, mantenha o clima diário e a saúde diária. Em
+`moving_window` e `offset_window`, chuva e radiação são **somadas**
+(`<var>_sum_w<W>`) e as demais variáveis recebem a **média**
+(`<var>_mean_w<W>`), descartando dias faltantes dentro do limite `min_obs`.
+
+```{r aggregate-janela}
+# Exemplo conceitual de exposição cumulativa: supõe saude_diaria já
+# espacializada por sus_spatial_join() a partir da série diária (estágio
+# "spatial", com geom), e compara o valor do dia com a média móvel de 7 dias.
 saude_movel <- sus_climate_aggregate(
-  health_data       = saude_df,
+  health_data       = saude_diaria,          # objeto espacial diário (T5)
   climate_data      = clima_preenchido,
   climate_var       = "tair_dry_bulb_c",
+  time_unit         = "day",
   temporal_strategy = "moving_window",
   window_days       = 7,
+  min_obs           = 0.7,
   lang              = "pt"
 )
 ```
 
-A série resultante (saúde + temperatura alinhada) é salva em
-`dados/caso_clima_estacao.rds` para o Tutorial 8.
+A base alinhada do caso (`saude_mensal`, mensal) e a série diária da A701 são
+salvas em `dados/caso_clima_estacao.rds` para os Tutoriais 8 e 9.
+
+## Visualizar o alinhamento com `sus_climate_plot_aggregate()`
+
+```{r plot-aggregate}
+# plot_type: "timeseries", "scatter", "ccf", "distribution",
+#            "corr_matrix" ou "seasonal"
+sus_climate_plot_aggregate(
+  saude_mensal,
+  outcome_col  = "n_obitos",
+  climate_cols = "tair_dry_bulb_c",
+  plot_type    = "timeseries",
+  lang         = "pt"
+)
+
+# Para "ccf", a função usa um único valor por data (agrega os municípios)
+# e devolve a correlação cruzada de -max_lag a +max_lag.
+```
+
+## Chuva multi-estação com `sus_climate_uniplu()`
+
+Quando o interesse é apenas **precipitação**, `sus_climate_uniplu()` importa o
+**UNIPLU-BR** (Unified Brazilian Rainfall Dataset): mais de 21 mil
+pluviômetros de cinco redes (Hidroweb/ANA, INMET, ICEA, CEMADEN e Telemetria),
+de 1885 a 2025 (Almeida et al., 2026). O retorno é um `climasus_df` em
+`stage = "climate"`, `type = "uniplu"`, com uma linha por estação e período
+(`station_code`, `station_name`, `uf`, `latitude`, `longitude`, `altitude`,
+`network`, `date`, `rainfall_mm`). É a fonte indicada para estudos de chuva e
+para seca (`sus_climate_compute_spi()` / `spei()` com `aggregate_to = "month"`).
+
+```{r uniplu}
+# Chuva diária no Rio Grande do Norte, últimos dois anos publicados (2024-2025)
+chuva_rn <- sus_climate_uniplu(
+  uf           = "RN",
+  aggregate_to = "day",         # "week", "epiweek", "month", "bimonth",
+                                # "quarter", "season", "halfyear", "year",
+                                # "5 days" ou "none" (resolução original)
+  network      = "CEMADEN",     # Hidroweb, INMET, ICEA, CEMADEN, Telemetria
+  use_cache    = TRUE,
+  lang         = "pt"
+)
+
+# Integração municipal: cada município recebe a estação mais próxima
+saude_chuva <- sus_climate_aggregate(
+  health_data       = caso_espacial,
+  climate_data      = chuva_rn,
+  climate_var       = "rainfall_mm",
+  time_unit         = "month",
+  temporal_strategy = "exact",
+  lang              = "pt"
+)
+```
+
+**Regras específicas.** `aggregate_to` aceita os mesmos valores de `time_unit`
+(mais `"none"` para observações brutas) e data cada período pelo primeiro dia;
+os totais de chuva são somados. `years` aceita anos inteiros de **1885 a 2025**
+— anos após 2025 geram **erro** (a versão publicada termina em 2025); se `NULL`,
+usa os dois últimos anos publicados (2024–2025). `uf` aceita uma ou mais UFs
+(`NULL` = todas as 27) e `network` aceita as cinco redes (ou nomes parciais em
+qualquer caixa; `NULL` = todas). O primeiro uso baixa um ZIP de ~1,6 GB do
+Zenodo (com resolução do link via metadados do registro), extrai e guarda os
+Parquet em `cache_dir/uniplu/`; chamadas seguintes leem o cache. O UNIPLU-BR é
+**só chuva**, não passou por remoção de outliers pelos produtores e seu
+alinhamento a municípios usa a **estação mais próxima** (uma série por
+município, não a média de várias estações).
 
 # Características das funções
 
@@ -295,17 +475,26 @@ Importa, padroniza e controla a qualidade dos dados horários do INMET.
 
 | Argumento | Essencial? | Descrição |
 |-----------|------------|-----------|
-| `years` | recomendado | Ano(s), 2000–ano atual (ex.: `2014:2019`); `NULL` usa os 2 últimos |
+| `years` | recomendado | Ano(s), 2000–ano atual (ex.: `2014:2019`); `NULL` usa o ano anterior e o atual |
 | `uf` | recomendado | UF(s) (`"SP"`, `c("RJ","MG")`); `NULL` baixa as 27 UFs |
-| `station_code` | opcional | Filtra estações por código (`"A701"`); `NULL` = todas da UF |
-| `use_cache` / `cache_dir` | recomendado | Cache em dois níveis (memória + Parquet/Zstd) |
-| `parallel` / `workers` | opcional | Paraleliza entre anos e entre CSVs do ano |
+| `station_code` | opcional | Filtra estações por código (`"A701"`); `NULL` = todas da UF (filtro aplicado após o download) |
+| `use_cache` / `cache_dir` | recomendado | Cache em disco: ZIP anual e Parquet por ano (`inmet_parquet/ano=YYYY`), dados nacionais |
+| `parallel` / `workers` | opcional | `parallel = FALSE` (padrão) e `workers = 2`; com `TRUE` paraleliza entre anos e entre CSVs do ano |
 | `lang` / `verbose` | opcional | Idioma (`"pt"`/`"en"`/`"es"`) e progresso |
+| `time_unit` | opcional | `NULL` (horário) ou `"day"`, `"week"`, `"epiweek"`, `"month"`, `"quarter"`, `"season"`, `"year"`, `"5 days"`...: agrega por estação e período |
 
-**Retorno:** `climasus_df` (`stage = "climate"`, `type = "inmet"`), frequência
-**horária**, datas em **UTC**, colunas canônicas. **CQ automático:** validação de
-faixas físicas, consistência do ponto de orvalho (fórmula de Magnus) e
-radiação solar noturna zerada.
+**Retorno:** `climasus_df` (`stage = "climate"`, `type = "inmet"`), com colunas
+canônicas, `region`, `UF`, coordenadas e `date` em `POSIXct` com atributo
+`"UTC"` (hora relógio do arquivo, sem conversão de fuso). **CQ automático:** faixas
+físicas (temperatura −90 a 60 °C; umidade 0–100 %; pressão 700–1100 mb; chuva
+0–500 mm; radiação 0–40 000 kJ/m²; vento 0–100 m/s; direção 0–360°),
+consistência interna (Tmin ≤ Tmean ≤ Tmax, Td ≤ T, RHmin ≤ RHmean ≤ RHmax,
+Pmin ≤ Pmean ≤ Pmax), ponto de orvalho comparado à fórmula de Magnus (desvio
+> 3 °C → `NA`) e remoção de trechos estáticos suspeitos (> 24 h iguais na
+temperatura, > 48 h na umidade, > 72 h na pressão). Valores negativos de chuva,
+vento e radiação viram 0; os demais fora da faixa viram `NA`. O CQ **não** zera
+radiação noturna na importação (isso ocorre no preenchimento de `sr_kj_m2`) e
+as estatísticas de CQ não são gravadas em `sus_meta()`.
 
 ## `sus_climate_fill_inmet()`
 
@@ -313,18 +502,25 @@ Imputa valores faltantes com XGBoost, um modelo por estação por variável.
 
 | Argumento | Essencial? | Descrição |
 |-----------|------------|-----------|
-| `df` | sim | Saída de `sus_climate_inmet()` |
-| `target_var` | sim | Coluna(s) a imputar, ou `"all"` (as 17 variáveis canônicas) |
-| `quality_threshold` | recomendado | Máx. proporção faltante por estação (padrão `0.4`) |
-| `run_evaluation` | opcional | `TRUE` cria lacunas artificiais e devolve métricas |
+| `df` | sim | Saída de `sus_climate_inmet()` (série horária) |
+| `target_var` | sim | Coluna(s) a imputar, ou `"all"` (as 17 variáveis canônicas presentes) |
+| `datetime_col` / `station_col` | opcional | Nomes das colunas de data e estação; autodetectados se `NULL` |
+| `quality_threshold` | recomendado | Máx. proporção faltante por estação na variável (padrão `0.4`); acima disso a estação não é imputada naquela variável e permanece com lacunas |
+| `run_evaluation` | opcional | `TRUE` cria lacunas artificiais e devolve lista com `$data` e `$metrics`; `FALSE` (padrão) preenche |
 | `gap_percentage` | opcional | Proporção de lacunas artificiais na avaliação (padrão `0.2`) |
-| `keep_features` | opcional | `TRUE` mantém atributos engenheirados (lags/médias móveis) |
-| `parallel` / `workers` | opcional | Processa estações em paralelo (`furrr`) |
-| `datetime_col` / `station_col` | opcional | Nomes das colunas; autodetectados se `NULL` |
+| `keep_features` | opcional | `TRUE` mantém atributos engenheirados (defasagens/médias móveis) |
+| `parallel` / `workers` | opcional | `parallel = FALSE` (padrão); `workers = NULL` usa `availableCores() - 1` |
+| `verbose` / `lang` | opcional | Progresso e idioma |
 
-**Retorno (produção):** mesmo tibble com `target_var` imputada e flag
-`is_imputed_<var>`. **Retorno (avaliação):** lista nomeada com `$data` e
-`$metrics` (RMSE, MAE, R², sMAPE, `slope_bias`, `n_gaps`) por estação.
+**Retorno (produção):** `climasus_df` (`stage = "climate"`, `type = "filled"`)
+com as mesmas colunas, `target_var` imputada (onde elegível) e flag
+`is_imputed_<var>`; `sus_meta()` registra `source`, variáveis imputadas,
+estatísticas por variável e `quality_threshold`; estações fora do limiar
+permanecem com `NA`. **Retorno (avaliação):** lista nomeada por variável
+elegível, com `$data` (`date`, estação, `true_value`, `pred_value`) e
+`$metrics` (`station_id`, `rmse`, `mae`, `r_squared`, `smape`, `slope_bias`,
+`n_obs`, `gap_percentage`, `gap_mechanism`). Variáveis sem nenhuma estação
+elegível são omitidas da lista.
 
 ## `sus_climate_plot_fill()`
 
@@ -332,67 +528,122 @@ Visualiza o preenchimento; detecta automaticamente produção vs avaliação.
 
 | Argumento | Essencial? | Descrição |
 |-----------|------------|-----------|
-| `df_filled` | sim | Saída de `sus_climate_fill_inmet()` |
-| `df_original` | só produção | Série bruta (de `sus_climate_inmet()`) |
-| `target_var` | sim | Variável(is) a visualizar |
-| `interactive` | opcional | `FALSE` → `ggplot2`; `TRUE` → `plotly` |
-| `output_type` | opcional | `"plot"`, `"table"`, `"metrics"` ou `"all"` |
-| `save_plot` | opcional | Caminho para salvar (`.png` ou `.html`) |
+| `df_filled` | sim | Saída de `sus_climate_fill_inmet()` (produção) ou lista de avaliação |
+| `df_original` | só produção | Série bruta `stage = "climate"`, `type = "inmet"` (de `sus_climate_inmet()`) |
+| `target_var` | sim | Variável(is) a visualizar (no modo avaliação, nomes presentes na lista) |
+| `interactive` | opcional | `FALSE` (padrão) → `ggplot2`; `TRUE` → `plotly` |
+| `output_type` | opcional | `"plot"` (padrão), `"table"`, `"metrics"` ou `"all"` |
+| `save_plot` | opcional | Caminho para salvar (`.png` no estático, 12 × 5 pol., 150 dpi; `.html` no interativo) |
+| `color_palette` | opcional | Paleta `ggsci` (padrão `"npg"`; 28 opções) |
+| `lang` / `verbose` | opcional | Idioma e diagnóstico |
 
-**Retorno:** o gráfico, a tabela, as métricas, ou uma lista com os quatro
-componentes. **Modo avaliação** desenha um painel diagnóstico 2×2
+**Retorno:** o gráfico, a tabela, as métricas ou uma lista com `plot`, `table`,
+`metrics` e `data`. **Modo avaliação** desenha um painel diagnóstico 2×2
 (observado vs predito, histograma de resíduos, resíduos no tempo e vs observado).
 
-## `sus_climate_normals()`
+## `sus_climate_normals()` e `sus_climate_normals_meta()`
 
 Baixa as normais climatológicas de 30 anos do INMET.
 
 | Argumento | Essencial? | Descrição |
 |-----------|------------|-----------|
 | `period` | recomendado | `"1961-1990"`, `"1981-2010"` ou `"1991-2020"` (padrão) |
-| `target_var` | opcional | Códigos de variável (`c("t_max","t_min")`); `NULL` = todas |
-| `use_cache` / `cache_dir` | recomendado | Cache em disco do catálogo e dos arquivos |
+| `target_var` | opcional | Códigos de variável (`c("t_max","t_min")`); `NULL` = todas do período |
+| `use_cache` / `cache_dir` | recomendado | Cache em disco do catálogo e dos arquivos (padrão `~/.climasus4r_cache/normals`) |
 | `lang` / `verbose` | opcional | Idioma e progresso |
 
-**Retorno:** `climasus_df` (`type = "normals"`), formato longo com `codigo`,
-`nome_estacao`, `uf`, `mes`, `decada`, `valor`, `var_code` e rótulos
-multilíngues. Companheira: `sus_climate_normals_meta()` lista os códigos
-disponíveis.
+**Retorno:** `climasus_df` (`stage = "climate"`, `type = "normals"`), formato
+longo com `codigo`, `nome_estacao`, `uf`, `mes`, `decada`, `valor`, `var_code`,
+rótulos `variable_pt/en/es` e `period`. Companheira:
+`sus_climate_normals_meta(period = NULL, lang = "pt", cache_dir, use_cache, verbose)`
+lista `var_code`, `variable_label`, `period`, `var_slug` e `code_link`.
 
 ## `sus_climate_aggregate()`
 
-Liga o clima à saúde pela estação mais próxima e aplica a estratégia temporal.
+Liga o clima à saúde pela estação mais próxima (ou por `code_muni` se a entrada
+for grade municipal) e aplica a estratégia temporal.
 
 | Argumento | Essencial? | Descrição |
 |-----------|------------|-----------|
-| `health_data` | sim | `climasus_df` com `date`, `code_muni` e geometria (`sf`) |
-| `climate_data` | sim | Saída de `sus_climate_fill_inmet()` |
-| `climate_var` | recomendado | Variável(is) climática(s); `"all"` (padrão) |
-| `temporal_strategy` | sim | Uma das 10 estratégias (ver abaixo) |
-| `window_days` | condicional | Tamanho da janela (móvel, graus-dia, limiar, ponderada) |
-| `lag_days` | condicional | Defasagem(ns) para `discrete_lag` / máx. para `distributed_lag` |
-| `offset_days` | condicional | `c(W1, W2)` para `offset_window` |
-| `temp_base` / `gdd_temp_var` | condicional | Base térmica e variável para `degree_days` |
-| `threshold_value` / `threshold_direction` | condicional | Limiar para `*_exceedance` |
+| `health_data` | sim | `climasus_df` no estágio `"spatial"` com `date`, `code_muni` e geometria `geom` (saída de `sus_spatial_join()`) |
+| `climate_data` | sim | `climasus_df` no estágio `"climate"`: estação (`station_code`, `latitude`, `longitude`) ou grade municipal (`code_muni`, sem `station_code`) |
+| `climate_var` | recomendado | Variável(is) climática(s); `"all"` (padrão; `NULL` também = `"all"`) |
+| `time_unit` | opcional | Escala de agregação do clima antes da junção (padrão `"day"`; ver quadro acima); datas no primeiro dia do período |
+| `temporal_strategy` | sim | `exact` (padrão), `discrete_lag`, `moving_window`, `offset_window`, `distributed_lag`, `degree_days`, `seasonal`, `threshold_exceedance`, `cold_wave_exceedance`, `weighted_window` |
 | `climate_region` | opcional | `"auto"` (padrão), `"tropical"`, `"subtropical"`, `"temperate"` |
+| `window_days` | condicional | Tamanho da janela em dias (móvel, graus-dia, limiar, ponderada, onda de frio) |
+| `lag_days` | condicional | Defasagem(ns) para `discrete_lag` / máx. para `distributed_lag` |
+| `offset_days` | condicional | `c(W1, W2)` para `offset_window` (intervalo t−W2 a t−W1) |
+| `temp_base` / `gdd_temp_var` | condicional | Base térmica (°C; padrão regional 20/18/15) e variável para `degree_days` |
 | `min_obs` | opcional | Proporção mínima de observações válidas na janela (padrão `0.7`) |
+| `threshold_value` / `threshold_direction` | condicional | Limiar (°C) e sentido (`"above"`/`"below"`) para `*_exceedance` |
+| `weights` | condicional | Pesos para `weighted_window` (comprimento `window_days + 1`, do dia do evento ao mais antigo) |
+| `lang` / `verbose` | opcional | Idioma e progresso |
 
-**Estratégias temporais (`temporal_strategy`):** `exact`, `discrete_lag`,
-`moving_window`, `offset_window`, `distributed_lag`, `degree_days`, `seasonal`,
-`threshold_exceedance`, `cold_wave_exceedance`, `weighted_window`.
+**Regra de lacunas:** antes da busca espacial, `sus_climate_aggregate()` filtra
+cada variável climática para manter apenas estações com ≤ 40% de faltantes;
+quando há variável de temperatura do ar, a exigência é aplicada a ela (o
+conjunto de variáveis exige interseção apenas entre as colunas de temperatura;
+sem temperatura, basta que a estação tenha dados em ao menos uma variável
+selecionada). **Retorno:** `climasus_df` com os dados de saúde e as variáveis
+climáticas integradas (nomes com sufixos de estratégia; estratégias diferentes
+de `"exact"` também acrescentam o valor do mesmo dia). Metadados:
+`stage = "climate"`, `type = temporal_strategy`, `system` herdado da saúde.
 
-**Retorno:** `climasus_df` com os dados de saúde e as variáveis climáticas
-integradas como novas colunas.
+## `sus_climate_plot_aggregate()`
+
+| Argumento | Essencial? | Descrição |
+|-----------|------------|-----------|
+| `df` | sim | `data.frame` ou `climasus_df` com `date`, desfecho e colunas climáticas (`sf` é aceito e tem a geometria descartada) |
+| `outcome_col` | opcional | Coluna do desfecho (ex. `"n_obitos"`); `NULL` autodetecta |
+| `climate_cols` | opcional | Colunas climáticas; `NULL` autodetecta convenções (`lag*`, `mvwin*`, `off*to*`, `gdd*`, `*_lag*`, índices) |
+| `plot_type` | opcional | `"timeseries"` (padrão), `"scatter"`, `"ccf"`, `"distribution"`, `"corr_matrix"` ou `"seasonal"` |
+| `smooth_method` | opcional | `"loess"` (padrão) ou `"gam"` para `scatter` |
+| `max_lag` / `alpha` | opcional | `max_lag = 30L` (CCF, em observações/dias); `alpha = 0.05` (banda do ajuste no `scatter`) |
+| `interactive` | opcional | `TRUE` devolve `plotly` (depende de `plotly`) |
+| `lang` / `verbose` | opcional | Idioma e progresso |
+| `title` / `source` | opcional | Título e atribuição de fonte |
+
+**Nota:** `"ccf"` e `"scatter"` (painel único) usam apenas a primeira coluna
+climática; `"ccf"` resume a série para **um valor por data** antes de calcular
+a correlação cruzada.
+
+## `sus_climate_uniplu()`
+
+Importa séries pluviométricas multi-estação do UNIPLU-BR.
+
+| Argumento | Essencial? | Descrição |
+|-----------|------------|-----------|
+| `years` | opcional | Anos inteiros de 1885 a 2025 (`c(2010, 2020)` = exatamente esses dois; `NULL` = 2024–2025); após 2025 gera erro |
+| `uf` | opcional | UF(s) (`"RN"` ou vetor); `NULL` = todas as 27 |
+| `network` | opcional | `"Hidroweb"`, `"INMET"`, `"ICEA"`, `"CEMADEN"`, `"Telemetria"` (um ou mais); `NULL` = todas |
+| `aggregate_to` | opcional | `"day"` (padrão), `"week"`, `"epiweek"`, `"month"`, `"bimonth"`, `"quarter"`, `"season"`, `"halfyear"`, `"year"`, `"5 days"`... ou `"none"` (dados brutos) |
+| `use_cache` / `cache_dir` | opcional | Cache dos Parquet em `cache_dir/uniplu/` (padrão `~/.climasus4r_cache/climate`) |
+| `lang` / `verbose` | opcional | Idioma e progresso |
+
+**Retorno:** `climasus_df` (`stage = "climate"`, `type = "uniplu"`), colunas
+`station_code`, `station_name` (cidade), `uf`, `latitude`, `longitude`,
+`altitude`, `network`, `date` e `rainfall_mm` (total em mm no período; com
+`aggregate_to = "none"` também `time_step_min` e `utc_offset`). Metadados:
+`source = "UNIPLU-BR"`, DOI `10.5281/zenodo.18883358`, `years`, `ufs`,
+`networks`, `n_stations`, `n_observations` e `temporal$unit`.
 
 # Fórmulas
 
-**Média móvel retroativa (`moving_window`, janela de $W$ dias).** A exposição
-cumulativa do dia $t$ é a média das observações de $t-W+1$ até $t$ — nunca
-usa o futuro (evita viés de antecipação):
+**Média móvel retroativa (`moving_window`, janela de $W$ dias).** Para variáveis
+extensivas como chuva e radiação, a exposição é o **total** dos dias $t-W+1$ a
+$t$; para as demais (temperatura, umidade, índices), a **média**. Nunca usa o
+futuro (evita viés de antecipação):
 
 $$
 \bar{x}_t^{(W)} = \frac{1}{W} \sum_{\ell=0}^{W-1} x_{t-\ell}
+\qquad\text{(ou)}
+\qquad
+S_t^{(W)} = \sum_{\ell=0}^{W-1} x_{t-\ell}\ \text{(chuva, radiação)}
 $$
+
+Quando há dias faltantes, eles são excluídos desde que a fração de dias válidos
+na janela seja ≥ `min_obs` (padrão 0,7); casos incompletos resultam em `NA`.
 
 **Defasagem discreta (`discrete_lag`).** A exposição é o valor observado
 exatamente $L$ dias antes do evento:
@@ -402,18 +653,22 @@ x_t^{(L)} = x_{t-L}
 $$
 
 **Graus-dia (`degree_days`, base $T_b$).** Acúmulo do excesso de temperatura
-sobre a base ao longo da janela (estresse térmico):
+sobre a base ao longo da janela (estresse térmico; unidade °C·dia, pois cada
+dia contribui com o excesso em °C):
 
 $$
 \mathrm{GDD}_t = \sum_{\ell=0}^{W-1} \max\!\left(x_{t-\ell} - T_b,\; 0\right)
 $$
 
 **Excedência de limiar (`threshold_exceedance`).** Número de dias na janela em
-que a temperatura ultrapassa o limiar $\tau$ (proxy de onda de calor):
+que a temperatura ultrapassa o limiar $\tau$ (°C) — proxy de onda de calor:
 
 $$
 N_t = \sum_{\ell=0}^{W-1} \mathbb{1}\!\left(x_{t-\ell} > \tau\right)
 $$
+
+**Onda de frio (`cold_wave_exceedance`).** Análoga, contando dias abaixo do
+limiar (`< threshold_value`).
 
 # Resultados ilustrados
 
@@ -441,7 +696,7 @@ preserva os ciclos diário e sazonal, em vez de "achatar" os trechos faltantes.
 
 ```{r tab-metricas, eval=TRUE, echo=FALSE}
 tbl_ou_nota("dados/inmet_fill_metricas.rds", .nota_gerar,
-            caption = "Tabela 2. Métricas de avaliação do preenchimento (lacunas artificiais MCAR): RMSE, MAE, R² e n. de lacunas por estação.")
+            caption = "Tabela 2. Métricas de avaliação do preenchimento (lacunas artificiais MCAR): RMSE, MAE, R², sMAPE, slope_bias e n. de observações avaliadas por estação.")
 ```
 
 ```{r fig-normais, eval=TRUE, echo=FALSE}
@@ -457,13 +712,18 @@ contra a qual anomalias e extremos são medidos nos tutoriais seguintes.
 fig_ou_nota("figuras/inmet_lag.png", .nota_gerar)
 ```
 
-**Figura 4.** Exposição à temperatura por estratégia temporal no inverno de 2014
-(RMSP): o valor do **mesmo dia** (`exact`) oscila mais, enquanto a **média móvel
-de 7 dias** (`moving_window`) suaviza o sinal e captura a exposição cumulativa —
-escolha que reflete o mecanismo biológico de interesse no modelo final.
+**Figura 4.** Exposição à temperatura por estratégia temporal no inverno de
+2014 (série diária da A701, RMSP): o valor do **mesmo dia** (`exact`) oscila
+mais, enquanto a **média móvel de 7 dias** (`moving_window`) suaviza o sinal e
+captura a exposição cumulativa — escolha que reflete o mecanismo biológico de
+interesse no modelo final.
 
 # Referências
 
+- Almeida, C. das N. ., Bertrand, G. F., Lemos, F. C., et al. (2026). *Unified
+  Brazilian Rainfall Dataset (UNIPLU-BR): A Standardized National Database of
+  Point Precipitation from Major Brazilian Monitoring Networks (1885–2025)*.
+  Zenodo. <https://doi.org/10.5281/zenodo.18883358>
 - Bhaskaran, K., Gasparrini, A., Hajat, S., Smeeth, L., & Armstrong, B. (2013).
   Time series regression studies in environmental epidemiology.
   *International Journal of Epidemiology*, 42(4), 1187–1195.
@@ -475,9 +735,6 @@ escolha que reflete o mecanismo biológico de interesse no modelo final.
   non-linear models. *Statistics in Medicine*, 29(21), 2224–2234.
 - Geirinhas, J. L., et al. (2018). Climatic and synoptic characterization of heat
   waves in Brazil. *International Journal of Climatology*, 38(4), 1760–1776.
-- Saldanha, R. de F., Bastos, R. R., & Barcellos, C. (2019). Microdatasus:
-  pacote para download e pré-processamento de microdados do DATASUS.
-  *Cadernos de Saúde Pública*, 35(9), e00032419.
 - INMET — Instituto Nacional de Meteorologia. Dados históricos.
   Disponível em: <https://portal.inmet.gov.br/dadoshistoricos>.
 
@@ -488,4 +745,3 @@ escolha que reflete o mecanismo biológico de interesse no modelo final.
 - [Voltar ao hub de tutoriais](tutorials.html)
 - **Anterior:** [Tutorial 6 — Vínculo Socioeconômico (Censo)](06-socioeconomico.html)
 - **Próximo:** [Tutorial 8 — Clima em Grade e Dados Ambientais (ERA5/CHIRPS)](08-clima-grade.html)
-

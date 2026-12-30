@@ -15,7 +15,9 @@ sus_grid_brdwgd(
   cache_dir = "~/.climasus4r_cache/brdwgd",
   lang = "pt",
   verbose = TRUE,
-  time_unit = "day"
+  time_unit = "day",
+  parallel = FALSE,
+  workers = 2
 )
 }
 \arguments{
@@ -76,6 +78,13 @@ averaged; \code{date} is the first day of the period and \code{n_days} (or
 \code{years}/\code{months} are kept, so check that column before comparing totals. A
 unit finer than the source (e.g. weekly from monthly data) is an error. Use
 daily data for \code{lag_days} in \code{\link[=sus_grid_join]{sus_grid_join()}}.}
+
+\item{parallel}{Logical scalar. If \code{TRUE}, files are processed in parallel with
+\code{future::multisession} (requires \code{furrr}): one task per variable and year for
+the grid source, one per variable for Zenodo. Each worker uses its own
+memory. Default \code{FALSE}.}
+
+\item{workers}{Number of parallel workers when \code{parallel = TRUE}. Default \code{2}.}
 }
 \value{
 A \code{climasus_df} at stage \code{"climate"}, type \code{"brdwgd"}, with \code{code_muni}

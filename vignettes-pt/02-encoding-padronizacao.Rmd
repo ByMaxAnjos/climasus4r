@@ -94,7 +94,7 @@ pronta para análise**, executando as duas funções da segunda etapa do pipelin
    para o tipo `Date`. Tudo isso de forma **multilíngue** (`"pt"`, `"en"`, `"es"`).
 
 Esta é a **segunda etapa** do pipeline (`import → clean → stand → …`). Ela
-transforma uma tabela com nomes crípticos e códigos numéricos numa tabela
+transforma uma base com nomes crípticos e códigos numéricos em uma tabela
 auditável, que os tutoriais seguintes (filtragem, criação de variáveis,
 agregação) conseguem manipular sem ambiguidade.
 
@@ -193,7 +193,9 @@ obitos_padr <- obitos_bruto |>
 ```
 
 Ao final, `obitos_padr` é a base **limpa e padronizada** — com `stage = "stand"`
-nos metadados — que salvamos para o próximo tutorial.
+nos metadados — que salvamos para o próximo tutorial. Com a base padronizada já é
+possível rodar `sus_data_check(obitos_padr)` para auditar datas, idades e códigos
+municipais antes de filtrar (ver Tutorial 4).
 
 # Características das funções
 
@@ -209,13 +211,27 @@ e converte Latin1 → UTF-8.
 | `lang` | opcional | Idioma das mensagens: `"pt"` (padrão), `"en"`, `"es"` |
 | `verbose` | opcional | `TRUE` (padrão) imprime as colunas verificadas e corrigidas |
 
-**Como funciona.** Para cada coluna de texto, testa `stringi::stri_enc_isutf8()`
-sobre os valores não nulos; se **qualquer** valor for UTF-8 inválido, a coluna é
-considerada "doente" e convertida inteira com `stringi::stri_conv(x, "latin1",
-"utf8")`. No backend `"arrow"`, uma amostra de até 10.000 linhas é usada para
-detectar quais colunas precisam de correção.
+**Como funciona.** No backend `"tibble"`, para cada coluna de texto testa
+`stringi::stri_enc_isutf8()` sobre os **valores distintos não nulos**; se
+**qualquer** valor for UTF-8 inválido, a coluna é considerada "doente" e os
+valores inválidos são convertidos (Latin1 → UTF-8; quando os bytes indicam a
+página de código DOS CP850, usada por arquivos antigos do DATASUS, a conversão é
+refeita a partir de CP850). Valores já válidos em UTF-8 não são reescritos.
 
-**Retorno:** um `climasus_df` com as colunas de texto em UTF-8 válido,
+No backend `"arrow"`, **toda a coluna é verificada** (não há amostra de linhas):
+o Arrow valida UTF-8 no motor C++ e, quando o objeto é um dataset Parquet em
+disco (como no cache do backend Arrow, `<cache_dir>/raw`), a verificação ocorre
+**arquivo por arquivo**, sem carregar o conjunto inteiro. Somente os arquivos com
+bytes inválidos são reparados e gravados em `<cache_dir>/raw_utf8`; os originais
+são preservados, o resultado continua preguiçoso (lazy) e os arquivos já
+verificados ficam registrados em `_checked.rds` para não serem checados de novo
+nas execuções seguintes. Para objetos Arrow que não são um dataset Parquet plano
+(por exemplo, tabelas em memória ou consultas com junções), as colunas afetadas
+são corrigidas em um `Arrow Table` em memória. Se o caminho Arrow falhar, a
+função avisa e recai para `"tibble"`.
+
+**Retorno:** um `climasus_df` (tibble, ou objeto Arrow preguiçoso quando o
+input/backend é Arrow) com as colunas de texto em UTF-8 válido,
 `stage = "clean"` e uma entrada de histórico registrando a correção.
 
 ## `sus_data_standardize()`
@@ -240,12 +256,14 @@ valores categóricos (ex.: `SEXO`, `RACACOR`, `LOCOCOR`) para fatores legíveis;
 (`%Y-%m-%d`, `%Y%m%d`, `%d%m%Y`), de modo portátil entre sistemas operacionais.
 
 **Retorno:** um `climasus_df` com `stage = "stand"`, `system` preenchido e nomes de
-colunas únicos (`make.unique()`).
+colunas únicos (`make.unique()`). Os valores categóricos são recodificados para
+rótulos legíveis no idioma escolhido (como `factor` no backend `"tibble"`).
 
 # Detecção de encoding: a heurística
 
-A regra de decisão de `sus_data_clean_encoding()` para marcar uma coluna $c$ como
-"a corrigir" pode ser escrita como:
+A regra de decisão de `sus_data_clean_encoding()` (no backend `"tibble"`, e também
+na verificação em Arrow) para marcar uma coluna $c$ como "a corrigir" pode ser
+escrita como:
 
 $$
 \text{corrigir}(c) \;=\;
@@ -340,5 +358,3 @@ tbl_ou_nota("dados/enc_resumo.rds", .nota_gerar,
 - [Voltar ao hub de tutoriais](tutorials.html)
 - **Anterior:** [Tutorial 1 — Importação de Dados do DATASUS](01-importacao.html)
 - **Próximo:** [Tutorial 3 — Filtragem (CID-10 e demografia)](03-filtragem.html)
-
-```

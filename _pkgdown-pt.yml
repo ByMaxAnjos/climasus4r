@@ -26,7 +26,7 @@ navbar:
     - text: "Tutoriais"
       href: articles/tutorials.html
     - text: "Estudos de Caso"
-      href: articles/case-studies.html
+      href: articles/tutorial_estudos_casos.html
     - text: "Funcionalidades"
       href: reference/index.html
     - text: "Novidades"

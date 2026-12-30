@@ -88,13 +88,16 @@ tbl_ou_nota <- function(path, nota, caption = NULL) {
 
 Ao final deste tutorial você será capaz de:
 
-1. **Calcular a Fração e o Número Atribuível (FA/NA)** ao calor e ao frio a partir
-   de um modelo DLNM ajustado, com intervalos de confiança por Monte Carlo;
+1. **Calcular a Fração e o Número Atribuível (FA/AN)** ao calor e ao frio a partir
+   de um modelo DLNM ajustado, com limiar de separação calor/frio e intervalos de
+   confiança por Monte Carlo (ou método delta);
 2. **Estimar o excesso de mortalidade** observado versus o contrafactual esperado,
-   usando três métodos de baseline;
+   usando três métodos de baseline (`from_dlnm`, `spline` e `serfling`);
 3. **Ranquear a carga de doença entre municípios** da Região Metropolitana de São
-   Paulo, identificando desigualdades na distribuição do risco ambiental;
-4. **Visualizar e interpretar** cada resultado com os gráficos pareados do pacote.
+   Paulo, ilustrando como a função resume desigualdades na distribuição do risco
+   ambiental (com as ressalvas metodológicas descritas adiante);
+4. **Visualizar e interpretar** cada resultado com os gráficos pareados do pacote
+   (`sus_mod_plot_af()` e `sus_mod_plot_burden()`).
 
 Este é o **segundo módulo da série de Modelagem** do `climasus4r`. A entrada
 principal é o objeto `climasus_dlnm` produzido no Módulo 1 (`mod_dlnm_fit.rds`).
@@ -113,10 +116,14 @@ parcela das mortes respiratórias em idosos seria evitável se a temperatura
 estivesse fixada no valor de referência (geralmente a mediana ou o mínimo de
 mortalidade).
 
-A metodologia foi sistematizada por Gasparrini & Armstrong (2013) e aplicada em
-escala global por Gasparrini et al. (2017), mostrando que **7,71% das mortes
-globais** são atribuíveis a temperaturas não-ótimas — com o frio respondendo pela
-maior parcela na maioria das regiões.
+Para modelos de defasagem distribuída, a metodologia de fração e número
+atribuíveis foi sistematizada por Gasparrini & Leone (2014), a partir da
+fórmula de fração atribuível populacional aplicada às curvas cumulativas do
+DLNM. A aplicação em escala multicêntrica de Gasparrini et al. (2015) mostrou
+que **7,71% das mortes globais** são atribuíveis a temperaturas não ótimas —
+com o frio respondendo pela maior parcela na maioria das regiões. Gasparrini
+et al. (2017) projetaram o excesso de mortalidade associado à temperatura sob
+cenários de mudança climática.
 
 ## Excesso de mortalidade
 
@@ -130,11 +137,16 @@ interesse.
 ## Carga de doença e desigualdades espaciais
 
 A distribuição do risco climático entre municípios raramente é uniforme. A **curva
-de Lorenz** (e o índice de Gini derivado) quantifica o grau de concentração da
-carga: quanto mais côncava a curva em relação à diagonal de igualdade perfeita,
-maior a iniquidade espacial da carga. Essa análise é inspirada na abordagem
-multi-cidade de Gasparrini et al. (2017, *The Lancet Planetary Health*) e é
-essencial para priorizar intervenções de adaptação climática.
+de Lorenz** (e o índice de Gini derivado) é uma ferramenta clássica para
+quantificar o grau de concentração de uma carga entre unidades: quanto mais
+côncava a curva em relação à diagonal de igualdade perfeita, maior a
+concentração. Aplicada à carga atribuível entre municípios, essa análise ajuda
+a visualizar desigualdades espaciais, mas **só é interpretável quando as
+cargas são não negativas** — se o modelo produzir AN/FA negativos (RR < 1 em
+relação à referência), os percentuais de contribuição e o Gini perdem
+sentido. A leitura de priorização de adaptação climática deve ser feita com
+cautela e complementada por indicadores de exposição, população e
+vulnerabilidade.
 
 ---
 
@@ -142,9 +154,9 @@ essencial para priorizar intervenções de adaptação climática.
 
 | Objeto | Origem | Conteúdo |
 |--------|--------|----------|
-| `mod_dlnm_fit.rds` | Módulo M1 | Objeto `climasus_dlnm` ajustado para a RMSP |
-| `caso_serie.rds` | Tutorial T4 | Série diária de óbitos por município |
-| `caso_clima_estacao.rds` | Tutorial T7 | Temperatura diária INMET (estação A701) |
+| `mod_dlnm_fit.rds` | Módulo M01 | Objeto `climasus_dlnm` ajustado para a RMSP |
+| `caso_serie.rds` | Tutorial T4 | Lista com `$serie_diaria` (data, código do município, `n_obitos`) |
+| `caso_clima_estacao.rds` | Tutorial T7 | Temperatura diária INMET (estação A701); pode estar ausente no pacote |
 
 **Caso condutor:** Temperatura e desfechos de saúde em idosos (60+) na Região
 Metropolitana de São Paulo, 2014–2019 (CID-10: J00–J99, doenças respiratórias).
@@ -152,6 +164,11 @@ Metropolitana de São Paulo, 2014–2019 (CID-10: J00–J99, doenças respirató
 Se os artefatos anteriores não existirem na pasta `vignettes-pt/dados/`, o script
 `modelagem_02_atribuivel.R` sintetiza automaticamente uma série diária realista
 e ajusta os modelos sobre ela, garantindo que o pipeline rode de ponta a ponta.
+No script, o ranking de municípios usa o objeto `climasus_af` de São Paulo e
+objetos `climasus_af` **ilustrativos** (valores fixos plausíveis, `ci_method =
+"mock"`) para os demais municípios; portanto, os números das figuras de ranking
+não são estimativas reais dos municípios. A tabela de excesso só é salva se
+`sus_mod_excess()` concluir sem erro.
 
 ---
 
@@ -166,7 +183,7 @@ library(ggplot2)
 ## Carregar o fit DLNM do Módulo 1
 
 ```{r carregar-dlnm}
-# Guarda: verifica se o arquivo foi gerado pelo Módulo M1.
+# Guarda: verifica se o arquivo foi gerado pelo Módulo M01.
 # Caminho relativo — o Rmd é renderizado a partir de vignettes-pt/.
 dlnm_path <- "dados/mod_dlnm_fit.rds"
 
@@ -180,15 +197,27 @@ if (file.exists(dlnm_path)) {
 }
 ```
 
+```{r carregar-serie}
+# Série diária de saúde para os métodos que não usam o DLNM.
+# caso_serie.rds é uma lista com $serie_diaria (um registro por data e
+# município); agregamos por data (total da RMSP) para obter uma série diária.
+raw_serie <- readRDS("dados/caso_serie.rds")
+caso_serie_diario <- raw_serie$serie_diaria |>
+  dplyr::group_by(date) |>
+  dplyr::summarise(n_obitos = sum(n_obitos, na.rm = TRUE), .groups = "drop") |>
+  dplyr::mutate(date = as.Date(date)) |>
+  dplyr::arrange(date)
+```
+
 ## Fração e Número Atribuível — `sus_mod_af()`
 
 ```{r mod-af}
 mod_af <- sus_mod_af(
   fit       = mod_dlnm_fit,
-  threshold = NULL,              # usa ref_value do DLNM (mediana de temperatura)
-  pred_at   = c(0.75, 0.90, 0.95, 0.99),  # percentis de interesse
-  by        = "year",            # decompõe o AN/FA por ano
-  nsim      = 500L,              # simulações Monte Carlo para IC 95%
+  threshold = NULL,              # usa fit$meta$ref_value (mediana ou MMT, conforme o ajuste)
+  pred_at   = c(0.75, 0.90, 0.95, 0.99),  # q define "acima de Pq" (calor) e "abaixo de P(1-q)" (frio)
+  by        = "year",            # decompõe o AN/FA por ano (estimativas pontuais, sem IC)
+  nsim      = 500L,              # simulações Monte Carlo para IC 95% (0 = método delta)
   alpha     = 0.05,
   lang      = "pt",
   verbose   = TRUE
@@ -214,21 +243,25 @@ saveRDS(mod_af, "dados/mod_af.rds")
 
 ```{r excess-from-dlnm}
 # Quando data é climasus_dlnm, method = "from_dlnm" é detectado automaticamente
-# e outcome_col é inferido do meta$outcome_col do fit.
-# study_period sem control_period usa todo o período disponível no DLNM.
+# e outcome_col é inferido do meta$outcome_col do fit (usa o $data_daily do DLNM).
+# Sem control_period e sem study_period, o estudo usa todos os dias do DLNM
+# (o baseline é o valor ajustado dividido pelo RR cumulativo).
+# Atenção: se study_period começar no primeiro dia da série com control_period = NULL,
+# o período de controle fica vazio e sus_mod_excess() aborta; nesse caso informe
+# control_period explicitamente (mesmo que não seja usado no ajuste do DLNM).
 mod_excess_dlnm <- sus_mod_excess(
-  data         = mod_dlnm_fit,
-  method       = "from_dlnm",
-  study_period = c(as.Date("2014-01-01"), as.Date("2019-12-31")),
-  threshold_z  = 1.96,
-  by           = "year",
-  lang         = "pt",
-  verbose      = TRUE
+  data        = mod_dlnm_fit,
+  method      = "from_dlnm",
+  threshold_z = 1.96,
+  by          = "year",
+  lang        = "pt",
+  verbose     = TRUE
 )
 
 print(mod_excess_dlnm)
-# tidy() retorna tibble de uma linha: observed, expected, excess, excess_pct,
-# peak_excess, peak_date — ideal para comparação entre métodos ou municípios
+# tidy() retorna tibble de uma linha: method, outcome_col, study_from, study_to,
+# n_study_days, observed, expected (+lo/hi), excess (+lo/hi), excess_pct,
+# n_excess_days, peak_excess, peak_date — útil para comparar métodos/municípios
 generics::tidy(mod_excess_dlnm)
 ```
 
@@ -237,7 +270,7 @@ generics::tidy(mod_excess_dlnm)
 ```{r excess-spline}
 # A partir de uma série diária de dados de saúde (sem DLNM)
 mod_excess_spl <- sus_mod_excess(
-  data           = caso_serie,           # data.frame com date e n_obitos
+  data           = caso_serie_diario,    # data.frame/tibble com date e n_obitos
   outcome_col    = "n_obitos",
   date_col       = "date",
   control_period = c(as.Date("2014-01-01"), as.Date("2016-12-31")),
@@ -255,7 +288,7 @@ mod_excess_spl <- sus_mod_excess(
 
 ```{r excess-serfling}
 mod_excess_serf <- sus_mod_excess(
-  data           = caso_serie,
+  data           = caso_serie_diario,
   outcome_col    = "n_obitos",
   date_col       = "date",
   control_period = c(as.Date("2014-01-01"), as.Date("2016-12-31")),
@@ -273,16 +306,22 @@ mod_excess_serf <- sus_mod_excess(
 
 ```{r mod-burden}
 # sus_mod_burden() recebe uma lista NOMEADA de objetos climasus_af
-# (um por município/estrato). Na prática, cada elemento é obtido por:
-#   sus_mod_af(fit_municipio_X, nsim = 500L)
-# O script de pré-renderização (modelagem_02_atribuivel.R) constrói a lista
-# com 10 municípios da RMSP; aqui mostramos a chamada genérica.
+# (um por município/estrato). Cada elemento é obtido aplicando sus_mod_af()
+# ao DLNM do respectivo município:
+#
+# Alternativamente, sus_mod_burden() aceita diretamente uma lista nomeada de
+# objetos climasus_dlnm e calcula a FA internamente (argumento nsim).
+# O script de pré-renderização (modelagem_02_atribuivel.R) usa o objeto de
+# São Paulo e objetos ilustrativos para os demais municípios da RMSP.
 
-lista_af <- list(
-  "Sao Paulo"    = mod_af_sp,       # climasus_af de São Paulo
-  "Guarulhos"    = mod_af_guarulhos, # climasus_af de Guarulhos
-  "Campinas"     = mod_af_campinas   # ... demais municípios
-  # ... adicione quantos municípios/estratos desejar
+# Exemplo: lista nomeada de objetos climasus_dlnm (um por município), como a
+# produzida no Tutorial de Modelagem 04 (dados/mod_fits_cidades.rds).
+fits_municipios  <- readRDS("dados/mod_fits_cidades.rds")
+nomes_municipios <- names(fits_municipios)
+
+lista_af <- setNames(
+  lapply(fits_municipios, sus_mod_af, nsim = 500L, lang = "pt", verbose = FALSE),
+  nomes_municipios
 )
 
 mod_burden <- sus_mod_burden(
@@ -292,8 +331,8 @@ mod_burden <- sus_mod_burden(
   rank_by   = "an",       # classifica pelo Número Atribuível; use "af_pct"
                           # para classificar pela Fração Atribuível (%)
   top_n     = NULL,       # NULL = mantém todos; top_n = 5L limita ao top-5
-  nsim      = 0L,         # 0L usa IC por método delta (mais rápido);
-                          # nsim > 0 recalcula via Monte Carlo se fits são DLNM
+  nsim      = 0L,         # ignorado para objetos climasus_af; só é usado quando
+                          # fits contém objetos climasus_dlnm (0 = delta; >0 = MC)
   alpha     = 0.05,
   lang      = "pt",
   verbose   = TRUE
@@ -316,7 +355,8 @@ sus_mod_plot_af(mod_af, type = "forest",   lang = "pt")
 ```
 
 ```{r plot-af-quantile}
-# FA% por faixa de percentil de exposição (P75, P90, P95, P99)
+# FA% por faixa de percentil de exposição: para cada q em pred_at, calor acima
+# de Pq (P75, P90, P95, P99) e frio abaixo de P(1-q) (P25, P10, P5, P1)
 sus_mod_plot_af(mod_af, type = "quantile", lang = "pt")
 ```
 
@@ -344,31 +384,37 @@ sus_mod_plot_burden(mod_burden, type = "stacked",  lang = "pt")
 ## `sus_mod_af()` — Fração e Número Atribuível
 
 Calcula a **Fração Atribuível de Risco** (FA) e o **Número Atribuível** (AN) a
-partir de um objeto `climasus_dlnm`. A decomposição em calor e frio é feita pelo
-limiar `threshold` (padrão: `ref_value` do DLNM). Os intervalos de confiança são
-obtidos por simulação de Monte Carlo quando o pacote `MASS` está disponível,
-ou pelo método delta (limites do `crosspred`) caso contrário.
+partir de um objeto `climasus_dlnm`. O valor de referência (RR = 1) e o limiar
+que separa calor (`x >= threshold`) de frio (`x <= threshold`) são definidos por
+`threshold` (padrão: `fit$meta$ref_value`). Como no limiar o RR é 1, o dia
+exatamente no limiar tem AN = 0 e a soma de calor e frio coincide com o total.
+Os intervalos de confiança são obtidos por simulação de Monte Carlo (amostrando
+coeficientes da base cruzada via `MASS::mvrnorm`) quando `nsim > 0` e o pacote
+`MASS` está disponível; caso contrário (`nsim = 0` ou `MASS` ausente), usam-se
+os limites de delta do `crosspred` (registrado em `$meta$ci_method`).
 
 **Parâmetros principais:**
 
 | Argumento | Padrão | Descrição |
 |-----------|--------|-----------|
 | `fit` | — | Objeto `climasus_dlnm` de `sus_mod_dlnm()` |
-| `threshold` | `NULL` | Limiar de temperatura (separa calor/frio); `NULL` usa `ref_value` do DLNM |
-| `range` | `NULL` | Intervalo customizado de exposição para FA adicional |
-| `pred_at` | `c(0.75, 0.90, 0.95, 0.99)` | Percentis para a tabela por banda de percentil |
-| `by` | `NULL` | Desagregação temporal: `"month"`, `"year"` ou `"season"` |
+| `threshold` | `NULL` | Valor que (a) separa calor (`>=`) e frio (`<=`) e (b) é o centro (`cen`) do `crosspred`; `NULL` usa `fit$meta$ref_value` |
+| `range` | `NULL` | Vetor `c(low, high)` (inclusive; aceita `-Inf`/`Inf`) para FA/AN de dias nessa faixa, retornado em `$custom` |
+| `pred_at` | `c(0.75, 0.90, 0.95, 0.99)` | Para cada `q`, `$by_quantile` traz "acima de Pq" (calor) e "abaixo de P(1−q)" (frio) |
+| `by` | `NULL` | Desagregação temporal (estimativas pontuais, sem IC): `"month"` (ano × mês), `"year"` ou `"season"` (ano × DJF/MAM/JJA/SON) |
 | `nsim` | `1000L` | Simulações Monte Carlo para IC; `0` usa método delta |
-| `alpha` | `0.05` | Nível de significância para IC |
+| `alpha` | `0.05` | Nível de significância para IC (`alpha/2` e `1 − alpha/2`) |
+| `lang` | `"pt"` | Idioma das mensagens: `"pt"`, `"en"`, `"es"` |
+| `verbose` | `TRUE` | Exibe progresso |
 
 **O que retorna:** um objeto `climasus_af` com:
 
-- `$total` — tibble total/calor/frio (AF, AF_lo, AF_hi, AN, AN_lo, AN_hi)
-- `$by_quantile` — FA/AN por banda de percentil
-- `$by_period` — FA/AN por mês/ano/estação (se `by` não é `NULL`)
-- `$daily` — série diária: data + exposição + casos + AN + FA
+- `$total` — tibble total/calor/frio: `component`, `threshold`, `af`, `af_lo`, `af_hi`, `af_pct`, `af_pct_lo`, `af_pct_hi`, `an`, `an_lo`, `an_hi`, `n_cases`
+- `$by_quantile` — `component` (`hot`/`cold`), `quantile_prob`, `quantile_label`, `threshold_val`, AF/AN e IC
+- `$by_period` — `cases`, `an`, `af`, `af_pct` por mês/ano/estação (se `by` não é `NULL`)
+- `$daily` — série diária: `date`, `exposure`, `cases`, `an`, `af` (FA diária = `an/cases`; `NA` se `cases = 0`)
 - `$custom` — FA/AN para o intervalo customizado (se `range` fornecido)
-- `$meta` — metadados de todos os parâmetros usados
+- `$meta` — metadados de todos os parâmetros usados (`ci_method`, `nsim`, `threshold`, `n_cases`, ...)
 
 ---
 
@@ -386,10 +432,15 @@ Produz três tipos de visualização a partir de um `climasus_af`.
 
 | Argumento | Padrão | Descrição |
 |-----------|--------|-----------|
-| `output_type` | `"plot"` | `"plot"`, `"table"` ou `"all"` (lista com `$plot`, `$table`, `$data`) |
-| `interactive` | `FALSE` | Converte para widget `plotly` interativo |
-| `base_size` | `12` | Tamanho base da fonte no tema ggplot2 |
-| `save_plot` | `NULL` | Caminho de arquivo para salvar o gráfico (PNG/PDF/HTML) |
+| `output_type` | `"plot"` | `"plot"`, `"table"` ou `"all"` (lista com `$plot`, `$table`, `$data`; em `"all"`, `$data` é igual a `$table`) |
+| `interactive` | `FALSE` | Converte para widget `plotly` interativo (exige `plotly`) |
+| `base_size` | `12L` | Tamanho base da fonte no tema ggplot2 |
+| `save_plot` | `NULL` | Caminho de arquivo para salvar o gráfico (`.html` com `interactive = TRUE` via `htmlwidgets`; demais extensões via `ggsave`, 8 × 5 pol) |
+| `lang` | `"pt"` | Idioma dos rótulos: `"pt"`, `"en"`, `"es"` |
+| `verbose` | `FALSE` | Exibe mensagens de progresso |
+
+**Tabela retornada (`output_type = "table"`):** `$total` para `"bar"` e
+`"forest"`, e `$by_quantile` para `"quantile"`.
 
 ---
 
@@ -403,40 +454,62 @@ data e contagem.
 
 | `method` | Descrição |
 |----------|-----------|
-| `"from_dlnm"` | Contrafactual do DLNM: baseline = valores ajustados / RR observado. Requer `climasus_dlnm` e pacote `dlnm`. |
-| `"spline"` (padrão para data frames) | GLM quasi-Poisson com spline natural sobre o tempo (`ns()`, `dof_per_year` gl/ano). |
-| `"serfling"` | Regressão de Serfling: tendência polinomial de 2º grau + $H$ harmônicos sinusoidais sazonais (ver fórmula LaTeX na seção *Fundamentos matemáticos*). |
+| `"from_dlnm"` | Contrafactual do DLNM: baseline = valores ajustados (`fitted`) / RR cumulativo no dia. Requer `climasus_dlnm`; se `dlnm` faltar, cai para `"spline"` com aviso. |
+| `"spline"` (padrão para data frames) | GLM quasi-Poisson (ou Poisson) com spline natural sobre o tempo (`ns()`, `dof_per_year` gl/ano), ajustado no `control_period`. |
+| `"serfling"` | Regressão de Serfling: tendência polinomial de 2º grau + $H$ harmônicos sinusoidais sazonais (ver fórmula na seção *Fundamentos matemáticos*), ajustada no `control_period`. |
 
 **Parâmetros principais:**
 
 | Argumento | Padrão | Descrição |
 |-----------|--------|-----------|
-| `data` | — | `climasus_dlnm` ou `data.frame` com colunas de data e contagem |
-| `outcome_col` | `NULL` | Nome da coluna de desfecho; inferido do DLNM quando `data` é `climasus_dlnm` |
-| `date_col` | `"date"` | Nome da coluna de data |
-| `control_period` | `NULL` | Período de referência para ajustar o baseline (vetor de 2 datas) |
-| `study_period` | `NULL` | Período de estudo para o qual o excesso é reportado |
-| `method` | `NULL` (auto) | `"from_dlnm"`, `"spline"` ou `"serfling"` |
-| `dof_per_year` | `8L` | Graus de liberdade por ano para o spline (método `"spline"`) |
+| `data` | — | `climasus_dlnm` (para `"from_dlnm"`) ou `data.frame`/`climasus_df` com uma linha por dia (data e contagem) |
+| `outcome_col` | `NULL` | Nome da coluna de desfecho; obrigatório para data frames e inferido do DLNM quando `data` é `climasus_dlnm` |
+| `date_col` | `"date"` | Nome da coluna de data (ignorado para `climasus_dlnm`, que usa `"date"`) |
+| `control_period` | `NULL` | Vetor `c(início, fim)` (inclusive) para ajustar o baseline; `NULL` usa todos os dias anteriores ao início de `study_period` (ou toda a série se `study_period = NULL`); não precisa preceder o estudo |
+| `study_period` | `NULL` | Vetor `c(início, fim)` (inclusive) para o qual o excesso é reportado; `NULL` usa toda a série |
+| `method` | `NULL` (auto) | `"from_dlnm"`, `"spline"` ou `"serfling"`; `NULL` escolhe `"from_dlnm"` para `climasus_dlnm` e `"spline"` para data frame |
+| `dof_per_year` | `8L` | Graus de liberdade por ano do spline; total = `max(dof_per_year, round(dof_per_year × anos))`, com anos calculados pelo intervalo total da série; exige ao menos `2 × df` dias de controle |
 | `harmonics` | `2L` | Número de harmônicos $H$ (método `"serfling"`) |
-| `family` | `"quasipoisson"` | Família GLM: `"quasipoisson"` ou `"poisson"` |
-| `threshold_z` | `1.96` | Limiar de z-score para flagrar dias de excesso significativo |
-| `by` | `NULL` | Desagregação temporal: `"year"`, `"month"` ou `"season"` |
-| `alpha` | `0.05` | Nível de significância para IC do baseline |
+| `family` | `"quasipoisson"` | Família GLM do baseline: `"quasipoisson"` ou `"poisson"` (ignorada em `"from_dlnm"`) |
+| `threshold_z` | `1.96` | Limiar do z-score unicaudal $z_t = (O_t - E_t)/\sqrt{E_t}$ para marcar `is_excess = TRUE` (`z > threshold_z`); independente de `alpha` |
+| `by` | `NULL` | Desagregação temporal: `"year"`, `"month"` ou `"season"` (ano × DJF/MAM/JJA/SON) |
+| `alpha` | `0.05` | Nível de significância do IC do esperado (`1 - alpha`) |
+| `lang` | `"pt"` | Idioma das mensagens: `"pt"`, `"en"`, `"es"` |
+| `verbose` | `TRUE` | Exibe progresso |
 
 **O que retorna:** um objeto `climasus_excess` com:
 
-- `$daily` — série diária: date, observed, expected, expected_lo/hi, excess, excess_lo/hi, z_score, is_excess, cum_excess
-- `$total` — resumo: n_days, observed, expected ± IC, excess ± IC, excess_pct, n_excess_days, peak_excess, peak_date
-- `$by_period` — desagregação temporal (se `by` não é `NULL`)
+- `$daily` — série diária: `date`, `observed`, `expected`, `expected_lo`, `expected_hi`, `excess`, `excess_lo`, `excess_hi`, `z_score`, `is_excess`, `cum_excess`
+- `$total` — resumo: `n_days`, `observed`, `expected` (+ `_lo`/`_hi`), `excess` (+ `_lo`/`_hi`), `excess_pct`, `n_excess_days`, `peak_excess`, `peak_date`
+- `$by_period` — desagregação temporal (se `by` não é `NULL`): `n_days`, `observed`, `expected`, `excess` (+ `_lo`/`_hi`), `excess_pct`, `n_excess_days`
 - `$model` — objeto GLM do baseline (`NULL` para `"from_dlnm"`)
-- `$meta` — metadados: method, outcome_col, control_period, study_period, family, dof_per_year, harmonics, threshold_z
+- `$meta` — metadados: `method`, `outcome_col`, `date_col`, `control_period`, `study_period`, `family`, `dof_per_year`, `harmonics`, `threshold_z`, `n_obs`, `n_study`, `n_control`
 
-> **Nota:** `sus_mod_excess()` não possui função de gráfico pareada
-> (`sus_mod_plot_excess()`). Visualize diretamente com `ggplot2` usando
-> `$daily` (série temporal observado vs. esperado) ou `$by_period` (por
-> ano/mês/estação). O objeto `climasus_excess` pode ser passado como elemento
-> de `fits` em `sus_mod_burden()` para ranking de excesso entre municípios.
+> **Nota sobre `method = "from_dlnm"`.** O esperado é $\hat\mu_t / \widehat{RR}(x_t)$,
+> usando os valores **ajustados** pelo GLM e o RR cumulativo do `crosspred`
+> centrado em `fit$meta$ref_value`. Os limites `expected_lo`/`expected_hi`
+> vêm dos limites do RR (não do erro-padrão do preditor linear). Por usar
+> valores ajustados, o excesso não é idêntico ao número atribuível
+> $n_t(1 - 1/RR_t)$ calculado com as contagens observadas, embora seja
+> conceitualmente análogo (ver *Fundamentos matemáticos*).
+
+> **Nota sobre visualização.** O pacote atual **não** possui função de gráfico
+> pareada a `sus_mod_excess()`. Visualize diretamente com `ggplot2` usando
+> `$daily` (série observado vs. esperado) ou `$by_period` (por ano/mês/estação):
+>
+> ```r
+> library(ggplot2)
+> # exc <- sus_mod_excess(dados_diarios, outcome_col = "n_obitos")
+> ggplot(exc$daily, aes(x = date)) +
+>   geom_line(aes(y = observed), color = "grey40") +
+>   geom_line(aes(y = expected), color = "#EF6C00", linetype = "dashed") +
+>   geom_ribbon(aes(ymin = expected_lo, ymax = expected_hi), fill = "#EF6C00", alpha = 0.15) +
+>   labs(x = NULL, y = "Óbitos diários", caption = "Observado vs. esperado (baseline)") +
+>   theme_classic()
+> ```
+>
+> O objeto `climasus_excess` pode ser passado como elemento de `fits` em
+> `sus_mod_burden()` para ranking de excesso entre municípios.
 
 ---
 
@@ -449,19 +522,27 @@ Agrega resultados de múltiplos municípios (lista nomeada de `climasus_af` ou
 
 | Argumento | Padrão | Descrição |
 |-----------|--------|-----------|
-| `fits` | — | Lista nomeada de `climasus_af`, `climasus_excess` ou `climasus_dlnm` |
-| `component` | `"total"` | Componente para ranking: `"total"`, `"heat"`, `"cold"` ou `"all"` |
-| `rank_by` | `NULL` (auto) | Métrica: `"an"` / `"af_pct"` (AF) ou `"excess"` / `"excess_pct"` (excesso) |
-| `top_n` | `NULL` | Mantém apenas os top-N municípios |
-| `nsim` | `0L` | Monte Carlo ao auto-calcular AF de entradas `climasus_dlnm` |
-| `alpha` | `0.05` | Nível de significância para IC (passado para `sus_mod_af()` interno) |
+| `fits` | — | Lista nomeada de `climasus_af`, `climasus_excess` ou `climasus_dlnm` (todos do mesmo tipo; lista deve ser nonempty) |
+| `component` | `"total"` | Para entradas `climasus_af`/`climasus_dlnm`: `"total"`, `"heat"`, `"cold"` ou `"all"` (três linhas por cidade); ignorado para `climasus_excess`. Ranking e concentração usam sempre o componente `"total"` |
+| `rank_by` | `NULL` (auto) | Métrica: `"an"` / `"af_pct"` (AF) ou `"excess"` / `"excess_pct"` (excesso); `NULL` escolhe `"an"` para AF e `"excess"` para excesso |
+| `top_n` | `NULL` | Mantém apenas os top-N municípios (`NULL`, não numérico ou ≤ 0 mantém todos) |
+| `nsim` | `0L` | Monte Carlo repassado a `sus_mod_af()` quando `fits` são `climasus_dlnm`; ignorado para objetos `climasus_af`/`climasus_excess` |
+| `alpha` | `0.05` | Nível de significância usado só ao auto-calcular AF de entradas `climasus_dlnm` |
+| `lang` | `"pt"` | Idioma das mensagens: `"pt"`, `"en"`, `"es"` |
+| `verbose` | `TRUE` | Exibe progresso |
 
 **O que retorna:** um objeto `climasus_burden` com:
 
-- `$burden_table` — tabela ranqueada (city, component, AN/AF ± IC, rank, pct_of_total)
-- `$concentration` — curva de Lorenz (city, rank, pct_of_total, cumulative_pct)
-- `$total_burden` — estatísticas agregadas: AN total, FA média, município líder
-- `$meta` — metadados
+- `$burden_table` — tabela ranqueada: para AF, `city`, `component`, `n_cases`, `an`, `an_lo`, `an_hi`, `af_pct`, `af_pct_lo`, `af_pct_hi`, `rank`, `pct_of_total`; para excesso, `city`, `n_days`, `observed`, `expected`, `excess` (+ `_lo`/`_hi`), `excess_pct`, `rank`, `pct_of_total`
+- `$concentration` — curva de concentração: `city`, `rank`, `pct_of_total`, `cumulative_pct`
+- `$total_burden` — estatísticas agregadas: `an_total`, `af_pct_avg`, `top_city`, `top_city_an` (AF) ou `excess_total`, `excess_pct_avg`, `top_city`, `top_city_excess` (excesso)
+- `$meta` — metadados (`input_type`, `component`, `rank_by`, `n_cities`, `top_n`, `nsim`, `alpha`)
+
+> **Atenção.** `pct_of_total` é calculado como $100 \times v_i / \sum_i v_i$ e assume
+> valores não negativos. Se houver AN/FA ou excesso negativo, o percentual e a
+> curva de Lorenz deixam de ter interpretação direta (um valor negativo pode
+> aparecer como contribuição negativa ou inverter a ordenação). Verifique os
+> sinais de `$burden_table` antes de interpretar rankings e Gini.
 
 ---
 
@@ -480,10 +561,19 @@ argumento é `x` (não `fit`).
 
 | Argumento | Padrão | Descrição |
 |-----------|--------|-----------|
-| `output_type` | `"plot"` | `"plot"`, `"table"` ou `"all"` (lista `$plot`, `$table`, `$data`) |
-| `interactive` | `FALSE` | Converte para widget `plotly` interativo |
-| `base_size` | `12` | Tamanho base da fonte no tema ggplot2 |
-| `save_plot` | `NULL` | Caminho de arquivo para salvar o gráfico (PNG/PDF/HTML) |
+| `output_type` | `"plot"` | `"plot"`, `"table"` ou `"all"` (lista `$plot`, `$table`, `$data`; em `"all"`, `$data` é igual a `$table`) |
+| `interactive` | `FALSE` | Converte para widget `plotly` interativo (exige `plotly`) |
+| `base_size` | `12L` | Tamanho base da fonte no tema ggplot2 |
+| `save_plot` | `NULL` | Caminho de arquivo para salvar o gráfico (`.html` com `interactive = TRUE` via `htmlwidgets`; demais extensões via `ggsave`, 9 × 5 pol) |
+| `lang` | `"pt"` | Idioma dos rótulos: `"pt"`, `"en"`, `"es"` |
+| `verbose` | `FALSE` | Exibe mensagens de progresso |
+
+**Tabela retornada (`output_type = "table"`):** `$burden_table` para
+`"lollipop"` e `"stacked"`; `$concentration` para `"lorenz"`.
+
+> A curva de Lorenz e o índice de Gini calculados por `sus_mod_plot_burden()`
+> pressupõem carga não negativa; quando há AN/FA negativos, o índice perde
+> interpretação.
 
 ---
 
@@ -491,41 +581,35 @@ argumento é `x` (não `fit`).
 
 ## Fração Atribuível (FA) e Número Atribuível (AN)
 
-A **Fração Atribuível de Risco** para o dia $t$, expressa em termos dos
-coeficientes do DLNM sobre todos os lags, é:
-
-$$AF = 1 - \exp\!\left(-\sum_{\ell=0}^{L} \beta_\ell\, x_{t-\ell}\right)$$
-
-**Símbolos:** $\beta_\ell$ = coeficiente do DLNM no lag $\ell$; $x_{t-\ell}$ =
-temperatura no dia $t - \ell$; $L$ = lag máximo (`lag_max`). O desvio de
-$x_{t-\ell}$ é tomado em relação ao valor de referência $\tau$ (`threshold`).
-O **Número Atribuível** total é $AN = N \cdot AF$, onde $N = \sum_t n_t$.
-
-Na forma equivalente baseada no risco relativo cumulativo (notação de
-Gasparrini & Armstrong, 2013), o número atribuível diário é:
+Seguindo Gasparrini & Leone (2014), a **Fração Atribuível de Risco** no dia
+$t$ é calculada a partir do risco relativo cumulativo $RR(x_t)$ (acumulado
+sobre todos os lags do DLNM e centrado no valor de referência $\tau$) e do
+número observado de casos $n_t$:
 
 $$
-AN_t = n_t \left(1 - \frac{1}{RR(x_t)}\right)
+AN_t = n_t \left(1 - \frac{1}{RR(x_t)}\right), \qquad
+AF_t = \frac{AN_t}{n_t} = 1 - \frac{1}{RR(x_t)} \quad (n_t > 0)
 $$
 
 **Símbolos:** $n_t$ = número de casos observados no dia $t$; $x_t$ = valor da
 exposição (temperatura) no dia $t$; $RR(x_t)$ = risco relativo cumulativo
-(acumulado sobre todos os lags do DLNM) estimado por `dlnm::crosspred()` com
-referência no limiar de separação calor/frio.
-
-A **Fração Atribuível total** (FA) é:
+estimado por `dlnm::crosspred()` com referência em $\tau$ (`threshold`; por
+padrão `fit$meta$ref_value`). A **Fração Atribuível total** (FA) é:
 
 $$
-FA = \frac{\sum_t AN_t}{\sum_t n_t} = 1 - \frac{1}{N} \sum_t \frac{n_t}{RR(x_t)}
+FA = \frac{\sum_t AN_t}{\sum_t n_t} = 1 - \frac{1}{N} \sum_t \frac{n_t}{RR(x_t)},
+\qquad N = \sum_t n_t
 $$
 
-onde $N = \sum_t n_t$ é o total de casos no período. Para a decomposição em
-calor e frio, a soma é restrita aos dias em que $x_t > \tau$ (calor) ou
-$x_t < \tau$ (frio), sendo $\tau$ o limiar (`threshold`; por padrão o
-`ref_value` do DLNM).
+Para a decomposição em calor e frio, a soma é restrita aos dias com
+$x_t \ge \tau$ (calor) ou $x_t \le \tau$ (frio). No limiar $RR(\tau) = 1$ e
+$AN_t = 0$, de modo que calor e frio particionam os dias sem sobreposição de
+carga e $AN_{\text{calor}} + AN_{\text{frio}} = AN_{\text{total}}$ (a menos
+de arredondamento).
 
-O **intervalo de confiança por Monte Carlo** (`nsim` simulações) amostra $K$
-vetores de coeficientes da base cruzada a partir da distribuição assintótica:
+O **intervalo de confiança por Monte Carlo** (`nsim` simulações, pacote
+`MASS`, Venables & Ripley, 2002) amostra $K$ vetores de coeficientes da base
+cruzada a partir da distribuição assintótica:
 
 $$
 \boldsymbol{\beta}^{(k)} \sim \mathcal{N}\!\left(\hat{\boldsymbol{\beta}}_{cb},\; \widehat{V}_{cb}\right), \quad k = 1,\ldots,K
@@ -533,14 +617,14 @@ $$
 
 onde $\hat{\boldsymbol{\beta}}_{cb}$ são os coeficientes da base cruzada
 (`cb`) e $\widehat{V}_{cb}$ é a matriz de covariância estimada (via
-`MASS::mvrnorm`). O IC $100(1-\alpha)\%$ é dado pelos quantis $\alpha/2$ e
-$1-\alpha/2$ das $K$ replicações $FA^{(k)}$. Quando o pacote `MASS` não está
-disponível, usa-se o método delta (limites do `crosspred`).
+`MASS::mvrnorm`). Em cada réplica o `crosspred` é reavaliado em todas as
+exposições observadas e recalculam-se $AN^{(k)}$ e $FA^{(k)}$; o IC
+$100(1-\alpha)\%$ é dado pelos quantis $\alpha/2$ e $1-\alpha/2$ das $K$
+replicações. Quando `nsim = 0` ou o pacote `MASS` não está disponível, usa-se
+o método delta (limites pontuais do `crosspred`, agregados e reordenados).
 
-> **Coerência AF/AN:** $AN = FA \times N$. Logo $AN_{\text{calor}} + AN_{\text{frio}}$
-> pode diferir de $AN_{\text{total}}$ se houver dias em que o limiar coincide
-> exatamente com a temperatura observada (ponto de referência); na prática a
-> diferença é negligenciável.
+> **Coerência AF/AN:** $AN = FA \times N$ dentro de cada componente. A soma
+> de calor e frio coincide com o total, pois no limiar $RR = 1$ e $AN = 0$.
 
 ## Excesso de mortalidade
 
@@ -554,11 +638,14 @@ $$
 **Símbolos:** $\mu_t$ = contagem esperada no dia $t$; $\alpha$ = intercepto.
 
 Para `"spline"`: $f(t) = \text{ns}(t,\; \mathit{df})$, uma spline natural com
-$\mathit{df} = \lfloor\mathtt{dof\_per\_year} \times \text{anos}\rfloor$
-graus de liberdade.
+$\mathit{df} = \max\{\mathtt{dof\_per\_year},\; \mathrm{round}(\mathtt{dof\_per\_year} \times \text{anos})\}$
+graus de liberdade, em que $\text{anos}$ é o intervalo total da série (em
+anos, $(\max t - \min t)/365{,}25$) e não apenas o período de controle. O
+modelo é ajustado no `control_period` e exige ao menos $2\,\mathit{df}$ dias
+de controle (Bhaskaran et al., 2013).
 
-Para `"serfling"`: regressão periódica de Serfling — tendência polinomial de
-segundo grau mais $H$ harmônicos:
+Para `"serfling"`: regressão periódica de Serfling (1963) — tendência
+polinomial de segundo grau mais $H$ harmônicos:
 
 $$
 f(t) = \beta_1 t + \beta_2 t^2 + \sum_{k=1}^{H}\!\left[\gamma_k \sin\!\left(\frac{2\pi k t}{365{,}25}\right) + \delta_k \cos\!\left(\frac{2\pi k t}{365{,}25}\right)\right]
@@ -570,8 +657,11 @@ controle; $H$ = número de harmônicos (`harmonics`; padrão $H=2$); $\beta_1,
 coeficientes dos termos sinusoidais e cossenoidais do $k$-ésimo harmônico.
 
 O **excesso diário** é $E_t = O_t - \hat{\mu}_t$, onde $O_t$ é o valor
-observado. O IC de $E_t$ é propagado a partir do erro padrão do preditor
-linear do GLM de baseline.
+observado. Para `"spline"` e `"serfling"`, o IC do esperado é obtido no link
+log: $\exp(\hat\eta_t \pm z_{1-\alpha/2}\,\mathrm{EP}(\hat\eta_t))$, e o IC do
+excesso é $O_t - [E_t^{inf}, E_t^{sup}]$. O z-score usado para marcar dias de
+excesso é $z_t = (O_t - E_t)/\sqrt{E_t}$ (aproximação de Poisson), sinalizado
+quando $z_t > \mathtt{threshold\_z}$ (unicaudal).
 
 Para o método **`"from_dlnm"`**, o contrafactual — esperado se a temperatura
 estivesse fixada no valor de referência — é:
@@ -580,18 +670,24 @@ $$
 \hat{\mu}_t^{(0)} = \frac{\hat{\mu}_t}{\widehat{RR}(x_t)}
 $$
 
-**Símbolos:** $\hat{\mu}_t$ = valor ajustado pelo modelo DLNM no dia $t$;
-$\widehat{RR}(x_t)$ = risco relativo cumulativo estimado por
-`dlnm::crosspred()` na exposição $x_t$ em relação ao valor de referência.
+**Símbolos:** $\hat{\mu}_t$ = valor ajustado (*fitted*) pelo modelo DLNM no
+dia $t$; $\widehat{RR}(x_t)$ = risco relativo cumulativo estimado por
+`dlnm::crosspred()` na exposição $x_t$ em relação a `fit$meta$ref_value`. Os
+limites de $\hat{\mu}_t^{(0)}$ usam os limites do RR dividindo os mesmos
+valores ajustados (limite inferior do RR gera limite superior do esperado).
 
-O excesso atribuível à temperatura é $E_t = O_t - \hat{\mu}_t^{(0)}$,
-numericamente equivalente ao $AN_t$ do cálculo de FA (Gasparrini &
-Armstrong, 2013).
+O excesso é $E_t = O_t - \hat{\mu}_t^{(0)}$. Ele é conceitualmente análogo ao
+$AN_t$ de FA, mas **não é numericamente idêntico**: o `from_dlnm` usa os
+valores *ajustados* pelo GLM, enquanto $AN_t = O_t(1 - 1/\widehat{RR}_t)$ usa
+as contagens observadas; a diferença é $O_t - \hat\mu_t$ (o resíduo do modelo).
 
 > **Sensibilidade de método:** comparar os três métodos (`from_dlnm`, `spline`,
 > `serfling`) é uma boa prática — o `from_dlnm` é internamente consistente com
-> o DLNM, enquanto `spline`/`serfling` estimam o excesso em relação a um
-> período de controle histórico e capturam eventos além da temperatura.
+> o DLNM e atribui apenas o efeito da temperatura, enquanto `spline`/`serfling`
+> estimam o excesso em relação a um baseline temporal (que também pode capturar
+> outros eventos/variações não explicados pela sazonalidade e tendência) e
+> dependem da escolha do período de controle. Nenhum dos métodos ajusta
+> confundidores variáveis no tempo além dos termos do modelo.
 
 ---
 
@@ -599,7 +695,7 @@ Armstrong, 2013).
 
 ## Figura 1 — FA% por componente
 
-```{r fig-bar, echo=FALSE, eval=TRUE, out.width="90%", fig.cap="**Figura 1.** Fração Atribuível (%) com IC 95% por componente (total, calor, frio). O componente de calor responde pela maior parcela da FA na RMSP no período 2014–2019. IC obtido por simulação de Monte Carlo (500 replicações)."}
+```{r fig-bar, echo=FALSE, eval=TRUE, out.width="90%", fig.cap="**Figura 1.** Fração Atribuível (%) com IC 95% por componente (total, calor, frio), gerada por `sus_mod_plot_af(type = 'bar')` a partir do objeto `mod_af`. No script de pré-renderização, o IC usa simulação de Monte Carlo (500 replicações)."}
 fig_ou_nota(.fig("modaf_bar"), .nota_gerar)
 ```
 
@@ -611,7 +707,7 @@ fig_ou_nota(.fig("modaf_forest"), .nota_gerar)
 
 ## Figura 3 — FA% por percentil de temperatura
 
-```{r fig-quantile, echo=FALSE, eval=TRUE, out.width="90%", fig.cap="**Figura 3.** Fração Atribuível (%) por faixa de percentil de temperatura. As barras vermelhas representam o calor (acima do limiar) e as azuis o frio (abaixo), mostrando como a FA cresce nas temperaturas mais extremas."}
+```{r fig-quantile, echo=FALSE, eval=TRUE, out.width="90%", fig.cap="**Figura 3.** Fração Atribuível (%) por faixa de percentil de temperatura, gerada por `sus_mod_plot_af(type = 'quantile')`. Para cada `q` em `pred_at`, as barras vermelhas (calor) representam dias acima do percentil `q` e as azuis (frio), dias abaixo do percentil `1 - q`; ambas são expressas em relação ao valor de referência global (`threshold`)."}
 fig_ou_nota(.fig("modaf_quantile"), .nota_gerar)
 ```
 
@@ -621,7 +717,7 @@ fig_ou_nota(.fig("modaf_quantile"), .nota_gerar)
 tbl_ou_nota(
   .tbl("modaf_total"),
   .nota_gerar,
-  caption = "**Tabela 1.** Fração Atribuível (%) e Número Atribuível (AN) com IC 95% por componente (total, calor, frio). RMSP, 2014–2019, doenças respiratórias (J00–J99) em idosos (60+). Colunas: component, threshold (limiar calor/frio), af, af_lo, af_hi (fração e IC), af_pct, an, an_lo, an_hi (número absoluto e IC), n_cases."
+  caption = "**Tabela 1.** Fração Atribuível (%) e Número Atribuível (AN) com IC 95% por componente (total, calor, frio), saída de `mod_af$total`. Colunas: component, threshold (limiar calor/frio), af, af_lo, af_hi (fração e IC), af_pct, af_pct_lo, af_pct_hi, an, an_lo, an_hi (número absoluto e IC), n_cases. Caso condutor: RMSP, 2014–2019, doenças respiratórias (J00–J99) em idosos (60+); valores do artefato pré-renderizado."
 )
 ```
 
@@ -631,25 +727,25 @@ tbl_ou_nota(
 tbl_ou_nota(
   .tbl("modaf_excess_total"),
   .nota_gerar,
-  caption = "**Tabela 2.** Resumo do excesso de mortalidade estimado por `sus_mod_excess()`. Colunas: n_days (dias estudados), observed (óbitos observados), expected (esperado pelo baseline ± IC 95%), excess (excesso ± IC), excess_pct (%), n_excess_days (dias com z > 1,96), peak_excess e peak_date (pico). RMSP, 2014–2019."
+  caption = "**Tabela 2.** Resumo do excesso de mortalidade estimado por `sus_mod_excess()` (`mod_excess$total`). Colunas: n_days (dias estudados), observed (óbitos observados), expected (esperado pelo baseline ± IC 95%), excess (excesso ± IC), excess_pct (%), n_excess_days (dias com z > 1,96), peak_excess e peak_date (pico). O artefato só existe se o script modelagem_02_atribuivel.R tiver salvado o resumo do excesso."
 )
 ```
 
 ## Figura 4 — Ranking de municípios por AN
 
-```{r fig-lollipop, echo=FALSE, eval=TRUE, out.width="90%", fig.cap="**Figura 4.** Ranking dos municípios da RMSP pelo Número Atribuível (AN) — mortes atribuíveis à temperatura não-ótima. O município de São Paulo lidera pela maior densidade demográfica e exposição urbana ao calor."}
+```{r fig-lollipop, echo=FALSE, eval=TRUE, out.width="90%", fig.cap="**Figura 4.** Ranking dos municípios da RMSP pelo Número Atribuível (AN), gerado por `sus_mod_plot_burden(type = 'lollipop')`. No script de pré-renderização, apenas São Paulo usa um `climasus_af` derivado do DLNM; os demais municípios são objetos ilustrativos (`ci_method = 'mock'`) — o ranking é didático, não uma estimativa populacional."}
 fig_ou_nota(.fig("modaf_burden_lollipop"), .nota_gerar)
 ```
 
 ## Figura 5 — Curva de Lorenz da carga
 
-```{r fig-lorenz, echo=FALSE, eval=TRUE, out.width="80%", fig.cap="**Figura 5.** Curva de Lorenz da concentração da carga atribuível entre municípios da RMSP. O índice de Gini indica o grau de desigualdade: quanto maior, mais concentrada a carga em poucos municípios."}
+```{r fig-lorenz, echo=FALSE, eval=TRUE, out.width="80%", fig.cap="**Figura 5.** Curva de Lorenz da concentração da carga atribuível entre municípios da RMSP, gerada por `sus_mod_plot_burden(type = 'lorenz')`, com índice de Gini calculado por integração trapezoidal. A interpretação como desigualdade exige cargas não negativas; com AN/FA negativos o índice e a curva perdem sentido."}
 fig_ou_nota(.fig("modaf_burden_lorenz"), .nota_gerar)
 ```
 
 ## Figura 6 — Decomposição calor/frio por município
 
-```{r fig-stacked, echo=FALSE, eval=TRUE, out.width="95%", fig.cap="**Figura 6.** Decomposição do Número Atribuível por componente (calor em vermelho, frio em azul) para cada município da RMSP. Municípios mais urbanizados e com menor cobertura vegetal tendem a apresentar maior fração de calor."}
+```{r fig-stacked, echo=FALSE, eval=TRUE, out.width="95%", fig.cap="**Figura 6.** Decomposição do Número Atribuível por componente (calor em vermelho, frio em azul) para cada município da RMSP, gerada por `sus_mod_plot_burden(type = 'stacked')` com `component = 'all'`. Municípios com AN negativo aparecem como segmentos negativos; a decomposição é ilustrativa."}
 fig_ou_nota(.fig("modaf_burden_stacked"), .nota_gerar)
 ```
 
@@ -659,7 +755,7 @@ fig_ou_nota(.fig("modaf_burden_stacked"), .nota_gerar)
 tbl_ou_nota(
   .tbl("modaf_burden_table"),
   .nota_gerar,
-  caption = "**Tabela 3.** Ranking de municípios da RMSP por Número Atribuível (AN). Colunas: city, component, n_cases, an (±IC 95%), af_pct (±IC), rank, pct_of_total (% da carga total). Derivado de `sus_mod_burden()` com `component = 'all'` e `rank_by = 'an'`."
+  caption = "**Tabela 3.** Ranking de municípios da RMSP por Número Atribuível (AN). Colunas: city, component, n_cases, an, an_lo, an_hi, af_pct, af_pct_lo, af_pct_hi, rank, pct_of_total. Derivado de `sus_mod_burden()` com `component = 'all'` e `rank_by = 'an'`; inclui municípios ilustrativos e deve ser lido como demonstração da função."
 )
 ```
 
@@ -667,37 +763,51 @@ tbl_ou_nota(
 
 # Interpretação dos resultados
 
-**Fração Atribuível:** A FA total indica que aproximadamente **8% das mortes
-respiratórias em idosos** na RMSP no período 2014–2019 seriam atribuíveis a
-temperaturas não-ótimas. O calor responde por cerca de 2/3 desse total, refletindo
-o perfil climático subtropical de São Paulo e a vulnerabilidade de populações
-urbanas ao efeito de ilha de calor.
+**Fração Atribuível:** A FA total é obtida pela soma dos números atribuíveis
+diários dividida pelo total de casos, com calor e frio separados pelo limiar
+(por padrão `fit$meta$ref_value`). Um ponto de atenção importante: os valores
+da Tabela 1 e das figuras vêm do artefato pré-renderizado pelo script. **No
+artefato atual, a FA total é negativa (cerca de −19%, com calor ≈ −6% e frio
+≈ −13%)**, porque o DLNM ajustado no exemplo estimou RR cumulativo menor que 1
+em relação à mediana para boa parte da distribuição de temperatura (RR no P75
+≈ 0,74; ver Tutorial de Modelagem 01). Um AN/FA negativo não significa efeito
+"protetor" da temperatura: é sinal de que o modelo, a escolha de referência, a
+estrutura dos dados ou a especificação precisam ser reavaliados antes de
+qualquer interpretação epidemiológica. O exemplo, portanto, ilustra o fluxo de
+cálculo, não a carga real da RMSP.
 
-**Excesso de mortalidade:** O método `from_dlnm` fornece o excesso diretamente
-consistente com o DLNM (FA × casos esperados), enquanto os métodos `spline` e
-`serfling` estimam o excesso em relação a um período de controle pré-definido.
-Comparar os três métodos é uma boa prática de análise de sensibilidade.
+**Excesso de mortalidade:** O método `from_dlnm` usa o DLNM como baseline
+($\hat\mu_t / \widehat{RR}_t$), enquanto `spline` e `serfling` ajustam um
+baseline temporal no `control_period` e projetam o esperado para o
+`study_period`. Por serem sensíveis ao período de controle e à especificação
+do baseline, os três métodos não precisam concordar numericamente; compará-los
+é uma análise de sensibilidade, não uma busca por um valor "verdadeiro". O
+`from_dlnm` e o AN de `sus_mod_af()` também diferem (valores ajustados vs.
+observados) e não devem ser tratados como idênticos.
 
-**Desigualdades intra-RMSP:** A curva de Lorenz revela que a carga não é
-proporcionalmente distribuída. Municípios com maior exposição ao calor urbano
-(São Paulo, Guarulhos, São Bernardo) concentram uma parcela desproporcionalmente
-alta do AN total. O índice de Gini quantifica essa concentração, com valores
-próximos a 0,4–0,6 típicos em estudos multi-cidade (Gasparrini et al., 2017).
+**Desigualdades intra-RMSP:** A curva de Lorenz e o índice de Gini quantificam
+a concentração da carga entre municípios, mas **exigem cargas não negativas**.
+Como o artefato atual inclui um AN negativo para São Paulo e municípios
+ilustrativos, `pct_of_total` e o Gini não sustentam conclusões sobre
+desigualdade. Em análises reais, interpretar o ranking junto com a direção e
+a incerteza das estimativas, o tamanho populacional e indicadores de exposição
+e vulnerabilidade — não apenas pelo posto no ranking.
 
 ---
 
 # Referências
 
-- Gasparrini, A., & Armstrong, B. (2013). The impact of heat waves on mortality.
-  *Epidemiology*, 24(1), 64–71. https://doi.org/10.1097/EDE.0b013e3182770cb4
+- Gasparrini, A., & Leone, M. (2014). Attributable risk from distributed lag
+  models. *BMC Medical Research Methodology*, 14, 55.
+  https://doi.org/10.1186/1471-2288-14-55
 
 - Gasparrini, A., et al. (2015). Mortality risk attributable to high and low
   ambient temperature: a multicountry observational study. *The Lancet*,
   386(9991), 369–375. https://doi.org/10.1016/S0140-6736(14)62114-0
 
-- Gasparrini, A., et al. (2017). Attributable causes of heat-related mortality across
-  739 locations. *The Lancet Planetary Health*, 1(9), e360–e367.
-  https://doi.org/10.1016/S2542-5196(17)30156-0
+- Gasparrini, A., et al. (2017). Projections of temperature-related excess
+  mortality under climate change scenarios. *The Lancet Planetary Health*,
+  1(9), e360–e367. https://doi.org/10.1016/S2542-5196(17)30156-0
 
 - Bhaskaran, K., et al. (2013). Time series regression studies in environmental
   epidemiology. *International Journal of Epidemiology*, 42(4), 1187–1195.

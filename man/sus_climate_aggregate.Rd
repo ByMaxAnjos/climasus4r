@@ -30,11 +30,20 @@ sus_climate_aggregate(
 rejected). Must contain columns \code{date} (Date), \code{code_muni} (character), and
 geometry column \code{geom}.}
 
-\item{climate_data}{A \code{climasus_df} at stage \code{"climate"} (e.g. from
-\code{\link[=sus_climate_fill_inmet]{sus_climate_fill_inmet()}} or \code{\link[=sus_climate_compute_indicators]{sus_climate_compute_indicators()}}).
-Must contain \code{date} (Date or POSIXct), \code{station_code}, \code{latitude}, \code{longitude},
-and climate variables. Its date range must overlap the health data
-(no overlap is an error; partial overlap is a warning).}
+\item{climate_data}{A \code{climasus_df} at stage \code{"climate"}, from one of two
+sources. Its date range must overlap the health data (no overlap is an
+error; partial overlap is a warning).
+\itemize{
+\item Weather stations (e.g. \code{\link[=sus_climate_fill_inmet]{sus_climate_fill_inmet()}} or
+\code{\link[=sus_climate_compute_indicators]{sus_climate_compute_indicators()}}): \code{date} (Date or POSIXct),
+\code{station_code}, \code{latitude}, \code{longitude} and climate variables. Each
+municipality is matched to its nearest station.
+\item Municipality grids (\verb{sus_grid_*()}, e.g. \code{\link[=sus_grid_brdwgd]{sus_grid_brdwgd()}}):
+\code{code_muni}, \code{date} and the variables, recognised by having
+\code{code_muni} and no \code{station_code}. They are joined by \code{code_muni}, with
+no spatial matching. Keep them daily to use windows and lags, which are
+counted in days.
+}}
 
 \item{climate_var}{Character vector of climate columns to aggregate, e.g.
 \code{"tair_max_c"} or \code{c("tair_max_c", "rh_mean_porc")}, or \code{"all"} (default;
@@ -116,12 +125,20 @@ to inspect available columns.
 }}
 
 \item{time_unit}{Single character string: temporal unit to which climate
-data are aggregated before the join. Default \code{"day"}. Other values:
-\code{"week"}, \code{"month"}, \code{"year"}, \code{"season"} (Brazilian DJF/MAM/JJA/SON), or a
-lubridate unit string such as \code{"2 months"}. Hourly input is always
-aggregated to day first. Note that the health \code{date} is still matched
-against the start date of each period; \code{"quarter"} is not implemented and
-silently falls back to daily resolution.}
+data are aggregated before the join. Hourly input is always aggregated to
+day first. Periods are dated by their first day, as in
+\code{\link[=sus_data_aggregate]{sus_data_aggregate()}}:
+\itemize{
+\item \code{"day"} (default), \code{"week"} (Sunday to Saturday) or \code{"epiweek"}
+(same weeks, plus \code{epi_year} and \code{epi_week}, the Brazilian
+epidemiological week).
+\item \code{"month"}, \code{"bimonth"}, \code{"quarter"}, \code{"halfyear"}, \code{"year"}.
+\item \code{"season"}: DJF, MAM, JJA, SON (December starts the summer of the
+following January and February).
+\item Multiples such as \code{"5 days"}, \code{"14 days"} or \code{"3 months"}.
+}
+The health \code{date} is matched against the start date of each period, so
+aggregate the health data with the same unit.}
 
 \item{temporal_strategy}{Single character string, temporal matching
 strategy (partial matching allowed; invalid values error). Default
@@ -129,7 +146,9 @@ strategy (partial matching allowed; invalid values error). Default
 \describe{
 \item{\code{"exact"}}{Exact date match (same-day temperature for acute heat-related mortality).}
 \item{\code{"discrete_lag"}}{Climate value exactly L days before event.}
-\item{\code{"moving_window"}}{Mean/sum of sliding window (t-W, t). \strong{RECOMMENDED} for cumulative exposure.}
+\item{\code{"moving_window"}}{Sliding window (t-W, t): the total for rainfall and solar
+radiation (\verb{<var>_sum_w<W>}), the mean for the others (\verb{<var>_mean_w<W>}).
+Missing days are left out of the total, within the \code{min_obs} limit. \strong{RECOMMENDED} for cumulative exposure.}
 \item{\code{"offset_window"}}{Aggregates historical interval (t-W2, t-W1), ignoring recent days.}
 \item{\code{"distributed_lag"}}{Creates lag matrix 0 to L for DLNM modeling.}
 \item{\code{"degree_days"}}{Calculates Growing Degree Days (GDD) for thermal stress.}

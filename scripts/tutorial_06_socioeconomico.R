@@ -295,7 +295,9 @@ if (is.null(base_ind)) {
 
 # col_mapping conecta nomes de formula -> colunas reais do objeto. Quando os
 # nomes ja coincidem (exemplo sintetico), o mapeamento e identidade; com censo
-# real, aponte para as colunas agregadas (ex.: pop_total = "V0001_sum").
+# real, aponte para as colunas agregadas (ex.: pop_total = "V0001_sum") e
+# confira names(caso_enriquecido): na geracao pre-renderizada atual o censo nao
+# estava disponivel e este script usou o exemplo sintetico de fallback.
 mapeamento <- list(
   pop_elderly = "pop_elderly",
   pop_young   = "pop_young",

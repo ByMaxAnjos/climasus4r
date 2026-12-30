@@ -1,5 +1,5 @@
 ---
-title: "Modelagem 04: Análise Multi-cidade — Pooling, Meta-regressão e Sensibilidade"
+title: "Modelagem 04: Análise Multicidade — Pooling, Meta-regressão e Sensibilidade"
 author: "Equipe climasus4r"
 date: "`r format(Sys.Date(), '%d/%m/%Y')`"
 output:
@@ -87,8 +87,8 @@ Ao final deste tutorial você será capaz de:
 
 1. **Ajustar um DLNM por cidade** e reunir os modelos numa lista nomeada.
 2. **Agrupar as estimativas** via meta-análise multivariada dois estágios (`sus_mod_pool()`), obtendo uma curva exposição-resposta combinada com estatísticas de heterogeneidade (Cochran Q, I²) e BLUPs (Best Linear Unbiased Predictors) por cidade.
-3. **Aplicar meta-regressão** (`sus_mod_metaregression()`) para testar se uma covariável de cidade (ex.: IDH) explica parte da heterogeneidade entre municípios.
-4. **Comparar subgrupos** populacionais (`sus_mod_sensitivity()`) — por exemplo, faixas etárias de idosos — identificando quais são mais vulneráveis ao calor e ao frio.
+3. **Aplicar meta-regressão** (`sus_mod_metaregression()`) para testar se uma covariável de cidade (ex.: IDH) explica parte da heterogeneidade entre municípios, reconhecendo que o número de cidades limita fortemente o que é estimável.
+4. **Comparar subgrupos** populacionais (`sus_mod_sensitivity()`) — por exemplo, faixas etárias de idosos — identificando quais são mais vulneráveis ao calor e ao frio, com as ressalvas sobre o índice de sensibilidade.
 5. **Visualizar** todos os resultados com as funções pareadas `sus_mod_plot_pool()` e `sus_mod_plot_sensitivity()`.
 
 Este é o **Tutorial 4 de Modelagem** da série do `climasus4r`, enquadrado pelo chapéu do **bioestatístico / epidemiologista ambiental**. Os dados de entrada são as saídas encadeadas dos tutoriais anteriores: `dados/caso_serie.rds` (série diária de saúde) e `dados/caso_clima_estacao.rds` (temperatura INMET alinhada).
@@ -99,19 +99,25 @@ Este é o **Tutorial 4 de Modelagem** da série do `climasus4r`, enquadrado pelo
 
 ## A abordagem dois estágios em epidemiologia ambiental
 
-Estudos multi-cidade estimam a associação clima-saúde em cada localidade separadamente (Estágio 1) e depois combinam as estimativas num único estimador médio (Estágio 2), permitindo também quantificar a variação entre locais (heterogeneidade). Essa estrutura é conhecida como **análise dois estágios** (Gasparrini et al., 2012; Gasparrini & Armstrong, 2013).
+Estudos multicidade estimam a associação clima-saúde em cada localidade separadamente (Estágio 1) e depois combinam as estimativas num único estimador médio (Estágio 2), permitindo também quantificar a variação entre locais (heterogeneidade). Essa estrutura é conhecida como **análise dois estágios** (Gasparrini et al., 2012; Gasparrini et al., 2014).
 
 No contexto dos Modelos de Defasagem Distribuída Não-linear (DLNM), cada cidade contribui com um vetor de coeficientes do cross-basis e sua matriz de variância-covariância. O segundo estágio combina esses vetores por **meta-análise multivariada** (Berkey et al., 1995; White, 2011), preservando toda a dimensão lag do efeito.
 
 ## Heterogeneidade entre cidades
 
-A heterogeneidade real nas associações temperatura-mortalidade entre cidades brasileiras foi documentada em estudos como o de Zhao et al. (2021) e em análises regionais que apontam gradiente Norte-Sul influenciado por temperatura média, altitude e estrutura demográfica. O IDH é frequentemente empregado como proxy da capacidade adaptativa local (Gasparrini et al., 2015).
+A heterogeneidade real nas associações temperatura-mortalidade entre cidades foi documentada, por exemplo, em 15 cidades europeias por Baccini et al. (2008) e em escala global por Zhao et al. (2021), com gradientes regionais influenciados por temperatura média, altitude e estrutura demográfica. O IDH é frequentemente empregado como proxy da capacidade adaptativa local (Gasparrini et al., 2015).
 
 ## Sensibilidade por subgrupos
 
 A análise de sensibilidade compara curvas exposição-resposta entre estratos populacionais (grupos etários, sexo, quintil de renda), identificando quais subgrupos exibem maior risco relativo frente a extremos térmicos — informação diretamente utilizável em planos de ação em saúde.
 
-> **Caso condutor.** Neste tutorial investigamos a **temperatura e os desfechos respiratórios (J00–J99) em idosos (60+) na Região Metropolitana de São Paulo, 2014–2019**. Ajustamos um DLNM para cada um dos seis maiores municípios da RMSP, agrupamos via `sus_mod_pool()` (REML, BLUPs), aplicamos `sus_mod_metaregression()` com o IDH como covariável de cidade e avaliamos a sensibilidade por faixa etária (60–74 vs. 75+) com `sus_mod_sensitivity()`. O objeto `mod_pool` ajustado é salvo em `dados/mod_pool.rds` para reuso nos tutoriais seguintes.
+## Cautelas da meta-regressão e do índice de sensibilidade
+
+- **Número de cidades.** A meta-regressão estima, para cada covariável de cidade, um vetor de coeficientes do cross-basis (aqui, 4 × 3 = 12 parâmetros com `argvar = ns(df = 4)` e `arglag = ns(df = 3)`). Com poucas cidades (p. ex. 6), o modelo é subdeterminado ou extremamente instável; como regra prática, meta-regressões univariadas costumam exigir pelo menos ~10 cidades por covariável, e mais ainda no caso multivariado de DLNM. Trate o exemplo com IDH como demonstração da API, não como teste de hipótese.
+- **Colinearidade.** IDH, temperatura média, altitude, renda e cobertura de serviços são correlacionados entre municípios; incluir várias covariáveis juntas tende a produzir coeficientes instáveis e testes de Wald com baixa potência. Selecione poucas covariáveis por hipótese, verifique correlações/VIF e padronize (a função já padroniza as covariáveis; os coeficientes são por 1 DP).
+- **Índice de Sensibilidade (SI).** O SI é uma combinação heurística e não padronizada ($\log RR_{\text{calor}} + \log RR_{\text{frio}}$); não incorpora a incerteza das estimativas, depende da referência de cada estrato e pode ser negativo se um dos RR for < 1. Use-o apenas como ordenação exploratória das curvas, não como medida validada de vulnerabilidade.
+
+> **Caso condutor.** Neste tutorial investigamos a **temperatura e os desfechos respiratórios (J00–J99) em idosos (60+) na Região Metropolitana de São Paulo, 2014–2019**. O script ajusta um DLNM para cada um dos seis municípios da RMSP, agrupa via `sus_mod_pool()` (REML, BLUPs), aplica `sus_mod_metaregression()` com o IDH como covariável de cidade e avalia a sensibilidade por faixa etária (60–74 vs. 75+) com `sus_mod_sensitivity()`. **Nota:** quando os arquivos encadeados de clima/saúde por município não estão disponíveis, o script sintetiza séries diárias para cada município (incluindo a temperatura); além disso, a repartição por faixa etária é simulada por sorteio binário da mesma série. Os artefatos pré-renderizados deste tutorial são, portanto, ilustrativos. O objeto `mod_pool` é salvo em `dados/mod_pool.rds` para reuso nos tutoriais seguintes.
 
 ---
 
@@ -119,12 +125,12 @@ A análise de sensibilidade compara curvas exposição-resposta entre estratos p
 
 | Objeto | Origem | Conteúdo |
 |--------|--------|---------|
-| `caso_serie.rds` | Tutorial 4 (Variáveis/Agregação) | Série diária de óbitos por município da RMSP |
-| `caso_clima_estacao.rds` | Tutorial 7 (Clima — Estações) | Temperatura média diária INMET alinhada por município |
-| `mod_fits_cidades.rds` | Este tutorial (Bloco 3) | Lista de `climasus_dlnm` por município |
+| `caso_serie.rds` | Tutorial 4 (Variáveis/Agregação) | Lista com `$serie_diaria` (data, código do município, `n_obitos`) |
+| `caso_clima_estacao.rds` | Tutorial 7 (Clima — Estações) | Temperatura média diária INMET alinhada por município (pode estar ausente no pacote) |
+| `mod_fits_cidades.rds` | Este tutorial (Bloco 3) | Lista de `climasus_dlnm` por município, salva pelo script quando há ≥ 2 ajustes |
 | `mod_pool.rds` | Este tutorial (saída) | `climasus_pool` — resultado do pooling REML |
 
-Se os arquivos de entrada não estiverem presentes, o script `scripts/modelagem_04_multicidade.R` sintetiza séries com sinal temperatura-mortalidade em V, realistas o suficiente para ilustrar o funcionamento das funções.
+Se os arquivos de entrada não estiverem presentes, o script `scripts/modelagem_04_multicidade.R` sintetiza séries com sinal temperatura-mortalidade em V, realistas o suficiente para ilustrar o funcionamento das funções. Na estrutura atual, `caso_serie.rds` identifica municípios por código (`codigo_municipio_residencia`) e não por nome, e o arquivo de clima por município não acompanha o pacote; por isso, o script efetivamente usa as séries sintéticas nos Blocos 1–3 (e a repartição etária simulada no Bloco 6).
 
 ---
 
@@ -160,16 +166,20 @@ MUNICIPIOS <- c("Sao_Paulo", "Guarulhos", "Osasco",
                 "Santo_Andre", "Mogi_das_Cruzes", "Carapicuiba")
 
 # Carregar caso_serie.rds e caso_clima_estacao.rds se disponíveis
-# (produzidos pelos Tutoriais 4 e 7 do pipeline, respectivamente)
+# (produzidos pelos Tutoriais 4 e 7 do pipeline, respectivamente).
+# caso_serie.rds é uma lista com $serie_diaria; se houver coluna de município
+# reconhecida, as séries podem ser separadas por município. Caso contrário
+# (ou se caso_clima_estacao.rds faltar), o script modelagem_04_multicidade.R
+# sintetiza series_municipios: lista nomeada de tibbles com date, n_obitos e
+# tair_dry_bulb_c.
 path_saude <- file.path("vignettes-pt", "dados", "caso_serie.rds")
 path_clima <- file.path("vignettes-pt", "dados", "caso_clima_estacao.rds")
 
 if (file.exists(path_saude) && file.exists(path_clima)) {
-  # Usa dados reais do pipeline anterior
-  caso_serie <- readRDS(path_saude)
-  caso_clima <- readRDS(path_clima)
-  # series_municipios: lista nomeada com um tibble por município
-  series_municipios <- split(caso_serie, caso_serie$municipio)
+  raw_serie  <- readRDS(path_saude)
+  caso_serie <- if (is.data.frame(raw_serie)) raw_serie else raw_serie$serie_diaria
+  # series_municipios deve ser uma lista nomeada (um tibble por município,
+  # com colunas date, n_obitos e tair_dry_bulb_c)
 } else {
   message("Dados encadeados ausentes — o script gerará séries sintéticas realistas.")
   # O script modelagem_04_multicidade.R constrói series_municipios internamente
@@ -245,6 +255,9 @@ mod_pool <- sus_mod_pool(
 )
 
 print(mod_pool)
+# Compatibilidade: sus_mod_pool() verifica climate_col e lag_max; argvar/arglag
+# NÃO são checados entre cidades — a crossbasis da primeira cidade é reutilizada
+# na predição, então garanta que todos os DLNMs usem a mesma especificação.
 ```
 
 ## Bloco 5 — `sus_mod_metaregression()`: explicando a heterogeneidade
@@ -257,6 +270,9 @@ cov_idh <- data.frame(
   row.names = MUNICIPIOS
 )
 
+# Atenção: com 6 cidades e 12 coeficientes de cross-basis, a meta-regressão
+# com uma covariável de cidade é um exercício de API (subdeterminada/instável).
+# O objeto retornado registra o ajuste nulo se a meta-regressão falhar.
 mod_meta <- sus_mod_metaregression(
   fits           = fits_cidades,
   covariates     = cov_idh,
@@ -271,14 +287,19 @@ mod_meta <- sus_mod_metaregression(
 )
 
 print(mod_meta)
+mod_meta$covariate_tests   # teste de Wald multivariado (df = nº de coeficientes)
+mod_meta$heterogeneity     # modelo nulo vs. completo (Q, I², R²_het)
 ```
 
 ## Bloco 6 — `sus_mod_sensitivity()`: sensibilidade por faixa etária
 
 ```{r bloco6-sensitivity}
-# Estratificação: usa a série de São Paulo dividida proporcionalmente por faixa
-# etária (60-74 anos ≈ 55 % dos óbitos; 75+ ≈ 45 %). Em fluxo real, as séries
-# viriam de caso_serie.rds filtrado por faixa etária.
+# Estratificação: usa a série de São Paulo dividida por sorteio binário
+# (60-74 anos ≈ 55 % dos óbitos; 75+ ≈ 45 %). Trata-se de uma SIMULAÇÃO para
+# demonstrar a API: as duas séries compartilham a mesma temperatura e diferem
+# apenas por ruído de repartição, portanto diferenças entre estratos não têm
+# interpretação epidemiológica. Em fluxo real, as séries viriam de
+# caso_serie.rds estratificado por faixa etária.
 serie_sp <- series_municipios[["Sao_Paulo"]]
 set.seed(99L)
 n_sp <- nrow(serie_sp)
@@ -330,6 +351,7 @@ mod_sens <- sus_mod_sensitivity(
 )
 
 print(mod_sens)
+mod_sens$comparison   # RR calor/frio, ranks e sensitivity_index (SI)
 ```
 
 ## Bloco 7 — Visualizações com `sus_mod_plot_pool()` e `sus_mod_plot_sensitivity()`
@@ -349,6 +371,8 @@ sus_mod_plot_sensitivity(mod_sens, type = "bar",     lang = "pt")
 ## Bloco 8 — Salvar mod_pool.rds para reuso
 
 ```{r bloco8-salvar}
+# Caminho relativo à raiz do pacote (como no script); ao rodar de dentro de
+# vignettes-pt/, use file.path("dados", "mod_pool.rds").
 saveRDS(mod_pool, file.path("vignettes-pt", "dados", "mod_pool.rds"))
 ```
 
@@ -362,12 +386,12 @@ Realiza a meta-análise multivariada dois estágios dos coeficientes do cross-ba
 
 | Argumento | Descrição |
 |-----------|-----------|
-| `fits` | Lista nomeada de `climasus_dlnm` (um por cidade). Todos devem compartilhar `climate_col`, `lag_max`, `argvar` e `arglag`. |
-| `exposure_range` | Intervalo da grade de predição; `NULL` deriva do conjunto de todas as cidades. |
+| `fits` | Lista nomeada de `climasus_dlnm` (um por cidade). `climate_col` e `lag_max` são verificados e devem coincidir; `argvar`/`arglag` **não** são checados, mas a crossbasis da primeira cidade é reutilizada na predição, então todos os ajustes devem compartilhar a mesma especificação. Lista vazia ou elemento de outra classe gera erro; 1 cidade apenas emite aviso |
+| `exposure_range` | Vetor `c(min, max)` em unidades da variável climática para a grade de predição; `NULL` deriva do conjunto de todas as cidades. |
 | `n_grid` | Número de pontos na grade de predição contínua. Padrão `100L`. |
-| `pred_at` | Quantis da distribuição de exposição para a tabela-resumo. Padrão `c(.75, .90, .95, .99)`. |
-| `blup` | Calcular BLUPs cidade-específicos? Padrão `TRUE`. |
-| `method` | Método de estimação do `mvmeta`: `"reml"` (padrão), `"ml"`, `"fixed"`. |
+| `pred_at` | Quantis da distribuição de exposição combinada para `$exposure_response`; `$lag_response` e `$city_table` são sempre no P75. Padrão `c(.75, .90, .95, .99)`. |
+| `blup` | Calcular BLUPs cidade-específicos (exige ≥ 2 cidades)? Padrão `TRUE`. |
+| `method` | Método de estimação do `mvmeta`: `"reml"` (padrão), `"ml"`, `"fixed"` (sem heterogeneidade); outros métodos do `mvmeta` são repassados sem validação. |
 | `lang` | Idioma das mensagens: `"pt"` (padrão), `"en"`, `"es"`. |
 | `verbose` | Exibir progresso no console? Padrão `TRUE`. |
 
@@ -375,13 +399,13 @@ Realiza a meta-análise multivariada dois estágios dos coeficientes do cross-ba
 
 - `$mvmeta_fit` — modelo `mvmeta` bruto.
 - `$pooled_pred` — objeto `dlnm::crosspred` com coeficientes combinados.
-- `$exposure_response` — tabela RR agrupado nos quantis de `pred_at`.
-- `$exposure_curve` — curva completa (100 pontos) RR com IC.
-- `$lag_response` — curva lag-resposta no p75 da exposição.
-- `$blup_preds` — lista nomeada de `crosspred` BLUP por cidade.
-- `$city_table` — RR original e BLUP por cidade no p75.
-- `$heterogeneity` — tibble com Q, df, p-valor e I².
-- `$meta` — metadados (cidades, método, grade, tempo).
+- `$exposure_response` — tibble `pct`, `exposure`, `rr`, `lo`, `hi` nos quantis de `pred_at`.
+- `$exposure_curve` — curva completa (`exposure`, `rr`, `lo`, `hi`).
+- `$lag_response` — tibble `lag`, `rr_lag`, `lo`, `hi` no P75 da exposição combinada.
+- `$blup_preds` — lista nomeada de `crosspred` BLUP por cidade (`NULL` se `blup = FALSE` ou < 2 cidades).
+- `$city_table` — tibble por cidade: `city`, `n`, `rr`, `lo`, `hi`, `blup_rr`, `blup_lo`, `blup_hi` (P75).
+- `$heterogeneity` — tibble `Q`, `df`, `p_value`, `i2`.
+- `$meta` — metadados: `climate_col`, `outcome_col`, `lag_max`, `n_cities`, `city_names`, `method`, `argvar`, `arglag`, `ref_value` (mediana da exposição combinada), `expo_grid`, `pred_at`, `call_time`.
 
 Métodos S3 disponíveis: `print()`, `summary()`, `coef()`, `vcov()`, `tidy()`.
 
@@ -389,15 +413,15 @@ Métodos S3 disponíveis: `print()`, `summary()`, `coef()`, `vcov()`, `tidy()`.
 
 ## `sus_mod_plot_pool()`
 
-Visualizações da meta-análise agrupada.
+Visualizações da meta-análise agrupada. O primeiro argumento é `x` (não `fit`).
 
-| `type =` | Descrição |
-|----------|-----------|
-| `"overall"` | Curva exposição-resposta agrupada com faixa de IC95%. |
-| `"forest"` | Forest plot cidade-específico no p75: estimativa original (diamante) + BLUP (círculo). |
-| `"spaghetti"` | Curvas BLUP de cada cidade (cinza) sobrepostas à curva agrupada (cor sólida). |
+| `type =` | Descrição | Tabela (`output_type = "table"`) |
+|----------|-----------|----------------------------------|
+| `"overall"` | Curva exposição-resposta agrupada com faixa de IC 95%. | `$exposure_curve` |
+| `"forest"` | Forest plot cidade-específico no P75: estimativa original (losango, forma 18) + BLUP (círculo, forma 16). | `$city_table` |
+| `"spaghetti"` | Curvas BLUP de cada cidade (cinza) sobrepostas à curva agrupada (cor sólida); se `$blup_preds` estiver ausente, emite aviso e desenha a curva agrupada. | `$city_table` |
 
-Argumento `output_type`: `"plot"` (padrão), `"table"` (tibble dos dados plotados), ou `"all"` (lista `$plot`, `$table`, `$data`). `interactive = TRUE` converte para widget `plotly`.
+Argumentos adicionais: `output_type` (`"plot"` padrão, `"table"` ou `"all"` — lista `$plot`, `$table`, `$data`, com `$data` igual a `$table`), `interactive = FALSE` (converte para `plotly`), `base_size = 12L`, `save_plot = NULL`, `lang = "pt"`, `verbose = FALSE`.
 
 ---
 
@@ -407,14 +431,14 @@ Estende o pooling incluindo covariáveis de cidade para explicar a heterogeneida
 
 | Argumento | Descrição |
 |-----------|-----------|
-| `fits` | Lista nomeada de `climasus_dlnm`. Todas as cidades devem compartilhar `climate_col`, `lag_max`, `argvar` e `arglag`. |
-| `covariates` | `data.frame` com uma linha por cidade e covariáveis numéricas. Nomes de linha = nomes das cidades (ou use `city_col`). |
-| `covariate_cols` | Colunas a usar como preditoras. `NULL` usa todas as colunas numéricas disponíveis. |
-| `city_col` | Coluna em `covariates` com o identificador de cidade (alternativa aos rownames). Padrão `NULL`. |
-| `pred_at` | Quantis para a tabela-resumo de RR. Padrão `c(.75, .90, .95, .99)`. |
-| `blup` | BLUPs ajustados por covariável? Padrão `TRUE`. |
-| `method` | Método `mvmeta`: `"reml"` (padrão), `"ml"`, `"fixed"`. |
-| `alpha` | Nível de significância para os ICs. Padrão `0.05`. |
+| `fits` | Lista nomeada de `climasus_dlnm`. `climate_col` e `lag_max` precisam coincidir (erro se diferirem); `argvar`/`arglag` não são verificados e a crossbasis da primeira cidade é usada na predição. Cidades de `fits` ausentes em `covariates` são excluídas com aviso. |
+| `covariates` | `data.frame` com uma linha por cidade e covariáveis numéricas. Nomes de linha = nomes das cidades (ou use `city_col`); covariáveis são padronizadas (média 0, DP 1; colunas constantes apenas centradas). |
+| `covariate_cols` | Colunas a usar como preditoras. `NULL` usa todas as colunas numéricas; nomes inexistentes são ignorados; erro se nenhuma restar. |
+| `city_col` | Coluna em `covariates` com o identificador de cidade (alternativa aos rownames). Padrão `NULL`. Erro se a coluna não existir. |
+| `pred_at` | Quantis (da exposição combinada de todas as cidades) para `$exposure_response`. Padrão `c(.75, .90, .95, .99)`. |
+| `blup` | BLUPs ajustados por covariável (exige ≥ 2 cidades e `mvmeta::blup()` bem-sucedido)? Padrão `TRUE`. |
+| `method` | Método `mvmeta`: `"reml"` (padrão), `"ml"`, `"fixed"` (ou outro método do `mvmeta`); se a meta-regressão falhar, emite aviso e usa o modelo nulo. |
+| `alpha` | Nível de significância dos ICs do `crosspred` (`ci.level = 1 - alpha`) e armazenado em `$meta$alpha`; os testes de Wald usam p-valor qui-quadrado sem `alpha`. Padrão `0.05`. |
 | `lang` | Idioma das mensagens: `"pt"` (padrão), `"en"`, `"es"`. |
 | `verbose` | Exibir progresso? Padrão `TRUE`. |
 
@@ -423,12 +447,14 @@ Estende o pooling incluindo covariáveis de cidade para explicar a heterogeneida
 - `$mvmeta_fit` — modelo `mvmeta` com covariáveis (ou modelo nulo se o ajuste falhar).
 - `$null_fit` — modelo intercepto-only (para comparação de heterogeneidade).
 - `$pooled_pred` — `dlnm::crosspred` para a cidade média (covariáveis padronizadas = 0, i.e., o intercepto).
+- `$pooled_curve` — tibble da curva da cidade média: `exposure`, `rr`, `rr_lo`, `rr_hi`.
+- `$exposure_response` — tibble `pct`, `exposure`, `rr`, `rr_lo`, `rr_hi` nos quantis `pred_at`.
 - `$blup_preds` — lista nomeada de `crosspred` BLUP por cidade, ajustados pela covariável (quando `blup = TRUE`).
-- `$city_table` — tibble com RR bruto e BLUP por cidade no p75.
-- `$covariate_tests` — tabela de testes de Wald por covariável (qui-quadrado multivariado, df = nº coeficientes cross-basis, p-valor).
-- `$heterogeneity` — tibble comparando modelo nulo vs. completo: Q de Cochran, df, p-valor, I², R²_het.
-- `$cov_scales` — tibble com média e DP usados para padronizar cada covariável (para back-transformação).
-- `$meta` — metadados (cidades, covariáveis, método, grade, tempo).
+- `$city_table` — tibble por cidade: `city`, `n_obs`, `raw_rr`, `raw_rr_lo`, `raw_rr_hi`, `blup_rr`, `blup_rr_lo`, `blup_rr_hi` (P75).
+- `$covariate_tests` — tibble por covariável: `covariate`, `n_df` (= nº de coeficientes do cross-basis), `wald_stat`, `p_value` (qui-quadrado multivariado).
+- `$heterogeneity` — tibble (linhas `null` e `full`): `model`, `Q`, `df_het`, `p_het`, `i2`, `r2_het`.
+- `$cov_scales` — tibble `covariate`, `mean`, `sd` usados para padronizar cada covariável (para back-transformação).
+- `$meta` — metadados: `climate_col`, `outcome_col`, `lag_max`, `n_cities`, `city_names`, `covariate_cols`, `method`, `alpha`, `ref_value` (mediana da exposição combinada), `expo_grid`, `pred_at`, `call_time`.
 
 Métodos S3 disponíveis: `print()`, `summary()`, `coef()`, `vcov()`, `tidy()`.
 
@@ -440,22 +466,30 @@ Compara curvas exposição-resposta e RRs acumulados entre estratos populacionai
 
 | Argumento | Descrição |
 |-----------|-----------|
-| `fits` | Lista nomeada de `climasus_dlnm` — **um por estrato**. Mínimo: 2. |
-| `hot_percentile` | Quantil "quente" de referência. Padrão `0.99`. |
-| `cold_percentile` | Quantil "frio" de referência. Padrão `0.01`. |
-| `stratum_labels` | Vetor nomeado de rótulos legíveis para os estratos (opcional). `NULL` usa os nomes de `fits`. |
-| `alpha` | Nível de significância para os ICs. Padrão `0.05`. |
+| `fits` | Lista nomeada de `climasus_dlnm` — **um por estrato**. Mínimo: 2; todos devem usar o mesmo `climate_col`. |
+| `hot_percentile` | Quantil (da exposição observada em **cada estrato**) usado como ponto "quente". Padrão `0.99`. |
+| `cold_percentile` | Quantil "frio" de referência. Padrão `0.01`. Deve ser menor que `hot_percentile`, ambos em (0, 1). |
+| `stratum_labels` | Vetor nomeado de rótulos legíveis para os estratos (opcional). `NULL` usa os nomes de `fits`; nomes não correspondentes são ignorados. |
+| `alpha` | Nível de significância para os ICs (aproximação normal). Padrão `0.05`. |
 | `lang` | Idioma das mensagens: `"pt"` (padrão), `"en"`, `"es"`. |
 | `verbose` | Exibir progresso? Padrão `TRUE`. |
 
 **Retorno** — objeto `climasus_sensitivity` com:
 
-- `$rr_table` — tabela longa: um par (hot/cold) por estrato, com exposição, RR, IC95% e referência.
-- `$comparison` — uma linha por estrato com hot_rr, cold_rr, hot_rank, cold_rank e **sensitivity_index** (SI = log RR_calor + log RR_frio).
-- `$stratum_curves` — curva ERC completa (100 pontos) por estrato, para sobreposição.
-- `$meta` — metadados.
+- `$rr_table` — tabela longa: um par (`hot`/`cold`) por estrato, com `stratum`, `label`, `component`, `quantile_prob`, `exposure`, `rr`, `rr_lo`, `rr_hi`, `ref_exposure`.
+- `$comparison` — uma linha por estrato (ordenada por `sensitivity_index` decrescente): `hot_rr` (+ IC), `cold_rr` (+ IC), `sensitivity_index` (SI = log RR_calor + log RR_frio), `hot_rank`, `cold_rank`.
+- `$stratum_curves` — curva exposição-resposta completa (100 pontos de cada `$pred`) por estrato: `stratum`, `label`, `exposure`, `rr`, `rr_lo`, `rr_hi`.
+- `$meta` — metadados: `climate_col`, `n_strata`, `stratum_names`, `stratum_labels`, `hot_percentile`, `cold_percentile`, `alpha`, `call_time`.
 
 Métodos S3 disponíveis: `print()`, `summary()`, `tidy()`.
+
+> **Notas.** (i) Os RR são obtidos por interpolação linear na grade do `crosspred`
+> de cada estrato, com aviso e extrapolação (`rule = 2`) quando o quantil cai fora
+> da grade; (ii) o RR é relativo ao `fit$meta$ref_value` de **cada estrato** —
+> se as referências diferirem (por exemplo, medianas distintas por faixa etária
+> ou `ref_value = "mmt"`), os RR entre estratos não são diretamente comparáveis;
+> (iii) `hot_rank`/`cold_rank` atribuem posto 1 ao maior RR, mesmo que ele seja
+> < 1; (iv) o SI é uma medida exploratória (ver *Cautelas*), sem IC.
 
 ---
 
@@ -465,11 +499,11 @@ Visualizações da análise de sensibilidade multi-estrato.
 
 | `type =` | Descrição | Dado usado |
 |----------|-----------|------------|
-| `"curves"` | ERCs de cada estrato sobrepostas com faixa de IC. Legenda ordenada pelo SI (estrato mais vulnerável primeiro). | `$stratum_curves` |
-| `"scatter"` | Dispersão RR_calor (eixo Y) vs. RR_frio (eixo X); tamanho do ponto proporcional ao `sensitivity_index`. Útil para identificar estratos vulneráveis a ambos os extremos. | `$comparison` |
-| `"bar"` | Forest plot horizontal com estimativas de calor (vermelho) e frio (azul) por estrato, ordenado pelo SI. Equivalente a um forest plot de dois lados. | `$rr_table` |
+| `"curves"` | ERCs de cada estrato sobrepostas com faixa de IC. A ordem da legenda é numérica quando os rótulos contêm números (ex.: "60-74 anos" antes de "75+ anos"); caso contrário, segue o SI decrescente. | `$stratum_curves` |
+| `"scatter"` | Dispersão RR_frio (eixo X) vs. RR_calor (eixo Y); tamanho do ponto proporcional ao `sensitivity_index`. Útil para visualizar estratos com RR > 1 em ambos os extremos. | `$comparison` |
+| `"bar"` | Forest plot horizontal com estimativas de calor (vermelho) e frio (azul) por estrato, ordenado pelo SI decrescente. | `$rr_table` |
 
-Argumentos adicionais compartilhados: `output_type` (`"plot"`, `"table"`, `"all"`), `interactive` (converte para `plotly`), `base_size`, `save_plot`, `lang`, `verbose`.
+O primeiro argumento é `x`. Argumentos adicionais compartilhados: `output_type` (`"plot"` padrão, `"table"`, `"all"` — lista `$plot`, `$table`, `$data`, com `$data` igual a `$table`), `interactive = FALSE` (converte para `plotly`), `base_size = 12L`, `save_plot = NULL`, `lang = "pt"`, `verbose = FALSE`.
 
 ---
 
@@ -497,41 +531,77 @@ Quanto maior a incerteza local ($S_i$ grande) ou menor a heterogeneidade ($\Psi$
 
 ## Heterogeneidade: Cochran Q e I²
 
-A heterogeneidade entre cidades é avaliada pelo **teste Q de Cochran**:
+A heterogeneidade entre cidades é avaliada pelo **teste Q de Cochran**
+(`mvmeta::qtest()`), na forma multivariada:
 
 $$
-Q = \sum_{i=1}^{k} (\hat{\boldsymbol{\theta}}_i - \hat{\boldsymbol{\theta}})^\top S_i^{-1} (\hat{\boldsymbol{\theta}}_i - \hat{\boldsymbol{\theta}}) \;\sim\; \chi^2_{(k-1)\,p}
+Q = \sum_{i=1}^{k} (\hat{\boldsymbol{\theta}}_i - \hat{\boldsymbol{\theta}}_{\text{FE}})^\top S_i^{-1} (\hat{\boldsymbol{\theta}}_i - \hat{\boldsymbol{\theta}}_{\text{FE}}) \;\sim\; \chi^2_{p(k-1)} \text{ sob homogeneidade}
 $$
 
-e quantificada pelo **I²** (proporção da variância total que é heterogeneidade):
+**Símbolos:** $k$ = número de cidades; $p$ = número de coeficientes do
+cross-basis; $\hat{\boldsymbol{\theta}}_i$ e $S_i$ = estimativa e matriz de
+variância-covariância da cidade $i$; $\hat{\boldsymbol{\theta}}_{\text{FE}}$ =
+estimativa combinada de efeitos fixos usada no teste (o `qtest` do `mvmeta`
+avalia a heterogeneidade em torno do pooled de efeitos fixos, não do pooled
+de efeitos aleatórios). A heterogeneidade é quantificada pelo **I²**
+(proporção da variância total que não é explicada pela variabilidade
+dentro das cidades):
 
 $$
-I^2 = \max\!\left(0,\; \frac{Q - \text{df}}{Q}\right) \times 100\%
+I^2 = \max\!\left(0,\; \frac{Q - \text{df}}{Q}\right) \times 100\%, \qquad \text{df} = p(k-1)
 $$
+
+> **Leitura.** Com $k$ pequeno, o teste Q tem baixa potência; um Q não
+> significativo não prova homogeneidade, apenas não rejeita a hipótese nula.
+> O I² é a estatística descritiva usada; o `mvmeta` também reporta os
+> parâmetros $\Psi$ (matriz de heterogeneidade entre cidades), que não são
+> expostos separadamente por `sus_mod_pool()` além do `$mvmeta_fit`.
 
 ## Meta-regressão: covariáveis de cidade
 
-O modelo de meta-regressão inclui preditores $x_{ij}$ no nível da cidade:
+A meta-regressão multivariada com efeitos aleatórios (Berkey et al., 1998;
+White, 2011) inclui preditores $x_{ij}$ no nível da cidade:
 
 $$
 \boldsymbol{\theta}_i \sim \mathcal{N}\!\left(\boldsymbol{B}_0 + \sum_{j=1}^{k} \boldsymbol{B}_j x_{ij},\; S_i + \Psi\right)
 $$
 
-onde as covariáveis são padronizadas (média 0, DP 1) antes do ajuste. O **R²_het** mede a proporção da heterogeneidade I² explicada pelas covariáveis:
+onde as covariáveis são padronizadas (média 0, DP 1) antes do ajuste, de modo
+que $\boldsymbol{B}_0$ representa a associação prevista para uma cidade com
+valores médios das covariáveis (não uma cidade real). O **R²_het** reportado
+pelo pacote é a proporção da heterogeneidade I² explicada pelas covariáveis:
 
 $$
 R^2_{\text{het}} = \frac{I^2_{\text{nulo}} - I^2_{\text{completo}}}{I^2_{\text{nulo}}}
 $$
+
+> **Cautela.** O $R^2_{\text{het}}$ baseado em I² é heurístico, fica indefinido
+> quando $I^2_{\text{nulo}} = 0$ (ou imprime `NA`) e tende a ser instável com
+> poucas cidades. A significância de cada covariável é avaliada por um teste
+> de Wald multivariado com $\text{df} = p$ (número de coeficientes do
+> cross-basis), não por um teste de 1 grau de liberdade. Ajustar $k$ cidades
+> com $p$ coeficientes por covariável exige $k$ bastante maior que $p$; além
+> disso, covariáveis municipais são tipicamente colineares.
 
 ## Índice de Sensibilidade (SI)
 
 Para o estrato $s$, o SI combina o log-risco relativo no calor e no frio:
 
 $$
-SI_s = \log RR_s(q_\text{quente}) + \log RR_s(q_\text{frio})
+SI_s = \log RR_s(q_\text{quente}) + \log RR_s(q_\text{frio}) = \log\!\bigl(RR_s(q_\text{quente}) \times RR_s(q_\text{frio})\bigr)
 $$
 
-Estratos com SI alto são vulneráveis simultaneamente ao calor e ao frio.
+**Símbolos:** $q_\text{quente}$ = `hot_percentile` (padrão 0,99) da exposição
+observada no estrato $s$; $q_\text{frio}$ = `cold_percentile` (padrão 0,01);
+$RR_s(\cdot)$ = RR cumulativo do estrato $s$ relativo ao seu valor de
+referência (`fit$meta$ref_value`).
+
+> **Cautela.** Estratos com SI alto têm, pela definição, RR elevado nos dois
+> extremos, mas o SI não é uma medida validada de vulnerabilidade: é uma
+> soma não ponderada de log-RRs, ignora a precisão das estimativas (não há
+> IC), varia com os percentis escolhidos, depende do valor de referência de
+> cada estrato e pode ser negativo se um dos RR for < 1. Use-o como resumo
+> exploratório e compare sempre as curvas e os RRs com seus ICs.
 
 ---
 
@@ -543,7 +613,7 @@ Estratos com SI alto são vulneráveis simultaneamente ao calor e ao frio.
 fig_ou_nota("figuras/modpool_overall.png", .nota_gerar)
 ```
 
-**Figura 1.** Curva exposição-resposta agrupada da análise dois estágios (REML). O RR é relativo à temperatura mediana da série combinada. A faixa sombreada representa o IC95%. A associação em formato de J ou V indica excesso de risco tanto nas temperaturas mais baixas (frio prolongado, lags maiores) quanto nas mais altas (calor agudo, lags curtos).
+**Figura 1.** Curva exposição-resposta agrupada da análise dois estágios (REML). O RR é relativo à temperatura mediana da série combinada (`ref_value` do objeto). A faixa sombreada representa o IC 95%. A forma da curva (J, V, U etc.) deve ser lida junto com a incerteza — faixas largas indicam baixa precisão, e o artefato pré-renderizado usa séries sintéticas por município.
 
 ## Forest plot: estimativas por município
 
@@ -551,16 +621,16 @@ fig_ou_nota("figuras/modpool_overall.png", .nota_gerar)
 fig_ou_nota("figuras/modpool_forest.png", .nota_gerar)
 ```
 
-**Figura 2.** Forest plot das estimativas cidade-específicas no percentil 75 da temperatura (p75). O diamante corresponde à estimativa bruta do DLNM individual; o círculo corresponde ao BLUP, encolhido em direção à estimativa agrupada. Municípios com amostras menores exibem maior encolhimento (menor peso efetivo).
+**Figura 2.** Forest plot das estimativas cidade-específicas no percentil 75 da temperatura (P75). O losango corresponde à estimativa bruta do DLNM individual; o círculo corresponde ao BLUP, encolhido em direção à estimativa agrupada. Em geral, municípios com maior incerteza local ($S_i$ grande) exibem maior encolhimento (menor peso efetivo); no artefato sintético atual todas as cidades têm o mesmo $n$ (2170).
 
 ```{r tbl-het, eval=TRUE, echo=FALSE}
 tbl_ou_nota("dados/modpool_heterogeneidade.rds", .nota_gerar,
-            caption = "Tabela 1. Estatísticas de heterogeneidade (Cochran Q, I²) da meta-análise.")
+            caption = "Tabela 1. Estatísticas de heterogeneidade da meta-análise (`mod_pool$heterogeneity`): Q de Cochran, df, p-valor e I² (%).")
 ```
 
 ```{r tbl-cidades, eval=TRUE, echo=FALSE}
 tbl_ou_nota("dados/modpool_cidade_rr.rds", .nota_gerar,
-            caption = "Tabela 2. RR original e BLUP por município (exposição no p75).")
+            caption = "Tabela 2. RR original e BLUP por município no P75 da temperatura (`mod_pool$city_table`): city, n, rr, lo, hi, blup_rr, blup_lo, blup_hi.")
 ```
 
 ## Curvas BLUP por município (spaghetti)
@@ -569,7 +639,7 @@ tbl_ou_nota("dados/modpool_cidade_rr.rds", .nota_gerar,
 fig_ou_nota("figuras/modpool_spaghetti.png", .nota_gerar)
 ```
 
-**Figura 3.** Curvas de exposição-resposta BLUP por município (cinza) sobrepostas à estimativa agrupada (cor sólida com IC). A variação entre as linhas cinzas reflete a heterogeneidade residual após o encolhimento; municípios com maior concordância com a média apresentam curvas mais próximas da pooled.
+**Figura 3.** Curvas de exposição-resposta BLUP por município (cinza) sobrepostas à estimativa agrupada (cor sólida com IC). A variação entre as linhas cinzas reflete a heterogeneidade entre municípios após o encolhimento; municípios com maior concordância com a média apresentam curvas mais próximas da agrupada.
 
 ## Sensibilidade por faixa etária: ERCs sobrepostas
 
@@ -577,7 +647,7 @@ fig_ou_nota("figuras/modpool_spaghetti.png", .nota_gerar)
 fig_ou_nota("figuras/modpool_sensitivity_curves.png", .nota_gerar)
 ```
 
-**Figura 4.** Curvas de exposição-resposta por faixa etária (60–74 anos vs. 75+ anos), obtidas por DLNMs individuais. A legenda é ordenada pelo Índice de Sensibilidade Combinado (SI = log RR_calor + log RR_frio), com o estrato mais vulnerável listado primeiro.
+**Figura 4.** Curvas de exposição-resposta por faixa etária (60–74 anos vs. 75+ anos), obtidas por DLNMs individuais no exemplo — mas com repartição etária **simulada** (sorteio binário da mesma série), de modo que as diferenças são ruído de simulação. A ordem da legenda é numérica quando os rótulos contêm números; caso contrário, é ordenada pelo SI (log RR_calor + log RR_frio) decrescente.
 
 ## Sensibilidade por faixa etária: dispersão RR calor × RR frio
 
@@ -585,7 +655,7 @@ fig_ou_nota("figuras/modpool_sensitivity_curves.png", .nota_gerar)
 fig_ou_nota("figuras/modpool_sensitivity_scatter.png", .nota_gerar)
 ```
 
-**Figura 5.** Gráfico de dispersão do RR no calor (eixo Y, p99) versus RR no frio (eixo X, p01) por faixa etária. O tamanho do ponto é proporcional ao Índice de Sensibilidade. Estratos posicionados no quadrante superior-direito (RR calor > 1 **e** RR frio > 1) são vulneráveis a ambos os extremos térmicos.
+**Figura 5.** Gráfico de dispersão do RR no calor (eixo Y, P99) versus RR no frio (eixo X, P01) por faixa etária. O tamanho do ponto é proporcional ao Índice de Sensibilidade (SI). Estratos posicionados no quadrante superior-direito (RR calor > 1 **e** RR frio > 1) têm risco elevado em ambos os extremos térmicos; o SI é uma ordenação exploratória e não substitui a leitura dos ICs.
 
 ## Sensibilidade por faixa etária: forest calor/frio
 
@@ -593,7 +663,15 @@ fig_ou_nota("figuras/modpool_sensitivity_scatter.png", .nota_gerar)
 fig_ou_nota("figuras/modpool_sensitivity_bar.png", .nota_gerar)
 ```
 
-**Figura 6.** Forest plot do RR no calor (p99, vermelho) e no frio (p01, azul) por faixa etária, ordenado pelo Índice de Sensibilidade. Idosos acima de 75 anos tendem a apresentar RR mais elevados em ambos os extremos térmicos, refletindo maior vulnerabilidade fisiológica e menor capacidade de termorregulação.
+**Figura 6.** Forest plot do RR no calor (P99, vermelho) e no frio (P01, azul) por faixa etária, ordenado pelo Índice de Sensibilidade. Como a repartição etária deste exemplo é simulada, eventuais diferenças entre 60–74 e 75+ anos não têm interpretação epidemiológica; em dados reais, comparações por idade exigem séries de óbitos estratificadas por faixa etária e verificação dos ICs.
+
+> **Nota sobre os artefatos pré-renderizados.** No artefato atual, o pooling
+> das seis cidades (séries sintéticas, $n = 2170$ dias cada) resulta em
+> $Q = 52{,}8$, $\text{df} = 60$, $p = 0{,}735$ e $I^2 = 0\%$ — ou seja, sem
+> evidência de heterogeneidade, coerente com séries geradas pelo mesmo
+> mecanismo. A meta-regressão com IDH e a análise de sensibilidade não geram
+> RDS próprios neste script; as figuras de sensibilidade vêm do modelo
+> simulado. Não use esses números como estimativas da RMSP.
 
 ---
 
@@ -601,9 +679,9 @@ fig_ou_nota("figuras/modpool_sensitivity_bar.png", .nota_gerar)
 
 - Berkey, C. S., Hoaglin, D. C., Mosteller, F., & Colditz, G. A. (1995). A random-effects regression model for meta-analysis. *Statistics in Medicine*, 14(4), 395–411.
 - Berkey, C. S., Hoaglin, D. C., Antczak-Bouckoms, A., Mosteller, F., & Colditz, G. A. (1998). Meta-analysis of multiple outcomes by regression with random effects. *Statistics in Medicine*, 17(22), 2537–2550.
-- Gasparrini, A., Armstrong, B., & Kenward, M. G. (2012). Multivariate meta-analysis for non-linear and other multi-parameter associations. *Statistics in Medicine*, 31(29), 3821–3839. doi:10.1002/sim.5471
-- Gasparrini, A., & Armstrong, B. (2013). Reducing and meta-analysing estimates from distributed lag non-linear models. *BMC Medical Research Methodology*, 13, 1. doi:10.1186/1471-2288-13-1
-- Gasparrini, A., Guo, Y., Hashizume, M., et al. (2015). Mortality risk attributable to high and low ambient temperature: a multicountry observational study. *The Lancet*, 386(9994), 369–375.
+- Gasparrini, A., Armstrong, B., & Kenward, M. G. (2012). Multivariate meta-analysis for non-linear and other multi-parameter associations. *Statistics in Medicine*, 31(29), 3821–3839. https://doi.org/10.1002/sim.5471
+- Gasparrini, A., Armstrong, B., & Kenward, M. G. (2014). Reducing and meta-analysing estimates from distributed lag non-linear models. *BMC Medical Research Methodology*, 14, 70. https://doi.org/10.1186/1471-2288-14-70
+- Gasparrini, A., Guo, Y., Hashizume, M., et al. (2015). Mortality risk attributable to high and low ambient temperature: a multicountry observational study. *The Lancet*, 386(9991), 369–375. https://doi.org/10.1016/S0140-6736(14)62114-0
 - Zhao, Q., Guo, Y., Ye, T., et al. (2021). Global, regional, and national burden of mortality associated with non-optimal ambient temperatures from 2000 to 2019: a three-stage modelling study. *The Lancet Planetary Health*, 5(7), e415–e425.
 - Baccini, M., Biggeri, A., Accetta, G., et al. (2008). Heat effects on mortality in 15 European cities. *Epidemiology*, 19(5), 711–719.
 - White, I. R. (2011). Multivariate random-effects meta-regression: updates to mvmeta. *The Stata Journal*, 11(2), 255–270.

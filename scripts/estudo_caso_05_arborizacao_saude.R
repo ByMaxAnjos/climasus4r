@@ -54,8 +54,10 @@ message("   internacoes respiratorias (residentes): ", nrow(resp_jf))
 
 # ---- 2. CEP -> pontos -> setores censitarios ----------------------------------
 message(">> 2. Geocodificacao por CEP e atribuicao ao setor")
-pontos <- sus_spatial_join(resp_jf, level = "cep", lang = "pt", verbose = FALSE)
-pontos <- sf::st_as_sf(as.data.frame(pontos), sf_column_name = "geometry")
+# level = "cep" exige SIH/CNES; sf_object = TRUE devolve objeto sf (o padrao
+# devolve climasus_df com a coluna de geometria)
+pontos <- sus_spatial_join(resp_jf, level = "cep", sf_object = TRUE,
+                           lang = "pt", verbose = FALSE)
 
 setores <- geobr::read_census_tract(code_tract = as.numeric(MUN7), year = 2022,
                                     simplified = FALSE, showProgress = FALSE)

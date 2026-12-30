@@ -309,36 +309,39 @@ knitr::opts_chunk$set(
 ```
 
 # Objetivo
+# Objetivo
 
-Este estudo de caso analisa como a temperatura do ar e a precipitacao acumulada modulam a incidencia semanal de dengue nos quatro estados do Nordeste brasileiro com maior carga historica da doenca — Ceara (CE), Pernambuco (PE), Bahia (BA) e Maranhao (MA) — no periodo de 2015 a 2022. O produto final e uma serie temporal semanal de casos notificados integrada com medias moveis de variaveis climaticas de 14 dias, pronta para uso em modelos de regressao com controle de sazonalidade e tendencia.
+Este estudo de caso analisa como a temperatura do ar e a precipitação acumulada se associam à incidência semanal de dengue nos quatro estados mais populosos do Nordeste brasileiro — Ceará (CE), Pernambuco (PE), Bahia (BA) e Maranhão (MA) — no período de 2015 a 2022. O produto final é uma série temporal semanal de casos notificados, por município, integrada a uma janela móvel de exposição climática de 14 dias (`window_days = 14`), pronta para modelos de regressão com controle de sazonalidade e tendência.
 
-# Contexto Cientifico
+# Contexto científico
 
-A dengue e hiperendemica no Brasil, com epidemias ciclicas de magnitude crescente observadas desde a decada de 1990. O Nordeste concentra episodios de alta transmissao associados a combinacoes especificas de temperatura e precipitacao: a temperatura otima para o desenvolvimento do *Aedes aegypti* situa-se entre 26°C e 34°C, enquanto temperaturas acima de 36°C reduzem a sobrevida do vetor (Brady et al., 2013). A precipitacao, por sua vez, cria e reabastece criadouros artificiais e naturais; ha uma janela temporal caracteristica de aproximadamente 14 dias entre o pico de chuvas e o pico de casos notificados, que reflete o ciclo de desenvolvimento do mosquito mais o periodo de incubacao extrinseca do virus (Simons et al., 2016).
+A dengue é endêmica em grande parte do Brasil, com epidemias recorrentes e alta carga global (Bhatt et al., 2013; Tauil, 2002). A transmissão depende da interação entre o vírus, o vetor (*Aedes aegypti*, principalmente) e o ambiente. A temperatura do ar condiciona o desenvolvimento larval, a sobrevivência e a competência vetorial: de modo geral, há uma faixa térmica ótima em torno de 25–30 °C, enquanto temperaturas muito altas reduzem a sobrevivência do vetor (Brady et al., 2013). A precipitação, por sua vez, afeta a disponibilidade de criadouros, mas a relação é não linear: chuvas intensas podem lavar criadouros, enquanto períodos secos podem favorecer o armazenamento doméstico de água.
 
-O Nordeste apresenta grande heterogeneidade climatica interna: CE e PE tem clima semiarido no interior (Sertao) com chuvas concentradas no primeiro semestre (ZCIT), enquanto a Zona da Mata (litoral) e mais umida e quente durante todo o ano. MA tem influencia amazonica no oeste e regime de monssao equatorial. Essa diversidade justifica a analise estratificada por UF, que o `climasus4r` implementa diretamente via `group_by = "uf"`.
+A associação climática com a dengue é, portanto, **defasada e não linear**. Entre a chuva ou a condição térmica favorável e o início dos sintomas somam-se o desenvolvimento larval, o período de incubação extrínseca do vírus no mosquito e o período de incubação intrínseca no hospedeiro humano — um intervalo que, em ordem de grandeza, vai de algumas semanas a cerca de um mês. Por isso, a exposição relevante para um caso com início de sintomas em uma data $t$ tende a ter ocorrido **antes** de $t$, em janelas de aproximadamente 2 a 5 semanas. O recorte de 14 dias usado neste tutorial é um ponto de partida; a sensibilidade a janelas e defasagens alternativas deve ser avaliada na modelagem.
 
-A estrategia de janela movel de 14 dias (`strategy = "moving_window"`, `window = 14`) captura a media das duas semanas anteriores de temperatura e precipitacao, o que corresponde biologicamente ao tempo necessario para que um criadouro ativo produza mosquitos adultos infectantes apos uma chuva intensa (Bhatt et al., 2013; Tauil, 2002).
+O Nordeste apresenta grande heterogeneidade climática interna: CE e PE têm clima semiárido no interior (Sertão), com chuvas concentradas principalmente no primeiro semestre, enquanto a faixa litorânea (Zona da Mata) é mais úmida e quente durante todo o ano. O Maranhão fica na transição entre o semiárido e a Amazônia, com regimes pluviométricos distintos entre leste e oeste. Essa diversidade e a cobertura irregular de estações meteorológicas tornam importante avaliar a representatividade espacial da exposição.
 
-# Dados Utilizados
+# Dados utilizados
 
-| Fonte | Sistema | Variaveis | UFs | Periodo |
+| Fonte | Sistema | Variáveis | UFs | Período |
 |-------|---------|-----------|-----|---------|
-| DATASUS | SINAN-DENGUE | Casos notificados por municipio e data de inicio dos sintomas | CE, PE, BA, MA | 2015–2022 |
-| INMET | Estacoes automaticas | Temperatura do ar (tair_dry_bulb_c), precipitacao (prec_mm) | CE, PE, BA, MA | 2015–2022 |
+| DATASUS | SINAN-DENGUE | Casos notificados por município e data de início dos sintomas (`DT_SIN_PRI`) | CE, PE, BA, MA | 2015–2022 |
+| INMET | Estações automáticas | Temperatura do ar (`tair_dry_bulb_c`, °C), precipitação (`rainfall_mm`, mm) | CE, PE, BA, MA | 2015–2022 |
+
+Os microdados de notificação são públicos e disponibilizados pelo DATASUS (Brasil, Ministério da Saúde, 2022).
 
 ```{=html}
 <div class="callout callout-note">
-  <strong>SINAN vs. SIM-DO:</strong> O SINAN (Sistema de Informacao de Agravos de Notificacao) registra <em>casos notificados</em> (incidencia), enquanto o SIM registra <em>obitos</em> (mortalidade). Para doencas de alta incidencia e baixa letalidade como a dengue, o SINAN e o sistema adequado para analise de transmissao e sazonalidade.
+  <strong>SINAN vs. SIM-DO:</strong> O SINAN (Sistema de Informação de Agravos de Notificação) registra <em>casos notificados</em> (morbidade), enquanto o SIM registra <em>óbitos</em> (mortalidade). Para doenças de alta incidência e baixa letalidade como a dengue, o SINAN é o sistema adequado para análise de transmissão e sazonalidade. Notificações incluídas no SINAN não equivalem a todos os casos <em>reais</em>: muitos casos são assintomáticos ou não procuram o serviço de saúde.
 </div>
 ```
 
-# Pipeline Completo
+# Pipeline completo
 
 ```{r pipeline-ec02, eval=FALSE}
 library(climasus4r)
 
-# --- 1. Importacao e preparacao dos dados de saude ---
+# --- 1. Importação e preparação dos dados de saúde (SINAN-Dengue) ---
 df_saude <- sus_data_import(
   uf     = c("CE", "PE", "BA", "MA"),
   year   = 2015:2022,
@@ -347,116 +350,180 @@ df_saude <- sus_data_import(
 ) |>
   sus_data_clean_encoding(lang = "pt") |>
   sus_data_standardize(lang = "pt") |>
+  sus_data_filter_classification(
+    mode = "exclude_discarded",   # remove descartados; mantém suspeitos/pendentes
+    lang = "pt"
+  ) |>
   sus_data_create_variables(
     create_calendar_vars = TRUE,
     create_age_groups    = TRUE,
     lang                 = "pt"
   ) |>
   sus_data_aggregate(
-    time_unit = "week",
-    group_by  = "uf",
-    lang      = "pt"
+    time_unit      = "week",
+    fun            = "count",
+    date_col       = "data_primeiros_sintomas",  # DT_SIN_PRI
+    complete_dates = TRUE,
+    lang           = "pt"
+  ) |>
+  sus_spatial_join(
+    level = "munic",
+    lang  = "pt"
   )
 
-# --- 2. Dados climaticos INMET ---
+# --- 2. Dados climáticos INMET + preenchimento com XGBoost ---
 df_clima <- sus_climate_inmet(
+  years    = 2015:2022,
   uf       = c("CE", "PE", "BA", "MA"),
-  year     = 2015:2022,
-  variable = c("tair_dry_bulb_c", "prec_mm"),
+  parallel = TRUE,
+  workers  = 4,
   lang     = "pt"
 ) |>
-  sus_climate_fill_inmet(method = "linear_interp", lang = "pt")
+  sus_climate_fill_inmet(
+    target_var        = c("tair_dry_bulb_c", "rainfall_mm"),
+    quality_threshold = 0.4,
+    run_evaluation    = FALSE,
+    parallel          = TRUE,
+    workers           = 4,
+    lang              = "pt"
+  )
 
-# --- 3. Integracao saude + clima ---
+# --- 3. Integração saúde + clima com janela móvel de 14 dias ---
 df_final <- sus_climate_aggregate(
-  df_health  = df_saude,
-  df_climate = df_clima,
-  strategy   = "moving_window",
-  window     = 14,
-  group_by   = "uf",
-  lang       = "pt"
+  health_data       = df_saude,
+  climate_data      = df_clima,
+  climate_var       = c("tair_dry_bulb_c", "rainfall_mm"),
+  time_unit         = "day",              # clima diário: a janela conta dias
+  temporal_strategy = "moving_window",
+  window_days       = 14,                 # janela [t-14, t], 15 dias
+  climate_region    = "tropical",
+  min_obs           = 0.7,
+  lang              = "pt"
 )
 ```
 
-# Explicacao Etapa por Etapa
+# Explicação etapa por etapa
 
-## `sus_data_import()` — Importacao dos microdados SINAN-DENGUE
+## `sus_data_import()` — importação dos microdados SINAN-DENGUE
 
-Para `system = "SINAN-DENGUE"`, a funcao baixa os arquivos anuais de notificacoes confirmadas e suspeitas de dengue do FTP do DATASUS. Cada registro inclui: data de inicio dos sintomas (`DT_SIN_PRI`), data de notificacao (`DT_NOTIFIC`), municipio de residencia (`ID_MUNICIP`), classificacao final do caso (confirmado/descartado/suspeito), criterio de confirmacao (laboratorial/clinico-epidemiologico) e resultado de sorotipagem quando disponivel. O `climasus4r` usa `DT_SIN_PRI` como data de referencia para alinhamento temporal com os dados climaticos, o que e mais adequado epidemiologicamente do que a data de notificacao.
+Para `system = "SINAN-DENGUE"`, a função baixa os arquivos anuais de notificações de dengue via `microdatasus` (Saldanha et al., 2019) e os filtra pelas UFs solicitadas (`filter_residence_uf = TRUE` por padrão). Cada registro inclui, entre outros campos: data de início dos sintomas (`DT_SIN_PRI`), data de notificação (`DT_NOTIFIC`), município de residência (`ID_MN_RESI`), classificação final do caso (`CLASSI_FIN`), critério de confirmação (`CRITERIO`), evolução e sorotipo, quando investigado. A importação usa cache em disco (`cache_max_age_days` padrão 30 dias) e backend `arrow` por padrão.
 
-## `sus_data_standardize()` — Vocabulario controlado
+## `sus_data_standardize()` — vocabulário controlado
 
-Apos a padronizacao, a coluna de data passa a se chamar `date` (data de inicio dos sintomas), o municipio de residencia passa a `code_muni` (codigo IBGE de 6 digitos), e a coluna `n_cases` e criada para contagem de casos na agregacao subsequente. O status de confirmacao e armazenado em `case_status` com niveis `"confirmed"`, `"suspected"` e `"discarded"`.
+Com `lang = "pt"`, a padronização renomeia `DT_SIN_PRI` para `data_primeiros_sintomas`, `DT_NOTIFIC` para `data_notificacao`, `CLASSI_FIN` para `classificacao_final`, `ID_MN_RESI` para `codigo_municipio_residencia` e `SG_UF` para `uf_residencia`, além de recodificar categorias (por exemplo, `CS_SEXO` para `sexo`). Os nomes escolhidos dependem do idioma e devem ser usados de forma consistente nas etapas seguintes.
 
-## `sus_data_create_variables()` — Variaveis de calendario e demograficas
+## `sus_data_filter_classification()` — classificação final e casos descartados
 
-Com `create_calendar_vars = TRUE`, sao criadas as colunas `epiweek` (semana epidemiologica CDC — essencial para alinhamento com boletins epidemiologicos do Ministerio da Saude), `year`, `month`, `season` e `day_of_week`. Com `create_age_groups = TRUE` usando os breaks padrao (0, 5, 15, 30, 60, Inf), e criada a coluna `age_group`, util para analises de risco diferencial por faixa etaria.
+Esta função, nova no pacote, filtra notificações do SINAN pela classificação final (`CLASSI_FIN` padronizada para `classificacao_final`). Ela reconhece tanto os códigos numéricos brutos quanto os rótulos padronizados:
 
-```{=html}
-<div class="callout callout-tip">
-  <strong>Semana epidemiologica:</strong> A semana epidemiologica (SE) e o padrao utilizado em todos os boletins de arboviroses do Ministerio da Saude. A SE 1 comeca no primeiro domingo do ano. O <code>climasus4r</code> usa a definicao CDC (domingo a sabado), compativel com o padrao brasileiro.
-</div>
-```
+- **Descartados:** códigos `"2"` (regra anterior a 2007) e `"5"` (regra atual), ou rótulos `"Descartado"`/`"Discarded"`.
+- **Inconclusivos:** código `"8"` ou rótulos correspondentes.
+- **Confirmados de dengue:** `"10"` = Dengue, `"11"` = Dengue com sinais de alarme, `"12"` = Dengue grave (e `"13"` = Chikungunya, que não é dengue).
 
-## `sus_data_aggregate()` com `time_unit = "week"` e `group_by = "uf"`
-
-Produz a contagem semanal de casos por UF. Semanas sem casos notificados recebem contagem zero, garantindo series temporais completas e continuas. A coluna resultante `n_cases` representa o numero total de casos (confirmados + suspeitos) notificados naquela UF naquela semana epidemiologica.
-
-## `sus_climate_inmet()` — Temperatura de bulbo seco e precipitacao
-
-`tair_dry_bulb_c` e a temperatura do ar medida pelo termometro de bulbo seco — a temperatura convencional do ar ambiente, distinta da temperatura de bulbo umido (que incorpora a umidade relativa). Para estudos de dengue, a temperatura de bulbo seco e a variavel padrao usada na literatura para modelagem da taxa de desenvolvimento larval do *Aedes aegypti* e do periodo de incubacao extrinseca do virus (Brady et al., 2013).
-
-## `sus_climate_fill_inmet()` com `method = "linear_interp"`
-
-Para variaveis com distribuicao aproximadamente continua (como temperatura), a interpolacao linear e frequentemente suficiente quando as lacunas sao curtas (1–3 dias consecutivos). Para series de precipitacao com muitos zeros e lacunas longas, pode ser necessario usar `method = "random_forest"`.
-
-## `sus_climate_aggregate()` com `strategy = "moving_window"` e `window = 14`
-
-A estrategia de janela movel calcula a media das variaveis climaticas nos `window` dias anteriores a cada data de desfecho. Com `window = 14`, o valor climatico associado a semana W e a media das ultimas 2 semanas (dias -14 a -1 em relacao ao primeiro dia da semana W). Essa janela captura tanto o tempo de desenvolvimento larval do mosquito (7-10 dias) quanto o periodo de incubacao extrinseca do virus dengue (8-12 dias a 28°C), totalizando aproximadamente 14-21 dias entre a exposicao climatica e a notificacao do caso.
+O modo padrão `"exclude_discarded"` remove apenas os descartados e mantém notificações com classificação ausente (casos ainda em investigação). O modo `"confirmed_only"` remove também inconclusivos e classificação ausente, restringindo a análise a casos com confirmação registrada. A escolha depende do objetivo: para acompanhar a **incidência notificada** e a sazonalidade, `exclude_discarded` evita descartar semanas recentes cujos casos ainda não foram encerrados; para analisar **casos confirmados**, `confirmed_only` reduz falsos positivos, mas introduz truncamento à direita nas semanas mais recentes (casos ainda pendentes de encerramento). Como o arquivo de dengue pode conter registros classificados como Chikungunya (`"13"`), verifique a distribuição de `classificacao_final` e, se necessário, remova-os com `keep` ou com um filtro explícito.
 
 ```{=html}
 <div class="callout callout-warning">
-  <strong>Atencao ao alinhamento temporal:</strong> A janela de 14 dias e uma aproximacao. A sensibilidade dos resultados a diferentes janelas (7, 14, 21 dias) deve ser avaliada nos modelos finais. O <code>climasus4r</code> facilita essa analise rodando <code>sus_climate_aggregate()</code> multiplas vezes com diferentes valores de <code>window</code>.
+  <strong>Suspeitos versus confirmados:</strong> Uma série de “casos confirmados” e uma série de “casos notificados (excluídos os descartados)” respondem a perguntas diferentes. A primeira é mais específica, mas depende do encerramento oportuno dos casos e pode subestimar as últimas semanas; a segunda preserva o volume notificado, mas inclui casos que ainda não têm confirmação laboratorial ou clínico-epidemiológica. Reporte qual definição foi usada e avalie a sensibilidade entre os dois modos.
 </div>
 ```
 
-# Output Esperado
+## `sus_data_create_variables()` — variáveis de calendário e demográficas
 
-Apos a execucao do pipeline, `df_final` e um objeto `climasus_df` com as seguintes colunas principais:
+Com `create_calendar_vars = TRUE`, são criadas variáveis de calendário; no backend padrão (`arrow`), ficam disponíveis `ano`, `mes` e `trimestre`, e o conjunto completo (incluindo `semana_epidemiologica` e `dia_semana`) requer `backend = "tibble"`. Com `create_age_groups = TRUE`, usando os pontos de corte padrão `c(0, 5, 15, 60, Inf)`, é criada a coluna `age_group`, útil para análises de risco por faixa etária. Neste pipeline a agregação não estratifica por idade, mas a variável fica disponível para análises posteriores.
 
-| Coluna | Tipo | Descricao |
+## `sus_data_aggregate()` — contagem semanal por município
+
+`time_unit = "week"` produz a contagem de casos por semana iniciada no domingo e mantém automaticamente a coluna do município de residência (`codigo_municipio_residencia` na etapa agregada). A coluna de contagem é nomeada `n_casos` para SINAN com `lang = "pt"`.
+
+O argumento `date_col = "data_primeiros_sintomas"` é essencial: por padrão, a função detectaria `data_notificacao` para o SINAN. A data de início dos sintomas é epidemiologicamente mais adequada para alinhar o desfecho à exposição climática, pois a notificação pode ocorrer dias ou semanas depois e depende do acesso ao serviço de saúde. Em contrapartida, `DT_SIN_PRI` pode estar ausente ou preenchida com aproximação; avalie a completitude e, como sensibilidade, compare com a data de notificação.
+
+Com `complete_dates = TRUE`, são incluídas todas as semanas do período importado e os municípios sem casos conhecidos no filtro/importação, preenchendo a contagem com zero. Sem um filtro municipal explícito, a grade cobre apenas municípios com pelo menos uma notificação, o que é uma limitação para modelos que assumem zeros em todos os municípios.
+
+```{=html}
+<div class="callout callout-tip">
+  <strong>Semana epidemiológica:</strong> A agregação <code>time_unit = "week"</code> usa semanas iniciadas no domingo, compatíveis com a convenção dos boletins de arboviroses do Ministério da Saúde. Se precisar do número da semana, derive-o a partir da coluna <code>date</code> com <code>lubridate::epiweek()</code>; a função de agregação não cria automaticamente uma coluna numérica de semana epidemiológica.
+</div>
+```
+
+## `sus_spatial_join()` — geometria municipal
+
+`sus_spatial_join(level = "munic")` vincula cada linha ao polígono do município, renomeia a coluna municipal para `code_muni` (6 dígitos) e acrescenta `name_muni`, `abbrev_state` e demais atributos. O objeto passa ao estágio `"spatial"`, exigido por `sus_climate_aggregate()`. Com o padrão `sf_object = FALSE`, o retorno é um `climasus_df` com a coluna de geometria `geom`.
+
+## `sus_climate_inmet()` — temperatura e precipitação
+
+Baixa as observações horárias das estações automáticas do INMET e retorna as variáveis canônicas já padronizadas, incluindo `tair_dry_bulb_c` (°C, temperatura de bulbo seco) e `rainfall_mm` (mm). Não há mais o argumento `variable`: a seleção das variáveis de interesse é feita em `sus_climate_fill_inmet()` e `sus_climate_aggregate()`. `tair_dry_bulb_c` é a temperatura do ar medida pelo termômetro de bulbo seco — a temperatura convencional do ar ambiente, distinta da temperatura de bulbo úmido (que incorpora a umidade). Para dengue, a temperatura do ar é uma das variáveis mais usadas na literatura para modelar desenvolvimento larval e competência vetorial (Brady et al., 2013).
+
+## `sus_climate_fill_inmet()` — preenchimento de lacunas com XGBoost
+
+O argumento `method` não existe mais. A função ajusta um modelo XGBoost por estação e por variável (`target_var`), com atributos temporais, defasagens e estatísticas móveis; `quality_threshold` define a proporção máxima de faltantes por estação (padrão 0,4) e `run_evaluation` permite avaliar a acurácia com lacunas artificiais (retornando métricas como RMSE, MAE e R²). Em produção, as estações que excedem o limiar permanecem na tabela com suas lacunas, e `sus_climate_aggregate()` só associa municípios a estações com até 40% de faltantes nas variáveis de temperatura. Para chuva, o preenchimento horário por XGBoost é aproximado e deve ser avaliado com cautela; a alternativa de sensibilidade é usar dados observados ou produtos em grade.
+
+## `sus_climate_aggregate()` com `moving_window` e `window_days = 14`
+
+A função associa cada município à estação mais próxima e aplica a estratégia temporal escolhida. Aqui mantemos o clima em resolução **diária** (`time_unit = "day"`, padrão) para que a janela móvel conte dias consecutivos de observação. A janela é retroativa e **inclusiva nas duas pontas**: para uma data de saúde $t$ (início da semana), `window_days = 14` cobre os dias $t-14$ até $t$, ou seja, **15 dias** (o dia do evento e os 14 dias anteriores), com `min_obs = 0.7` exigindo pelo menos 70% de dias válidos na janela.
+
+As regras de agregação dependem da natureza da variável: **chuva é somada** (variável aditiva), gerando `rainfall_mm_sum_w14` em **milímetros acumulados nos 15 dias**; **temperatura é calculada pela média aritmética**, gerando `tair_dry_bulb_c_mean_w14` em **°C**. Estratégias diferentes de `"exact"` também acrescentam o valor do período corrente (`rainfall_mm` e `tair_dry_bulb_c` do dia $t$). Não existe o argumento `group_by`; a associação é feita por município e o estado permanece disponível em `abbrev_state`.
+
+```{=html}
+<div class="callout callout-warning">
+  <strong>Atenção à janela e ao alinhamento temporal:</strong> A janela de 15 dias encerrada no início da semana é uma aproximação. Como o desfecho é a data de <em>início dos sintomas</em>, a exposição biológica relevante tende a ser mais antiga (cerca de 2 a 5 semanas antes). Avalie sensibilidade com <code>window_days</code> de 14, 21 e 28 dias, com <code>temporal_strategy = "offset_window"</code> (por exemplo, <code>offset_days = c(15, 30)</code>) ou com <code>temporal_strategy = "distributed_lag"</code> e defasagens de 0 a 42 dias em série diária. Também avalie a inclusão de umidade relativa (<code>rh_mean_porc</code>) e de temperaturas máxima e mínima.
+</div>
+```
+
+# Output esperado
+
+Após a execução do pipeline, `df_final` é um objeto `climasus_df` com as seguintes colunas principais:
+
+| Coluna | Tipo | Descrição |
 |--------|------|-----------|
-| `date_week` | Date | Primeiro dia da semana epidemiologica |
-| `epiweek` | integer | Numero da semana epidemiologica (1–53) |
-| `uf` | character | Sigla da UF (CE, PE, BA, MA) |
-| `n_cases` | integer | Casos notificados de dengue na semana |
-| `tair_dry_bulb_c_w14` | double | Media de temperatura do ar (°C) — janela 14 dias |
-| `prec_mm_w14` | double | Media de precipitacao (mm/dia) — janela 14 dias |
+| `date` | Date | Primeiro dia da semana (domingo) |
+| `code_muni` | character | Código IBGE do município (6 dígitos) |
+| `name_muni`, `abbrev_state` | character | Nome do município e sigla da UF |
+| `n_casos` | integer | Casos notificados de dengue na semana (excluídos os descartados) |
+| `tair_dry_bulb_c_mean_w14` | double | Média da temperatura do ar (°C) nos 15 dias $[t-14, t]$ |
+| `rainfall_mm_sum_w14` | double | Precipitação total acumulada (mm) nos 15 dias $[t-14, t]$ |
+| `tair_dry_bulb_c` | double | Temperatura do ar (°C) no dia $t$ (início da semana) |
+| `rainfall_mm` | double | Precipitação (mm) no dia $t$ (início da semana) |
 
-# Proximos Passos
+```{=html}
+<div class="callout callout-tip">
+  <strong>Dica:</strong> inspecione <code>sus_meta(df_final)</code> para conferir o histórico e os parâmetros da agregação climática. Antes de modelar, visualize a série com <code>sus_data_plot_aggregate_ts()</code> e a relação clima–saúde com <code>sus_climate_plot_aggregate()</code> (por exemplo, <code>plot_type = "ccf"</code> para correlação cruzada).
+</div>
+```
 
-Com a base `df_final` disponivel, as analises mais comuns na literatura de epidemiologia ambiental de dengue sao:
+# Limitações e cuidados de interpretação
 
-- **Modelo GLM quasi-Poisson com sazonalidade**: regressao quasi-Poisson com termos de fourier para sazonalidade anual e tendencia temporal linear. Consulte o tutorial [Modelagem de Series Temporais](09-modelagem.html).
-- **Modelo DLNM para temperatura**: funcao de resposta-exposicao nao-linear entre temperatura e incidencia, com distribuicao de lag de 0 a 21 dias.
-- **Analise de limiar de temperatura**: estimativa do limiar critico de temperatura acima do qual a transmissao aumenta significativamente.
+- **Subnotificação e heterogeneidade de acesso.** O SINAN registra casos que procuraram o serviço de saúde e foram notificados; a fração de casos notificados varia no tempo e entre municípios, podendo gerar tendências e sazonalidades artificiais.
+- **Definição de caso e encerramento.** A classificação final pode levar semanas ou meses; o modo `confirmed_only` pode truncar as semanas mais recentes. Documente o modo usado e teste a sensibilidade com `exclude_discarded`.
+- **Data do desfecho.** O início dos sintomas é preferível à data de notificação, mas pode faltar ou ser impreciso. Compare as duas datas em análise de sensibilidade.
+- **Exposição representativa.** A estação mais próxima do centroide municipal pode estar distante, especialmente no interior do semiárido nordestino, e a rede INMET é irregular; a precipitação tem alta variabilidade espacial. Considere produtos em grade (`sus_grid_brdwgd()`, `sus_grid_chirps()`, `sus_grid_era5()`) como sensibilidade; a grade municipal é aceita por `sus_climate_aggregate()`.
+- **Não linearidade e confundidores.** A relação temperatura–dengue e chuva–dengue é não linear; a imunidade da população, o sorotipo circulante, o controle vetorial, a densidade populacional e o saneamento são confundidores ou modificadores importantes. O desenho é ecológico e a associação não deve ser interpretada como causal.
+- **Agregação semanal e zeros.** A grade `complete_dates = TRUE` inclui apenas municípios com ao menos uma notificação, salvo se filtros municipais forem informados; isso pode subestimar municípios sem transmissão aparente.
 
-# Referencias
+# Próximos passos
+
+Com a base `df_final` disponível, as análises mais comuns na literatura de epidemiologia ambiental de dengue são:
+
+- **Modelo GLM quasi-Poisson ou binomial negativo com sazonalidade**: regressão com termos de Fourier para sazonalidade anual e tendência temporal. Consulte o tutorial [Modelagem de Séries Temporais](09-modelagem.html).
+- **Modelo DLNM para temperatura e chuva**: função de exposição-resposta não linear com distribuição de defasagem; use `temporal_strategy = "distributed_lag"` com série diária para defasagens diárias ou avalie defasagens semanais.
+- **Análise de limiar e sensibilidade**: estimativa de limiares de temperatura e chuva, comparação entre janelas móveis e janelas defasadas (`offset_window`), e comparação entre dados de estação e dados em grade.
+
+# Referências
 
 Bhatt, S., Gething, P. W., Brady, O. J., et al. (2013). The global distribution and burden of dengue. *Nature*, 496, 504–507.
 
 Brady, O. J., Golding, N., Pigott, D. M., et al. (2013). Global temperature constraints on *Aedes aegypti* and *Ae. albopictus* persistence and competence for dengue virus transmission. *Parasites & Vectors*, 6, 351.
 
-Simons, R. L., Rizzoli, A., Perez-Ramırez, E., et al. (2016). Socioeconomic factors associated with dengue fever: a cross-sectional survey in Rio de Janeiro, Brazil. *PLoS ONE*, 11(9), e0163367.
+Brasil, Ministério da Saúde (2022). *SINAN — Sistema de Informação de Agravos de Notificação*. Brasília: DATASUS. Disponível em: https://datasus.saude.gov.br/
 
-Tauil, P. L. (2002). Aspectos criticos do controle do dengue no Brasil. *Cadernos de Saude Publica*, 18(3), 867–871.
+Saldanha, R. F., Bastos, R. R., & Barcellos, C. (2019). Microdatasus: pacote para download e pré-processamento de microdados do Departamento de Informática do SUS (DATASUS). *Cadernos de Saúde Pública*, 35(9), e00032419.
 
-Brasil, Ministerio da Saude (2022). *SINAN — Sistema de Informacao de Agravos de Notificacao*. Brasilia: DATASUS. Disponivel em: https://datasus.saude.gov.br/
+Tauil, P. L. (2002). Aspectos críticos do controle do dengue no Brasil. *Cadernos de Saúde Pública*, 18(3), 867–871.
 
 ---
 
 ```{=html}
-<p><a href="ec-01-respiratorio-pediatrico.html">&larr; Estudo 1</a> &nbsp;|&nbsp; <a href="ec-03-cardio-idosos-calor.html">Proximo: Estudo 3 &rarr;</a></p>
+<p><a href="ec-01-respiratorio-pediatrico.html">&larr; Estudo 1</a> &nbsp;|&nbsp; <a href="tutorial_estudos_casos.html">Hub de Estudos de Caso</a> &nbsp;|&nbsp; <a href="ec-03-cardio-idosos-calor.html">Próximo: Estudo 3 &rarr;</a></p>
 ```
 
 ---

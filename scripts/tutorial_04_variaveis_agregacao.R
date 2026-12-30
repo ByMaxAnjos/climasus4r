@@ -100,12 +100,12 @@ entrada_path <- file.path("vignettes-pt", "dados", "caso_filtrado.rds")
 # ainda nao existe, para que o pipeline ilustrativo rode de ponta a ponta.
 .exemplo_minimo <- function(anos = ANOS) {
   set.seed(2024)
-  # Alguns municipios da RMSP (codigo IBGE de 6 digitos)
+  # Alguns municipios da RMSP (codigo IBGE de 6 digitos, formato DATASUS)
   munis <- c("355030",  # Sao Paulo
-             "351380",  # Guarulhos
-             "351880",  # Osasco
-             "350950",  # Santo Andre
-             "354870")  # Sao Bernardo do Campo
+             "351880",  # Guarulhos
+             "354870",  # Sao Bernardo do Campo
+             "354780",  # Santo Andre
+             "353440")  # Osasco
   datas_possiveis <- seq(as.Date(paste0(min(anos), "-01-01")),
                          as.Date(paste0(max(anos), "-12-31")),
                          by = "day")
@@ -364,9 +364,14 @@ if (!is.null(serie_mensal)) {
   d_mensal <- dplyr::as_tibble(serie_mensal)
   col_n    <- intersect(c("n_obitos", "n", "count"), names(d_mensal))[1]
   if (!is.na(col_n) && "age_group" %in% names(d_mensal)) {
+    # sus_data_aggregate() mantem o municipio como chave; para a figura por
+    # faixa etaria da RMSP, somamos os municipios por data e faixa.
+    d_plot <- d_mensal |>
+      dplyr::group_by(date, age_group) |>
+      dplyr::summarise(n = sum(.data[[col_n]], na.rm = TRUE), .groups = "drop")
     p_faixa <- ggplot2::ggplot(
-      d_mensal,
-      ggplot2::aes(x = as.Date(date), y = .data[[col_n]],
+      d_plot,
+      ggplot2::aes(x = as.Date(date), y = n,
                    color = age_group, group = age_group)
     ) +
       ggplot2::geom_line(linewidth = 0.7, na.rm = TRUE) +

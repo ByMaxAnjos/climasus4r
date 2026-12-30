@@ -52,6 +52,11 @@
 #' @param lang Language of messages: `"pt"` (default), `"en"` or `"es"`.
 #' @param verbose Logical. Print progress.
 #'
+#' @param parallel Logical scalar. If `TRUE`, files are processed in parallel with
+#'   `future::multisession` (requires `furrr`): one task per variable and year for
+#'   the grid source, one per variable for Zenodo. Each worker uses its own
+#'   memory. Default `FALSE`.
+#' @param workers Number of parallel workers when `parallel = TRUE`. Default `2`.
 #' @inheritParams sus_grid_era5
 #' @return A `climasus_df` at stage `"climate"`, type `"brdwgd"`, with `code_muni`
 #'   (6 digits), `date` and one column per variable, ready for [sus_grid_join()].
@@ -97,7 +102,9 @@ sus_grid_brdwgd <- function(
     cache_dir      = "~/.climasus4r_cache/brdwgd",
     lang           = "pt",
     verbose        = TRUE,
-    time_unit      = "day") {
+    time_unit      = "day",
+    parallel       = FALSE,
+    workers        = 2) {
   if (!is.null(time_unit) && !identical(time_unit, "day")) {
     return(.with_time_unit(sys.function(), match.call(), parent.frame(),
                            time_unit, "day", lang))
@@ -122,6 +129,10 @@ sus_grid_brdwgd <- function(
     valid <- paste(names(.brdwgd_vars), collapse = ", ")
     cli::cli_abort(msg$vars)
   }
+  if (!isTRUE(parallel) && !isFALSE(parallel)) cli::cli_abort(msg$parallel)
+  if (!is.numeric(workers) || length(workers) != 1 || is.na(workers) || workers < 1) {
+    cli::cli_abort(msg$workers)
+  }
   source <- match.arg(source)
   if (source == "auto") source <- if (any(years >= 2024L)) "grid" else "zenodo"
   if (source == "zenodo" && any(years > 2024L)) {
@@ -139,15 +150,28 @@ sus_grid_brdwgd <- function(
   needed <- unique(unlist(lapply(vars, function(v) if (v == "tmean") c("tmax", "tmin") else v)))
   cache_dir <- path.expand(cache_dir)
 
+  map <- lapply
+  if (parallel) {
+    rlang::check_installed("furrr", reason = "for parallel BR-DWGD processing")
+    oplan <- future::plan(future::multisession, workers = as.integer(workers))
+    on.exit(future::plan(oplan), add = TRUE)
+    map <- function(x, f) furrr::future_map(x, f, .options = furrr::furrr_options(seed = TRUE))
+  }
+
   if (source == "grid") {
     rlang::check_installed(c("sf", "terra", "exactextractr"),
                            reason = "for the BR-DWGD v3.2.4 grid source")
     units <- .brdwgd_grid_units(uf, codes, ufs, lang, verbose)
-    series <- lapply(needed, function(v) {
-      .brdwgd_grid_series(v, units, years, months, cache_dir, use_cache, msg, verbose)
+    # one task per variable and year (one NetCDF file each)
+    tasks <- expand.grid(year = years, v = needed, stringsAsFactors = FALSE)
+    parts <- map(seq_len(nrow(tasks)), function(i) {
+      .brdwgd_grid_series(tasks$v[i], units, tasks$year[i], months, cache_dir,
+                          use_cache, msg, verbose)
     })
+    series <- lapply(needed, function(v) do.call(rbind, parts[tasks$v == v]))
   } else {
-    series <- lapply(needed, function(v) {
+    # one remote query per variable
+    series <- map(needed, function(v) {
       .brdwgd_read(v, ufs, years, cache_dir, use_cache, msg, verbose)
     })
   }
@@ -416,6 +440,8 @@ sus_grid_brdwgd <- function(
 
 .brdwgd_msgs <- list(
   pt = list(
+    parallel = "{.arg parallel} deve ser TRUE ou FALSE.",
+    workers = "{.arg workers} deve ser um n\u00famero positivo.",
     years = "{.arg years} deve conter anos entre 1961 e 2025.",
     months = "{.arg months} deve conter inteiros entre 1 e 12.",
     vars = "Vari\u00e1vel inv\u00e1lida em {.arg vars}. Use: {valid}.",
@@ -433,6 +459,8 @@ sus_grid_brdwgd <- function(
     done = "BR-DWGD: {n} observa\u00e7\u00f5es, {m} munic\u00edpio(s)."
   ),
   en = list(
+    parallel = "{.arg parallel} must be TRUE or FALSE.",
+    workers = "{.arg workers} must be a positive number.",
     years = "{.arg years} must contain years from 1961 to 2025.",
     time_unit = "Invalid {.arg time_unit}. Use: day, week, epiweek, month, bimonth, quarter, season, halfyear, year or multiples such as \"5 days\".",
     months = "{.arg months} must contain integers from 1 to 12.",
@@ -451,6 +479,8 @@ sus_grid_brdwgd <- function(
     done = "BR-DWGD: {n} observations, {m} municipality/ies."
   ),
   es = list(
+    parallel = "{.arg parallel} debe ser TRUE o FALSE.",
+    workers = "{.arg workers} debe ser un n\u00famero positivo.",
     years = "{.arg years} debe contener a\u00f1os entre 1961 y 2025.",
     months = "{.arg months} debe contener enteros entre 1 y 12.",
     vars = "Variable inv\u00e1lida en {.arg vars}. Use: {valid}.",
