@@ -87,8 +87,9 @@
 #'
 #' @param verbose Logical scalar. If `TRUE` (default), prints progress messages.
 #'
-#' @param time_unit Temporal unit of the result. `NULL` (default) keeps the
-#'   resolution of the source. Otherwise the result is summarised to that period,
+#' @param time_unit Temporal unit of the result. Daily sources default to
+#'   `"day"`; the others default to `NULL`, which keeps the resolution of the
+#'   source (as `NULL` does everywhere). Coarser units summarise to that period,
 #'   with the same names and period dates as [sus_data_aggregate()]:
 #'   \itemize{
 #'     \item `"day"`, `"week"` (Sunday to Saturday) or `"epiweek"` (same weeks,
@@ -169,8 +170,8 @@ sus_grid_era5 <- function(
     workers        = 2,
     lang           = "pt",
     verbose        = TRUE,
-    time_unit = NULL) {
-  if (!is.null(time_unit)) {
+    time_unit = "day") {
+  if (!is.null(time_unit) && !identical(time_unit, "day")) {
     return(.with_time_unit(sys.function(), match.call(), parent.frame(),
                            time_unit, "day", lang))
   }

@@ -121,8 +121,8 @@ sus_grid_pollution_cams <- function(
     verbose    = TRUE,
     parallel = FALSE,
     workers  = 2,
-    time_unit = NULL) {
-  if (!is.null(time_unit)) {
+    time_unit = "day") {
+  if (!is.null(time_unit) && !identical(time_unit, "day")) {
     return(.with_time_unit(sys.function(), match.call(), parent.frame(),
                            time_unit, "day", lang))
   }

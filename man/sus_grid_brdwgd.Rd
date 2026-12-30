@@ -15,7 +15,7 @@ sus_grid_brdwgd(
   cache_dir = "~/.climasus4r_cache/brdwgd",
   lang = "pt",
   verbose = TRUE,
-  time_unit = NULL
+  time_unit = "day"
 )
 }
 \arguments{
@@ -58,8 +58,9 @@ Zenodo; annual NetCDF per variable/year for the grid).}
 
 \item{verbose}{Logical. Print progress.}
 
-\item{time_unit}{Temporal unit of the result. \code{NULL} (default) keeps the
-resolution of the source. Otherwise the result is summarised to that period,
+\item{time_unit}{Temporal unit of the result. Daily sources default to
+\code{"day"}; the others default to \code{NULL}, which keeps the resolution of the
+source (as \code{NULL} does everywhere). Coarser units summarise to that period,
 with the same names and period dates as \code{\link[=sus_data_aggregate]{sus_data_aggregate()}}:
 \itemize{
 \item \code{"day"}, \code{"week"} (Sunday to Saturday) or \code{"epiweek"} (same weeks,

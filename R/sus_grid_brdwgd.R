@@ -97,8 +97,8 @@ sus_grid_brdwgd <- function(
     cache_dir      = "~/.climasus4r_cache/brdwgd",
     lang           = "pt",
     verbose        = TRUE,
-    time_unit      = NULL) {
-  if (!is.null(time_unit)) {
+    time_unit      = "day") {
+  if (!is.null(time_unit) && !identical(time_unit, "day")) {
     return(.with_time_unit(sys.function(), match.call(), parent.frame(),
                            time_unit, "day", lang))
   }
