@@ -18,7 +18,8 @@ sus_grid_chirps(
   verbose = TRUE,
   version = "2.0",
   parallel = FALSE,
-  workers = 2
+  workers = 2,
+  time_unit = NULL
 )
 }
 \arguments{
@@ -103,6 +104,24 @@ sessions (needs \code{furrr} and \code{future}). Default \code{FALSE}.}
 
 \item{workers}{Integer. Number of sessions when \code{parallel = TRUE}. Default
 \code{2}; more may be refused or throttled by the CHC server.}
+
+\item{time_unit}{Temporal unit of the result. \code{NULL} (default) keeps the
+resolution of the source. Otherwise the result is summarised to that period,
+with the same names and period dates as \code{\link[=sus_data_aggregate]{sus_data_aggregate()}}:
+\itemize{
+\item \code{"day"}, \code{"week"} (Sunday to Saturday) or \code{"epiweek"} (same weeks,
+plus \code{epi_year} and \code{epi_week}, the Brazilian epidemiological week).
+\item \code{"month"}, \code{"bimonth"}, \code{"quarter"}, \code{"halfyear"}, \code{"year"}.
+\item \code{"season"}: DJF, MAM, JJA, SON (December starts the summer of the
+following January and February).
+\item Multiples such as \code{"5 days"}, \code{"14 days"} or \code{"3 months"}.
+}
+Totals (rainfall, ETo, fire counts) are summed and the other variables
+averaged; \code{date} is the first day of the period and \code{n_days} (or
+\code{n_months}) how many were summarised. Periods cut by the requested
+\code{years}/\code{months} are kept, so check that column before comparing totals. A
+unit finer than the source (e.g. weekly from monthly data) is an error. Use
+daily data for \code{lag_days} in \code{\link[=sus_grid_join]{sus_grid_join()}}.}
 }
 \value{
 \itemize{
@@ -132,13 +151,17 @@ No authentication is required.
 \section{Downloads}{
 
 With \code{municipalities} (or an area in \code{raster_area}), only the pixels of the
-area's bounding box are read from the server (Cloud Optimized GeoTIFFs and
-HTTP range requests), so nothing global is stored on disk. When a remote
-file does not exist (recent days have no COG yet), the global file is
-downloaded instead, with retries.
+area's bounding box are tried first from the server (Cloud Optimized
+GeoTIFFs and HTTP range requests), so nothing global is stored on disk.
+If reading the COG fails (missing COG for a recent day/month, connection
+error, or a server/proxy that blocks range requests), the global \code{.tif.gz}
+file is downloaded instead, with retries, and read locally.
 
 If the server stays unreachable after the retries, the function stops; completed
-months remain cached, so running again resumes from there.
+months remain cached, so running again resumes from there. Downloaded
+\code{.tif.gz} files can also be placed manually in
+\verb{cache_dir/<resolution>/} (e.g.
+\verb{~/.climasus4r_cache/chirps/monthly/chirps-v2.0.2025.01.tif.gz}).
 
 Dates that could not be obtained are listed in a single warning and stored in
 \code{sus_meta(x, "user")$missing_dates}. A month with missing days is not written to

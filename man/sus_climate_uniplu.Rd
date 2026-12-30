@@ -40,8 +40,9 @@ networks are returned.}
 observations into totals. One of:
 \itemize{
 \item \code{"day"} (default): Daily rainfall totals (\code{sum(rain_mm)})
-\item \code{"month"}: Monthly rainfall totals
-\item \code{"year"}: Annual rainfall totals
+\item \code{"week"}, \code{"epiweek"}, \code{"month"}, \code{"bimonth"}, \code{"quarter"},
+\code{"season"}, \code{"halfyear"}, \code{"year"} or multiples such as \code{"5 days"}:
+totals of each period, dated by its first day
 \item \code{"none"}: Return raw observations at original resolution
 }
 When \code{"none"}, \code{rainfall_mm} reflects the raw measurement interval

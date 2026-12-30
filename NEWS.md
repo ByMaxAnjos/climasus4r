@@ -3,6 +3,18 @@
 * `sus_spatial_join()` gains `sf_object`: `TRUE` returns an `sf` object. The default returns a
   `climasus_df` with the geometry column, for every `level`. Also fixes the warning
   "spatial = FALSE but object has geometry data".
+* `sus_grid_brdwgd()` now reaches 2025: the default `source = "auto"` keeps the fast
+  Zenodo v3.2.3 Parquet path for years through 2023 and uses the complete BR-DWGD
+  v3.2.4 annual NetCDF grid (2024-2025, and any earlier year requested with them)
+  for 2024+. New `source = "zenodo"` / `"grid"` force either path.
+* New `time_unit` in `sus_grid_brdwgd()`, `sus_grid_era5()`, `sus_grid_chirps()`,
+  `sus_grid_fires()`, `sus_grid_pdsi()`, `sus_grid_pollution_cams()`,
+  `sus_grid_pollution_ghap()`, `sus_grid_pollution_merra2()` and `sus_climate_inmet()`:
+  `"week"`, `"epiweek"`, `"month"`, `"quarter"`, `"season"`, `"year"`, `"5 days"`, etc.,
+  as in `sus_data_aggregate()`. `sus_climate_uniplu(aggregate_to =)` takes the same values.
+* Fixed in `sus_climate_aggregate()`: `time_unit = "season"` split December from January
+  and lost the `date` column, and `"quarter"`, `"bimonth"` or `"halfyear"` silently
+  returned daily values.
 * `sus_grid_chirps()`, `sus_grid_fires()`, `sus_grid_pdsi()`, `sus_grid_pollution_cams()`,
   `sus_grid_pollution_merra2()` and `sus_grid_prodes()` gain `parallel` and `workers`
   (default sequential).

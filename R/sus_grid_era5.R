@@ -87,6 +87,24 @@
 #'
 #' @param verbose Logical scalar. If `TRUE` (default), prints progress messages.
 #'
+#' @param time_unit Temporal unit of the result. `NULL` (default) keeps the
+#'   resolution of the source. Otherwise the result is summarised to that period,
+#'   with the same names and period dates as [sus_data_aggregate()]:
+#'   \itemize{
+#'     \item `"day"`, `"week"` (Sunday to Saturday) or `"epiweek"` (same weeks,
+#'       plus `epi_year` and `epi_week`, the Brazilian epidemiological week).
+#'     \item `"month"`, `"bimonth"`, `"quarter"`, `"halfyear"`, `"year"`.
+#'     \item `"season"`: DJF, MAM, JJA, SON (December starts the summer of the
+#'       following January and February).
+#'     \item Multiples such as `"5 days"`, `"14 days"` or `"3 months"`.
+#'   }
+#'   Totals (rainfall, ETo, fire counts) are summed and the other variables
+#'   averaged; `date` is the first day of the period and `n_days` (or
+#'   `n_months`) how many were summarised. Periods cut by the requested
+#'   `years`/`months` are kept, so check that column before comparing totals. A
+#'   unit finer than the source (e.g. weekly from monthly data) is an error. Use
+#'   daily data for `lag_days` in [sus_grid_join()].
+#'
 #' @return
 #' \itemize{
 #'   \item If `municipalities` is provided: a `climasus_df` tibble with columns
@@ -150,7 +168,12 @@ sus_grid_era5 <- function(
     parallel       = FALSE,
     workers        = 2,
     lang           = "pt",
-    verbose        = TRUE) {
+    verbose        = TRUE,
+    time_unit = NULL) {
+  if (!is.null(time_unit)) {
+    return(.with_time_unit(sys.function(), match.call(), parent.frame(),
+                           time_unit, "day", lang))
+  }
 
   # ============================================================================
   # VALIDATION

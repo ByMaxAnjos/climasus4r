@@ -18,7 +18,8 @@ sus_grid_pollution_ghap(
   remote_subset = TRUE,
   geotiff_path = NULL,
   lang = "pt",
-  verbose = TRUE
+  verbose = TRUE,
+  time_unit = NULL
 )
 }
 \arguments{
@@ -117,6 +118,24 @@ month or year, per \code{resolution}). The \code{SpatRaster} is also returned.}
 \code{"es"}; other values error.}
 
 \item{verbose}{Logical scalar. Print progress messages. Default \code{TRUE}.}
+
+\item{time_unit}{Temporal unit of the result. \code{NULL} (default) keeps the
+resolution of the source. Otherwise the result is summarised to that period,
+with the same names and period dates as \code{\link[=sus_data_aggregate]{sus_data_aggregate()}}:
+\itemize{
+\item \code{"day"}, \code{"week"} (Sunday to Saturday) or \code{"epiweek"} (same weeks,
+plus \code{epi_year} and \code{epi_week}, the Brazilian epidemiological week).
+\item \code{"month"}, \code{"bimonth"}, \code{"quarter"}, \code{"halfyear"}, \code{"year"}.
+\item \code{"season"}: DJF, MAM, JJA, SON (December starts the summer of the
+following January and February).
+\item Multiples such as \code{"5 days"}, \code{"14 days"} or \code{"3 months"}.
+}
+Totals (rainfall, ETo, fire counts) are summed and the other variables
+averaged; \code{date} is the first day of the period and \code{n_days} (or
+\code{n_months}) how many were summarised. Periods cut by the requested
+\code{years}/\code{months} are kept, so check that column before comparing totals. A
+unit finer than the source (e.g. weekly from monthly data) is an error. Use
+daily data for \code{lag_days} in \code{\link[=sus_grid_join]{sus_grid_join()}}.}
 }
 \value{
 \itemize{

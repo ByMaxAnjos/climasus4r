@@ -82,6 +82,12 @@
 #'     \item Final statistics
 #'   }
 #'
+#' @param time_unit `NULL` (default) returns the hourly data. Otherwise `"day"`,
+#'   `"week"`, `"epiweek"`, `"month"`, `"quarter"`, `"season"`, `"year"`, etc.,
+#'   one row per station and period (rainfall and radiation summed, maxima and
+#'   minima kept, the rest averaged). Gap filling and heat or cold wave functions
+#'   need the hourly or daily data.
+#'
 #' @return
 #' A `climasus_df` object (subclass of `tibble`) with class hierarchy:
 #' `climasus_df` > `tbl_df` > `tbl` > `data.frame`
@@ -236,7 +242,13 @@ sus_climate_inmet <- function(
     parallel     = FALSE,
     workers      = 2,
     lang         = "pt",
-    verbose      = TRUE) {
+    verbose      = TRUE,
+    time_unit = NULL) {
+  if (!is.null(time_unit)) {
+    return(.with_time_unit(sys.function(), match.call(), parent.frame(),
+                           time_unit, "hour", lang,
+                           aggregator = function(data, unit) .aggregate_meteo_data(data, unit)))
+  }
 
   # ============================================================================
   # VALIDATION AND SETUP

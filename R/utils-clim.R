@@ -454,43 +454,9 @@ utils::globalVariables(c(
   data_proc <- data %>%
     dplyr::mutate(!!datetime_col := lubridate::as_datetime(.data[[datetime_col]]))
 
-  # 3. Create time grouping column
-  data_proc <- data_proc %>%
-    dplyr::mutate(time_group = dplyr::case_when(
-      time_unit == "day"   ~ as.Date(.data[[datetime_col]]),
-      
-      time_unit == "week"  ~ as.Date(lubridate::floor_date(.data[[datetime_col]], unit = "week")),
-      
-      time_unit == "month" ~ as.Date(lubridate::floor_date(.data[[datetime_col]], unit = "month")),
-      
-      time_unit == "year"  ~ as.Date(lubridate::floor_date(.data[[datetime_col]], unit = "year")),
-      
-      time_unit == "season" ~ as.Date(lubridate::floor_date(.data[[datetime_col]], unit = "month")),
-      
-      # Handle formats like "15 days" or "2 months"
-      grepl("^\\d+", time_unit) ~ as.Date(lubridate::floor_date(.data[[datetime_col]], unit = time_unit)),
-      
-      TRUE ~ as.Date(lubridate::floor_date(.data[[datetime_col]], unit = "day"))
-    ))
-
-  # Special logic for seasons (Southern Hemisphere - Brazil)
-  if (time_unit == "season") {
-    data_proc <- data_proc %>%
-      dplyr::mutate(
-        season_label = dplyr::case_when(
-          lubridate::month(.data[[datetime_col]]) %in% c(12, 1, 2) ~ "DJF",
-          lubridate::month(.data[[datetime_col]]) %in% c(3, 4, 5)  ~ "MAM",
-          lubridate::month(.data[[datetime_col]]) %in% c(6, 7, 8)  ~ "JJA",
-          lubridate::month(.data[[datetime_col]]) %in% c(9, 10, 11) ~ "SON",
-          TRUE ~ NA_character_
-        ),
-        year = lubridate::year(.data[[datetime_col]])
-      )
-    
-    group_vars <- c("season_label", "year")
-  } else {
-    group_vars <- "time_group"
-  }
+  # 3. Create time grouping column (same period dates as sus_data_aggregate)
+  data_proc$time_group <- .period_start(as.Date(data_proc[[datetime_col]]), time_unit)
+  group_vars <- "time_group"
 
   # 4. Aggregation rules by variable type
   # INMET base variables
@@ -531,8 +497,8 @@ utils::globalVariables(c(
   # indicators are added to the pipeline.
   all_known <- c(cols_sum, cols_mean, cols_max, cols_min,
                  "date", "station_code", "station_name",
-                 "latitude", "longitude", "altitude", "uf", "region",
-                 "year", "time_group", "season_label")
+                 "latitude", "longitude", "altitude", "uf", "UF", "region",
+                 "year", "time_group")
   numeric_cols <- names(data_proc)[vapply(data_proc, is.numeric, logical(1))]
   cols_mean_extra <- setdiff(numeric_cols, all_known)
   if (length(cols_mean_extra) > 0) {
@@ -542,7 +508,7 @@ utils::globalVariables(c(
   # Metadata to preserve
   meta_vars <- c(
     "region", "station_name", "station_code",
-    "latitude", "longitude", "altitude", "uf"
+    "latitude", "longitude", "altitude", "uf", "UF"
   )
   
   # Identify existing grouping columns
@@ -566,12 +532,12 @@ utils::globalVariables(c(
     )
 
   # 7. Final name cleanup
-  if ("time_group" %in% names(aggregated_data)) {
-    aggregated_data <- aggregated_data %>%
-      dplyr::rename(date = time_group)
-  } else if ("season_label" %in% names(aggregated_data)) {
-    aggregated_data <- aggregated_data %>%
-      dplyr::rename(season = "season_label")
+  aggregated_data <- dplyr::rename(aggregated_data, date = "time_group")
+  if (time_unit == "epiweek") {
+    aggregated_data <- dplyr::mutate(aggregated_data,
+      epi_year = as.integer(lubridate::epiyear(.data$date)),
+      epi_week = as.integer(lubridate::epiweek(.data$date)),
+      .after = "date")
   }
 
   return(dplyr::as_tibble(aggregated_data))

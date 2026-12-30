@@ -55,6 +55,7 @@ utils::globalVariables(c(
 #'   (needs `furrr` and `future`). Default `FALSE`.
 #' @param workers Integer. Number of sessions when `parallel = TRUE`. Default `2`.
 #'
+#' @inheritParams sus_grid_era5
 #' @return A `climasus_df` tibble with columns:
 #'   \itemize{
 #'     \item `code_muni` — 7-digit IBGE municipality code (character).
@@ -119,7 +120,12 @@ sus_grid_pollution_cams <- function(
     lang       = "pt",
     verbose    = TRUE,
     parallel = FALSE,
-    workers  = 2) {
+    workers  = 2,
+    time_unit = NULL) {
+  if (!is.null(time_unit)) {
+    return(.with_time_unit(sys.function(), match.call(), parent.frame(),
+                           time_unit, "day", lang))
+  }
 
   .sus_check_parallel(parallel, workers, if (isTRUE(lang %in% c("en", "es"))) lang else "pt")
 

@@ -25,13 +25,17 @@ utils::globalVariables(c(
 #'
 #' @section Downloads:
 #' With `municipalities` (or an area in `raster_area`), only the pixels of the
-#' area's bounding box are read from the server (Cloud Optimized GeoTIFFs and
-#' HTTP range requests), so nothing global is stored on disk. When a remote
-#' file does not exist (recent days have no COG yet), the global file is
-#' downloaded instead, with retries.
+#' area's bounding box are tried first from the server (Cloud Optimized
+#' GeoTIFFs and HTTP range requests), so nothing global is stored on disk.
+#' If reading the COG fails (missing COG for a recent day/month, connection
+#' error, or a server/proxy that blocks range requests), the global `.tif.gz`
+#' file is downloaded instead, with retries, and read locally.
 #'
 #' If the server stays unreachable after the retries, the function stops; completed
-#' months remain cached, so running again resumes from there.
+#' months remain cached, so running again resumes from there. Downloaded
+#' `.tif.gz` files can also be placed manually in
+#' `cache_dir/<resolution>/` (e.g.
+#' `~/.climasus4r_cache/chirps/monthly/chirps-v2.0.2025.01.tif.gz`).
 #'
 #' Dates that could not be obtained are listed in a single warning and stored in
 #' `sus_meta(x, "user")$missing_dates`. A month with missing days is not written to
@@ -119,6 +123,7 @@ utils::globalVariables(c(
 #' @param workers Integer. Number of sessions when `parallel = TRUE`. Default
 #'   `2`; more may be refused or throttled by the CHC server.
 #'
+#' @inheritParams sus_grid_era5
 #' @return
 #' \itemize{
 #'   \item If `municipalities` is provided: a `climasus_df` with columns
@@ -205,7 +210,12 @@ sus_grid_chirps <- function(
     verbose       = TRUE,
     version       = "2.0",
     parallel      = FALSE,
-    workers       = 2) {
+    workers       = 2,
+    time_unit = NULL) {
+  if (!is.null(time_unit)) {
+    return(.with_time_unit(sys.function(), match.call(), parent.frame(),
+                           time_unit, switch(resolution[1], daily = "day", annual = "year", "month"), lang))
+  }
 
   # \u2500\u2500 1. Validation \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
 
@@ -271,7 +281,9 @@ sus_grid_chirps <- function(
     cli::cli_abort(msg$invalid_agg)
   }
 
-  if (!is.logical(use_cache) || length(use_cache) != 1) cli::cli_abort(msg$invalid_use_cache)
+  if (!is.logical(use_cache) || length(use_cache) != 1 || is.na(use_cache)) {
+    cli::cli_abort(msg$invalid_use_cache)
+  }
   if (!is.character(cache_dir) || nchar(trimws(cache_dir)) == 0) cli::cli_abort(msg$invalid_cache_dir)
   cache_dir <- normalizePath(cache_dir, mustWork = FALSE)
 
@@ -516,7 +528,11 @@ sus_grid_chirps <- function(
     read_list <- vector("list", nrow(manifest))
     block_results <- .sus_map(idx_blk, function(i) {
       tryCatch(list(value = read_one(i), error = NULL), error = function(e) {
-        list(value = NULL, error = conditionMessage(e))
+        if (inherits(e, "chirps_server_down")) {
+          list(value = NULL, error = e$chirps_reason, filename = e$chirps_filename)
+        } else {
+          list(value = NULL, error = conditionMessage(e))
+        }
       })
     }, parallel)
     read_list[idx_blk] <- lapply(block_results, `[[`, "value")
@@ -541,10 +557,11 @@ sus_grid_chirps <- function(
     # Persist successful monthly groups from this parallel batch before
     # reporting a failed COG. A daily month still requires all of its days.
     if (length(failed)) {
-      j <- failed[[1L]]
-      i <- idx_blk[[j]]
-      cli::cli_abort(c(msg$server_down,
-        "x" = "{manifest$filename[i]}: {block_results[[j]]$error}"))
+      j      <- failed[[1L]]
+      i      <- idx_blk[[j]]
+      failed_row <- block_results[[j]]
+      fname  <- if (!is.null(failed_row$filename)) failed_row$filename else manifest$filename[i]
+      .chirps_abort_down(msg, fname, failed_row$error)
     }
   }
 
@@ -678,31 +695,75 @@ sus_grid_chirps <- function(
         paste(x, collapse = " "), ignore.case = TRUE)
 }
 
+# GDAL reports a missing /vsicurl/ file differently across versions:
+# "HTTP response code: 404", or "does not exist in the file system, and is
+# not recognized as a supported dataset name". The latter is also returned by
+# GDAL on retries after a failed connection, so it is only trusted as "not
+# published" when no transient error happened in the same read (see
+# .chirps_read_window).
+.chirps_is_not_found <- function(x) {
+  grepl("response code:?\\s*404|HTTP 404|404 Not Found|does not exist in the file system",
+        paste(x, collapse = " "), ignore.case = TRUE)
+}
+
+# Single error raised by the helpers; keeps the reason clean when it crosses
+# a parallel worker boundary (avoids nesting the formatted cli message twice).
+.chirps_abort_down <- function(msg, filename, reason) {
+  cli::cli_abort(
+    c(msg$server_down, "x" = "{filename}: {reason}"),
+    class = "chirps_server_down",
+    chirps_filename = filename,
+    chirps_reason = reason
+  )
+}
+
 .chirps_read_window <- function(row, window, use_cache, verbose, msg) {
   problems <- character()
   read <- function(path, remote = FALSE) {
     attempts <- if (remote) 3L else 1L
+    seen <- character()
     for (attempt in seq_len(attempts)) {
       result <- .chirps_try_read_window(path, window)
       problems <<- result$problems
+      seen <- c(seen, result$problems)
       if (!is.null(result$raster)) return(result$raster)
       if (!remote || attempt == attempts ||
           !.chirps_is_transient_error(problems)) break
       Sys.sleep(2 * attempt)
+    }
+    # GDAL's /vsicurl/ reports "does not exist" on later attempts after a
+    # connection failure; keep only the original transient error so the
+    # message shows the real cause.
+    if (remote) {
+      transient <- vapply(seen, function(p) .chirps_is_transient_error(p), logical(1))
+      if (any(transient)) problems <<- unique(seen[transient])
     }
     NULL
   }
 
   r <- if (use_cache && file.exists(row$cache_tif)) read(row$cache_tif)
   if (!is.null(r)) return(r)
+
   r <- read(paste0("/vsicurl/", row$url_window), remote = TRUE)
   if (!is.null(r)) return(r)
-  if (!any(grepl("response code: 404", problems))) {
-    reason <- paste(problems, collapse = " ")
-    cli::cli_abort(c(msg$server_down, "x" = "{row$filename}: {reason}"))
+
+  # The COG is missing or unusable (404, connection error, server/proxy
+  # blocking range requests): fall back to the global .tif.gz file.
+  # After a transient COG failure one download attempt is enough, so a dead
+  # server does not wait through all retries for every date.
+  transient <- if (length(problems)) {
+    any(vapply(problems, function(p) .chirps_is_transient_error(p), logical(1)))
+  } else FALSE
+  path <- .chirps_download_file(row$url, row$cache_tif, FALSE, verbose, msg,
+                                tries = if (transient) 1L else 3L)
+  if (is.na(path)) return(NULL)
+  r <- read(path)
+  if (is.null(r)) {
+    reason <- paste(unique(problems), collapse = " ")
+    if (!nzchar(reason)) reason <- "could not read the downloaded file"
+    .chirps_abort_down(msg, row$filename, reason)
   }
-  path <- .chirps_download_file(row$url, row$cache_tif, FALSE, verbose, msg)
-  if (!is.na(path)) read(path)
+  r
 }
 
 #' One warning listing every date that could not be obtained
@@ -756,7 +817,7 @@ sus_grid_chirps <- function(
         glue::glue(msg$download_done, filename = filename))
       return(cache_path)
     }
-    if (any(grepl("404 Not Found", err))) {   # not published: not worth retrying
+    if (.chirps_is_not_found(err)) {   # not published: not worth retrying
       if (verbose) cli::cli_alert_warning(
         glue::glue(msg$download_error, filename = filename, err = "404"))
       return(NA_character_)
@@ -765,7 +826,7 @@ sus_grid_chirps <- function(
   }
   # server down or rate limiting: stop, instead of waiting through every date
   reason <- paste(err, collapse = " ")
-  cli::cli_abort(c(msg$server_down, "x" = "{filename}: {reason}"))
+  .chirps_abort_down(msg, filename, reason)
 }
 
 #' Read downloaded CHIRPS files into one multi-layer SpatRaster
@@ -828,7 +889,7 @@ sus_grid_chirps <- function(
     cache_hit           = "Cache encontrado: {filename}",
     download_file       = "Baixando: {filename}",
     download_done       = "Conclu\u00eddo: {filename}",
-    server_down         = "Servidor CHIRPS indispon\u00edvel. Os meses completos est\u00e3o no cache; rode novamente mais tarde.",
+    server_down         = "Servidor CHIRPS indispon\u00edvel (data.chc.ucsb.edu). Verifique sua conex\u00e3o e rode novamente mais tarde; os meses conclu\u00eddos ficam no cache.",
     download_error      = "Falha ao baixar {filename}: {err}",
     parquet_hit         = "Cache Parquet: {filename}",
     parquet_write_warn  = "N\u00e3o foi poss\u00edvel salvar cache Parquet: {filename}",
@@ -861,7 +922,7 @@ sus_grid_chirps <- function(
     cache_hit           = "Cache found: {filename}",
     download_file       = "Downloading: {filename}",
     download_done       = "Done: {filename}",
-    server_down         = "CHIRPS server unavailable. Completed months are cached; run again later.",
+    server_down         = "CHIRPS server unavailable (data.chc.ucsb.edu). Check your connection and run again later; completed months stay cached.",
     download_error      = "Failed to download {filename}: {err}",
     parquet_hit         = "Parquet cache: {filename}",
     parquet_write_warn  = "Could not write Parquet cache: {filename}",
@@ -894,7 +955,7 @@ sus_grid_chirps <- function(
     cache_hit           = "Cach\u00e9 encontrado: {filename}",
     download_file       = "Descargando: {filename}",
     download_done       = "Completado: {filename}",
-    server_down         = "Servidor CHIRPS no disponible. Los meses completos est\u00e1n en cach\u00e9; ejecute de nuevo m\u00e1s tarde.",
+    server_down         = "Servidor CHIRPS no disponible (data.chc.ucsb.edu). Verifique su conexi\u00f3n y ejecute de nuevo m\u00e1s tarde; los meses completos quedan en cach\u00e9.",
     download_error      = "Error al descargar {filename}: {err}",
     parquet_hit         = "Cach\u00e9 Parquet: {filename}",
     parquet_write_warn  = "No se pudo guardar cach\u00e9 Parquet: {filename}",

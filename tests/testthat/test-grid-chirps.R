@@ -53,16 +53,68 @@ test_that(".chirps_read_window crops a cached file and drops -9999", {
   expect_equal(terra::values(out, mat = FALSE), c(NA, 1, 4, 5))
 })
 
-test_that("an unreachable window aborts without downloading the global file", {
+test_that("a missing COG falls back to the global file across GDAL wordings", {
   skip_if_not_installed("terra")
-  local_mocked_bindings(.chirps_download_file = function(...) stop("downloaded"))
-  row <- list(cache_tif = tempfile(), filename = "a.tif",
-              url = "http://127.0.0.1:1/a.tif", url_window = "http://127.0.0.1:1/a.cog")
-  expect_error(
-    climasus4r:::.chirps_read_window(row, terra::ext(0, 1, 0, 1), FALSE, FALSE,
-      climasus4r:::.chirps_msgs$en),
-    "unavailable"
+  tif <- file.path(withr::local_tempdir(), "full.tif")
+  terra::writeRaster(
+    terra::rast(terra::ext(0, 1, 0, 1), resolution = 0.5, vals = 1,
+                crs = "EPSG:4326"),
+    tif)
+  real_read <- climasus4r:::.chirps_try_read_window
+  local_mocked_bindings(
+    .chirps_try_read_window = function(path, window) {
+      if (!startsWith(path, "/vsicurl/")) return(real_read(path, window))
+      list(raster = NULL, problems = paste0(
+        "`/vsicurl/https://data.chc.ucsb.edu/x.cog' does not exist in the ",
+        "file system, and is not recognized as a supported dataset name."))
+    },
+    .chirps_download_file = function(url, cache_path, use_cache, verbose, msg, tries = 3L) tif
   )
+  row <- list(cache_tif = tempfile(), filename = "x.tif.gz",
+              url = "https://example.invalid/x.tif.gz",
+              url_window = "https://example.invalid/x.cog")
+  out <- climasus4r:::.chirps_read_window(
+    row, terra::ext(0, 1, 0, 1), FALSE, FALSE, climasus4r:::.chirps_msgs$en)
+  expect_true(inherits(out, "SpatRaster"))
+})
+
+test_that("a COG connection timeout falls back to one global download attempt", {
+  skip_if_not_installed("terra")
+  tif <- file.path(withr::local_tempdir(), "full.tif")
+  terra::writeRaster(
+    terra::rast(terra::ext(0, 1, 0, 1), resolution = 0.5, vals = 1,
+                crs = "EPSG:4326"),
+    tif)
+  real_read <- climasus4r:::.chirps_try_read_window
+  seen_tries <- integer()
+  local_mocked_bindings(
+    .chirps_try_read_window = function(path, window) {
+      if (!startsWith(path, "/vsicurl/")) return(real_read(path, window))
+      list(raster = NULL,
+           problems = "CURL error: Failed to connect; Timeout was reached")
+    },
+    .chirps_download_file = function(url, cache_path, use_cache, verbose, msg, tries = 3L) {
+      seen_tries <<- c(seen_tries, tries)
+      tif
+    }
+  )
+  row <- list(cache_tif = tempfile(), filename = "x.tif.gz",
+              url = "https://example.invalid/x.tif.gz",
+              url_window = "https://example.invalid/x.cog")
+  out <- climasus4r:::.chirps_read_window(
+    row, terra::ext(0, 1, 0, 1), FALSE, FALSE, climasus4r:::.chirps_msgs$en)
+  expect_true(inherits(out, "SpatRaster"))
+  expect_equal(seen_tries, 1L)
+})
+
+test_that("server-down errors carry structured fields for parallel workers", {
+  e <- tryCatch(
+    climasus4r:::.chirps_abort_down(climasus4r:::.chirps_msgs$en, "x.tif.gz", "timeout"),
+    error = function(e) e)
+  expect_s3_class(e, "chirps_server_down")
+  expect_equal(e$chirps_filename, "x.tif.gz")
+  expect_equal(e$chirps_reason, "timeout")
+  expect_match(conditionMessage(e), "unavailable")
 })
 
 test_that("transient COG connection failures are retried", {

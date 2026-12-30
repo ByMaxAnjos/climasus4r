@@ -61,8 +61,9 @@ utils::globalVariables(c(
 #'   observations into totals. One of:
 #'   \itemize{
 #'     \item `"day"` (default): Daily rainfall totals (`sum(rain_mm)`)
-#'     \item `"month"`: Monthly rainfall totals
-#'     \item `"year"`: Annual rainfall totals
+#'     \item `"week"`, `"epiweek"`, `"month"`, `"bimonth"`, `"quarter"`,
+#'       `"season"`, `"halfyear"`, `"year"` or multiples such as `"5 days"`:
+#'       totals of each period, dated by its first day
 #'     \item `"none"`: Return raw observations at original resolution
 #'   }
 #'   When `"none"`, `rainfall_mm` reflects the raw measurement interval
@@ -318,13 +319,7 @@ sus_climate_uniplu <- function(
   }
 
   # --- aggregate_to -----------------------------------------------------------
-  valid_agg <- c("none", "day", "month", "year")
-  if (!is.character(aggregate_to) || length(aggregate_to) != 1L ||
-      !aggregate_to %in% valid_agg) {
-    cli::cli_abort(
-      "{.arg aggregate_to} must be one of: {paste(valid_agg, collapse = ', ')}."
-    )
-  }
+  if (!identical(aggregate_to, "none")) .check_time_unit(aggregate_to, "hour", lang)
 
   # --- use_cache / cache_dir --------------------------------------------------
   if (!is.logical(use_cache) || length(use_cache) != 1L || is.na(use_cache)) {
@@ -613,42 +608,13 @@ sus_climate_uniplu <- function(
     group_cols <- c("station_code", "station_name", "uf",
                     "latitude", "longitude", "altitude", "network")
 
-    result <- switch(
-      aggregate_to,
-      "day" = {
-        result |>
-          dplyr::mutate(date = as.Date(.data$date)) |>
-          dplyr::summarise(
-            rainfall_mm = sum(.data$rainfall_mm, na.rm = TRUE),
-            .by         = c(group_cols, "date")
-          ) |>
-          dplyr::mutate(date = as.POSIXct(.data$date))
-      },
-      "month" = {
-        result |>
-          dplyr::mutate(
-            year  = as.integer(format(.data$date, "%Y")),
-            month = as.integer(format(.data$date, "%m")),
-            date  = as.Date(paste(.data$year, .data$month, "01", sep = "-"))
-          ) |>
-          dplyr::summarise(
-            rainfall_mm = sum(.data$rainfall_mm, na.rm = TRUE),
-            .by         = c(group_cols, "date")
-          ) |>
-          dplyr::mutate(date = as.POSIXct(.data$date))
-      },
-      "year" = {
-        result |>
-          dplyr::mutate(
-            date = as.Date(paste(format(.data$date, "%Y"), "01", "01", sep = "-"))
-          ) |>
-          dplyr::summarise(
-            rainfall_mm = sum(.data$rainfall_mm, na.rm = TRUE),
-            .by         = c(group_cols, "date")
-          ) |>
-          dplyr::mutate(date = as.POSIXct(.data$date))
-      }
-    )
+    result <- result |>
+      dplyr::mutate(date = .period_start(as.Date(.data$date), aggregate_to)) |>
+      dplyr::summarise(
+        rainfall_mm = sum(.data$rainfall_mm, na.rm = TRUE),
+        .by         = c(group_cols, "date")
+      ) |>
+      dplyr::mutate(date = as.POSIXct(.data$date))
   }
 
   result <- dplyr::arrange(result, .data$station_code, .data$date)

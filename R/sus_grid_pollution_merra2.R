@@ -133,6 +133,7 @@ utils::globalVariables(c(
 #'   (needs `furrr` and `future`). Default `FALSE`.
 #' @param workers Integer. Number of sessions when `parallel = TRUE`. Default `2`.
 #'
+#' @inheritParams sus_grid_era5
 #' @return
 #' \itemize{
 #'   \item If `municipalities` is provided: a `climasus_df` with columns
@@ -211,7 +212,12 @@ sus_grid_pollution_merra2 <- function(
     lang            = "pt",
     verbose         = TRUE,
     parallel = FALSE,
-    workers  = 2) {
+    workers  = 2,
+    time_unit = NULL) {
+  if (!is.null(time_unit)) {
+    return(.with_time_unit(sys.function(), match.call(), parent.frame(),
+                           time_unit, switch(resolution[1], daily = "day", annual = "year", "month"), lang))
+  }
 
   .sus_check_parallel(parallel, workers, if (isTRUE(lang %in% c("en", "es"))) lang else "pt")
 

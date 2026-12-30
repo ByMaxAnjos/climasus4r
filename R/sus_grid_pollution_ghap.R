@@ -126,6 +126,7 @@ utils::globalVariables(c(
 #'
 #' @param verbose Logical scalar. Print progress messages. Default `TRUE`.
 #'
+#' @inheritParams sus_grid_era5
 #' @return
 #' \itemize{
 #'   \item If `municipalities` is provided: a `climasus_df` tibble with
@@ -205,7 +206,12 @@ sus_grid_pollution_ghap <- function(
     remote_subset = TRUE,
     geotiff_path  = NULL,
     lang          = "pt",
-    verbose       = TRUE) {
+    verbose       = TRUE,
+    time_unit = NULL) {
+  if (!is.null(time_unit)) {
+    return(.with_time_unit(sys.function(), match.call(), parent.frame(),
+                           time_unit, switch(resolution[1], daily = "day", annual = "year", "month"), lang))
+  }
 
   # \u2500\u2500 1. Validation \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
 
