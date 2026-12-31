@@ -58,17 +58,17 @@ th { background-color: var(--bg-light); font-weight: 600; color: var(--dark-gree
 
 
 ```{r setup, include=FALSE}
-# ATENÇÃO — estratégia de pré-renderização.
-# Este tutorial NÃO executa downloads durante a renderização. Todas as figuras e
-# tabelas foram geradas UMA vez pelo script scripts/tutorial_08_clima_grade.R e
-# são apenas carregadas aqui (PNG via include_graphics; RDS via readRDS).
-# Por isso, os chunks de ensino abaixo usam eval = FALSE: o código é mostrado,
-# mas não é executado no momento do knit.
+# NOTE — pre-rendering strategy.
+# This tutorial does NOT run downloads while rendering. All figures and
+# tables were generated ONCE by the script scripts/tutorial_08_clima_grade.R and
+# are only loaded here (PNG via include_graphics; RDS via readRDS).
+# For this reason, the teaching chunks below use eval = FALSE: the code is shown,
+# but not executed at knit time.
 knitr::opts_chunk$set(echo = TRUE, eval = FALSE, message = FALSE, warning = FALSE)
 
-# Helpers para exibir artefatos de forma robusta: se o arquivo ainda não foi
-# gerado (script de geração não executado), mostram uma nota em vez de quebrar
-# o knit. Assim a vignette renderiza a qualquer momento.
+# Helpers to display artifacts robustly: if the file has not been generated
+# yet (generation script not run), they show a note instead of breaking
+# the knit. This way the vignette renders at any time.
 fig_ou_nota <- function(path, nota) {
   if (file.exists(path)) knitr::include_graphics(path)
   else knitr::asis_output(paste0("> *", nota, "*"))
@@ -193,7 +193,7 @@ Start by loading the package and the chained health series:
 ```{r carregar}
 library(climasus4r)
 
-caso_serie <- readRDS("dados/caso_serie.rds")  # série diária de saúde (T4)
+caso_serie <- readRDS("dados/caso_serie.rds")  # daily health series (T4)
 ```
 
 ## Importing ERA5-Land for the municipality of São Paulo
@@ -213,9 +213,9 @@ era5_sp <- sus_grid_era5(
   years          = 2014:2019,
   months         = 1:12,
   vars           = c("t2m", "t2m_max", "t2m_min", "tp"),
-  municipalities = sp_geom,    # sf -> agrega raster ao polígono
-  agg_fun        = "mean",     # média areal (ponderada) do município
-  use_cache      = TRUE,       # NetCDF reaproveitados em ~/.climasus4r_cache/era5
+  municipalities = sp_geom,    # sf -> aggregates the raster to the polygon
+  agg_fun        = "mean",     # (weighted) areal mean of the municipality
+  use_cache      = TRUE,       # NetCDF files reused from ~/.climasus4r_cache/era5
   parallel       = FALSE,
   lang           = "pt",
   verbose        = TRUE
@@ -247,9 +247,9 @@ normais <- sus_climate_normals(
 )
 
 anom <- sus_climate_anomaly(
-  observed   = clima_estacao,        # climasus_df do T7 (estações INMET)
+  observed   = clima_estacao,        # climasus_df from T7 (INMET stations)
   normals    = normais,
-  method     = "standardized",       # z-score: comparável entre cidades
+  method     = "standardized",       # z-score: comparable across cities
   time_scale = "monthly",
   lang       = "pt"
 )
@@ -268,9 +268,9 @@ humidity (`rh_mean_porc`), radiation (`sr_kj_m2`), and wind (`ws_2_m_s`):
 
 ```{r indicadores}
 clima_ind <- sus_climate_compute_indicators(
-  df         = clima_horario,                  # T7 (INMET horário) ou ERA5 com td2m/u10/v10/sp
+  df         = clima_horario,                  # T7 (hourly INMET) or ERA5 with td2m/u10/v10/sp
   indicators = c("wbgt", "hi", "utci"),
-  region     = "atlantic_forest",              # limiares adaptados ao bioma
+  region     = "atlantic_forest",              # thresholds adapted to the biome
   lang       = "pt"
 )
 ```
@@ -289,17 +289,17 @@ apply three methods:
 
 ```{r ondas-calor}
 hw <- sus_climate_compute_heatwaves(
-  df             = era5_hw,                   # ERA5 adaptado ao contrato de estação
-  method         = c("WHO", "WMO", "INMET"),  # ou "all" (inclui EHF, UTCI, WBGT, HI)
-  baseline_start = "2014-01-01",              # período de referência dos percentis
+  df             = era5_hw,                   # ERA5 adapted to the station contract
+  method         = c("WHO", "WMO", "INMET"),  # or "all" (includes EHF, UTCI, WBGT, HI)
+  baseline_start = "2014-01-01",              # reference period for the percentiles
   baseline_end   = "2019-12-31",
-  percentile     = 90,                        # P90 para WHO/WMO
+  percentile     = 90,                        # P90 for WHO/WMO
   lang           = "pt"
 )
 
-hw$events    # um evento por linha: início, fim, duração, pico, intensidade
-hw$daily     # flags diárias hw_who, hw_wmo, hw_inmet, hw_any
-hw$summary   # resumo anual por estação e método
+hw$events    # one event per row: start, end, duration, peak, intensity
+hw$daily     # daily flags hw_who, hw_wmo, hw_inmet, hw_any
+hw$summary   # annual summary by station and method
 ```
 
 A ready-made visualization comes from `sus_climate_plot_heatwaves()`:
@@ -307,7 +307,7 @@ A ready-made visualization comes from `sus_climate_plot_heatwaves()`:
 ```{r plot-hw}
 sus_climate_plot_heatwaves(
   hw,
-  type        = "trend",     # ou "timeline", "calendar", "intensity"
+  type        = "trend",     # or "timeline", "calendar", "intensity"
   interactive = FALSE,       # TRUE -> plotly
   lang        = "pt"
 )
@@ -329,20 +329,20 @@ mensal <- era5_sp |>
   ) |>
   dplyr::rename(date = date_m)
 
-# SPI: apenas precipitação (gamma + zeros)
+# SPI: precipitation only (gamma + zeros)
 spi <- sus_climate_compute_spi(
   df     = mensal,
-  var    = "rainfall_mm",        # padrão é "rainfall_chirps_mm" (sus_grid_chirps)
-  scales = c(1L, 3L, 6L),        # série de 6 anos: escalas curtas
-  min_n  = 24L,                  # mínimo de 24 meses para ajustar a distribuição
+  var    = "rainfall_mm",        # default is "rainfall_chirps_mm" (sus_grid_chirps)
+  scales = c(1L, 3L, 6L),        # 6-year series: short scales
+  min_n  = 24L,                  # minimum of 24 months to fit the distribution
   lang   = "pt"
 )
 
-# SPEI: balanço hídrico P - PET (PET de Thornthwaite, só temperatura)
+# SPEI: water balance P - PET (Thornthwaite PET, temperature only)
 spei <- sus_climate_compute_spei(
   df         = spi,
   rain_var   = "rainfall_mm",
-  pet_method = "thornthwaite",   # ou "column" com pet_var = "pet_mm"
+  pet_method = "thornthwaite",   # or "column" with pet_var = "pet_mm"
   temp_var   = "tair_dry_bulb_c",
   scales     = c(1L, 3L, 6L),
   min_n      = 24L,

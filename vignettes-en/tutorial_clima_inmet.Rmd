@@ -265,14 +265,14 @@ The first run of `sus_climate_inmet()` for a given set of years and states may t
 Scenario: an epidemiology researcher at the Federal University of Rondônia needs hourly temperature, humidity, and precipitation data to study the relationship between climate extremes and hospitalizations for respiratory causes in municipalities of the state. She needs data from 2024 to 2025.
 
 ```{r}
-# ── Instalação (apenas uma vez) ─────────────────────────────────────────────
+# ── Installation (only once) ────────────────────────────────────────────────
 # install.packages("remotes")
 # remotes::install_github("ByMaxAnjos/climasus4r")
 
 library(climasus4r)
 library(dplyr)
 
-# ── Download: estações do Amazonas, 2022–2024 ────────────────────────────────
+# ── Download: Amazonas stations, 2022–2024 ───────────────────────────────────
 
 df_ro <- sus_climate_inmet(
   years = 2024,
@@ -283,23 +283,23 @@ df_ro <- sus_climate_inmet(
   verbose = TRUE
 )
 
-# ── Inspecionar a estrutura ──────────────────────────────────────────────────
+# ── Inspect the structure ────────────────────────────────────────────────────
 glimpse(df_ro)
 
-# ── Estações disponíveis ────────────────────────────────────────────────────
+# ── Available stations ──────────────────────────────────────────────────────
 df_ro |>
   distinct(station_code, station_name, latitude, longitude, altitude)
 
-# ── Cobertura temporal ──────────────────────────────────────────────────────
+# ── Temporal coverage ───────────────────────────────────────────────────────
 range(df_ro$date, na.rm = TRUE)
 
-# ── Proporção de dados faltantes por variável ───────────────────────────────
+# ── Proportion of missing data by variable ──────────────────────────────────
 df_ro |>
   summarise(across(tair_dry_bulb_c:sr_kj_m2,
                    ~ mean(is.na(.x)) * 100,
                    .names = "pct_na_{.col}"))
 
-# ── Metadados do processo ───────────────────────────────────────────────────
+# ── Process metadata ────────────────────────────────────────────────────────
 sus_meta(df_ro)
 ```
 
@@ -377,24 +377,24 @@ In evaluation mode, the function returns a metrics tibble per station. Understan
 Continuing the Amazonas scenario: after inspecting the data, the researcher identifies that `tair_dry_bulb_c` and `ws_2_m_s` have gaps at some stations. She decides to first evaluate the quality of the imputation before applying it in production.
 
 ```{r, eval=FALSE}
-# ── Passo 1: avaliar a qualidade da imputação antes de aplicar ───────────────
+# ── Step 1: evaluate imputation quality before applying ──────────────────────
 avaliacao <- sus_climate_fill_inmet(
   df = df_ro,
   target_var = c("tair_dry_bulb_c", "ws_2_m_s"),
   run_evaluation = TRUE,
-  gap_percentage = 0.20,  # simula 20% de falhas aleatórias
+  gap_percentage = 0.20,  # simulates 20% random gaps
   parallel = TRUE,
   workers = 4,
   lang = "pt"
 )
 
-# Métricas por estação para temperatura
+# Metrics by station for temperature
 print(avaliacao$tair_dry_bulb_c$metrics)
 
-# Métricas por estação para vento
+# Metrics by station for wind
 print(avaliacao$ws_2_m_s$metrics)
 
-# ── Passo 2: aplicar a imputação em produção (após validar as métricas) ──────
+# ── Step 2: apply imputation in production (after validating the metrics) ────
 df_ro_filled <- sus_climate_fill_inmet(
   df = df_ro,
   quality_threshold = 0.7,
@@ -455,8 +455,8 @@ The function integrates the `ggsci` package and offers 28 professional palettes.
 ## Applied Example — Inspecting the Imputation
 
 ```{r, eval = FALSE}
-# ── Modo de série temporal: produção ────────────────────────────────────────
-# ggplot2 estático — todas as estações em painéis separados
+# ── Time series mode: production ────────────────────────────────────────────
+# static ggplot2 — all stations in separate panels
 p_static <- sus_climate_plot_fill(
   df_filled = df_ro_filled,
   df_original = df_ro,
@@ -478,7 +478,7 @@ knitr::include_graphics("https://github.com/ByMaxAnjos/climasus4r/blob/master/in
 
 
 ```{r, eval = FALSE}
-# plotly interativo — zoom e hover habilitados, subplots por estação
+# interactive plotly — zoom and hover enabled, subplots by station
 p_interactive <- sus_climate_plot_fill(
   df_filled = df_ro_filled,
   df_original = df_ro,
@@ -501,7 +501,7 @@ knitr::include_graphics("https://github.com/ByMaxAnjos/climasus4r/blob/master/in
 
 
 ```{r}
-# Salvar o gráfico estático em arquivo
+# Save the static plot to a file
 sus_climate_plot_fill(
   df_filled = df_ro_filled,
   df_original = df_ro,
@@ -511,16 +511,16 @@ sus_climate_plot_fill(
   lang = "pt"
 )
 
-# ── Modo de avaliação: dashboard diagnóstico ─────────────────────────────────
+# ── Evaluation mode: diagnostic dashboard ────────────────────────────────────
 sus_climate_plot_fill(
-  df_filled = avaliacao,  # lista retornada por sus_climate_fill_inmet(..., run_evaluation = TRUE)
+  df_filled = avaliacao,  # list returned by sus_climate_fill_inmet(..., run_evaluation = TRUE)
   target_var = "tair_dry_bulb_c",
   interactive = FALSE,
   color_palette = "aaas",
   lang = "pt"
 )
 
-# ── Múltiplas variáveis simultaneamente ──────────────────────────────────────
+# ── Multiple variables simultaneously ────────────────────────────────────────
 sus_climate_plot_fill(
   df_filled = df_ro_filled,
   df_original = df_ro,
@@ -536,8 +536,8 @@ sus_climate_plot_fill(
 
 
 ```{r}
-# ── Modo de série temporal: produção ────────────────────────────────────────
-# ggplot2 estático — todas as estações em painéis separados
+# ── Time series mode: production ────────────────────────────────────────────
+# static ggplot2 — all stations in separate panels
 p_static <- sus_climate_plot_fill(
   df_filled = df_ro_filled,
   df_original = df_ro,
@@ -550,7 +550,7 @@ p_static <- sus_climate_plot_fill(
 
 p_static
 
-# plotly interativo — zoom e hover habilitados, subplots por estação
+# interactive plotly — zoom and hover enabled, subplots by station
 p_interactive <- sus_climate_plot_fill(
   df_filled = df_ro_filled,
   df_original = df_ro,
@@ -563,7 +563,7 @@ p_interactive <- sus_climate_plot_fill(
 
 p_interactive
 
-# Salvar o gráfico estático em arquivo
+# Save the static plot to a file
 sus_climate_plot_fill(
   df_filled = df_ro_filled,
   df_original = df_ro,
@@ -573,16 +573,16 @@ sus_climate_plot_fill(
   lang = "pt"
 )
 
-# ── Modo de avaliação: dashboard diagnóstico ─────────────────────────────────
+# ── Evaluation mode: diagnostic dashboard ────────────────────────────────────
 sus_climate_plot_fill(
-  df_filled = avaliacao,  # lista retornada por sus_climate_fill_inmet(..., run_evaluation = TRUE)
+  df_filled = avaliacao,  # list returned by sus_climate_fill_inmet(..., run_evaluation = TRUE)
   target_var = "tair_dry_bulb_c",
   interactive = FALSE,
   color_palette = "aaas",
   lang = "pt"
 )
 
-# ── Múltiplas variáveis simultaneamente ──────────────────────────────────────
+# ── Multiple variables simultaneously ────────────────────────────────────────
 sus_climate_plot_fill(
   df_filled = df_ro_filled,
   df_original = df_ro,
@@ -598,8 +598,8 @@ sus_climate_plot_fill(
 
 
 ```{r}
-# ── Modo de série temporal: produção ────────────────────────────────────────
-# ggplot2 estático — todas as estações em painéis separados
+# ── Time series mode: production ────────────────────────────────────────────
+# static ggplot2 — all stations in separate panels
 p_static <- sus_climate_plot_fill(
   df_filled = df_ro_filled,
   df_original = df_ro,
@@ -612,7 +612,7 @@ p_static <- sus_climate_plot_fill(
 
 p_static
 
-# plotly interativo — zoom e hover habilitados, subplots por estação
+# interactive plotly — zoom and hover enabled, subplots by station
 p_interactive <- sus_climate_plot_fill(
   df_filled = df_ro_filled,
   df_original = df_ro,
@@ -625,7 +625,7 @@ p_interactive <- sus_climate_plot_fill(
 
 p_interactive
 
-# Salvar o gráfico estático em arquivo
+# Save the static plot to a file
 sus_climate_plot_fill(
   df_filled = df_ro_filled,
   df_original = df_ro,
@@ -635,16 +635,16 @@ sus_climate_plot_fill(
   lang = "pt"
 )
 
-# ── Modo de avaliação: dashboard diagnóstico ─────────────────────────────────
+# ── Evaluation mode: diagnostic dashboard ────────────────────────────────────
 sus_climate_plot_fill(
-  df_filled = avaliacao,  # lista retornada por sus_climate_fill_inmet(..., run_evaluation = TRUE)
+  df_filled = avaliacao,  # list returned by sus_climate_fill_inmet(..., run_evaluation = TRUE)
   target_var = "tair_dry_bulb_c",
   interactive = FALSE,
   color_palette = "aaas",
   lang = "pt"
 )
 
-# ── Múltiplas variáveis simultaneamente ──────────────────────────────────────
+# ── Multiple variables simultaneously ────────────────────────────────────────
 sus_climate_plot_fill(
   df_filled = df_ro_filled,
   df_original = df_ro,
@@ -665,14 +665,14 @@ The code below demonstrates the complete workflow in a single reproducible scrip
 
 ```{r}
 # =============================================================================
-# Pipeline climasus4r — Pará 2023
-# Objetivo: preparar dados climáticos para estudo clima-saúde respiratória
+# climasus4r pipeline — Pará 2023
+# Goal: prepare climate data for a respiratory climate-health study
 # =============================================================================
 
 library(climasus4r)
 library(dplyr)
 
-# ── ETAPA 1: Obter dados do INMET ────────────────────────────────────────────
+# ── STEP 1: Get the INMET data ───────────────────────────────────────────────
 df_pa <- sus_climate_inmet(
   years = 2023,
   uf = "PA",
@@ -682,18 +682,18 @@ df_pa <- sus_climate_inmet(
   verbose = TRUE
 )
 
-# Inspeção rápida
+# Quick inspection
 cat("Estações:", n_distinct(df_pa$station_code), "\n")
 cat("Observações:", nrow(df_pa), "\n")
 cat("Período:", format(range(df_pa$date)), "\n")
 
-# Proporção de faltantes nas variáveis de interesse
+# Proportion of missing values in the variables of interest
 df_pa |>
   summarise(across(c(tair_dry_bulb_c, rh_mean_porc, rainfall_mm),
                    ~ round(mean(is.na(.x)) * 100, 1),
                    .names = "pct_na_{.col}"))
 
-# ── ETAPA 2: Avaliar a qualidade da imputação antes de produção ──────────────
+# ── STEP 2: Evaluate imputation quality before production ────────────────────
 eval_pa <- sus_climate_fill_inmet(
   df = df_pa,
   target_var = c("tair_dry_bulb_c", "rh_mean_porc", "rainfall_mm"),
@@ -703,13 +703,13 @@ eval_pa <- sus_climate_fill_inmet(
   lang = "pt"
 )
 
-# Checar R² e RMSE para temperatura
+# Check R² and RMSE for temperature
 eval_pa$tair_dry_bulb_c$metrics |>
   select(station_id, rmse, mae, r_squared, smape) |>
   arrange(r_squared)
 
-# ── ETAPA 3: Aplicar imputação em produção ───────────────────────────────────
-# (somente após validar que as métricas são aceitáveis)
+# ── STEP 3: Apply imputation in production ───────────────────────────────────
+# (only after validating that the metrics are acceptable)
 df_pa_filled <- sus_climate_fill_inmet(
   df = df_pa,
   target_var = c("tair_dry_bulb_c", "rh_mean_porc", "rainfall_mm"),
@@ -717,7 +717,7 @@ df_pa_filled <- sus_climate_fill_inmet(
   lang = "pt"
 )
 
-# ── ETAPA 4: Diagnóstico visual — série temporal ─────────────────────────────
+# ── STEP 4: Visual diagnostics — time series ─────────────────────────────────
 sus_climate_plot_fill(
   df_filled = df_pa_filled,
   df_original = df_pa,
@@ -727,7 +727,7 @@ sus_climate_plot_fill(
   lang = "pt"
 )
 
-# ── ETAPA 5: Diagnóstico visual — dashboard de avaliação ─────────────────────
+# ── STEP 5: Visual diagnostics — evaluation dashboard ────────────────────────
 sus_climate_plot_fill(
   df_filled = eval_pa,
   target_var = "tair_dry_bulb_c",
@@ -736,7 +736,7 @@ sus_climate_plot_fill(
   lang = "pt"
 )
 
-# ── ETAPA 6: Registrar metadados do processo ─────────────────────────────────
+# ── STEP 6: Record the process metadata ──────────────────────────────────────
 sus_meta(df_pa_filled)
 ```
 

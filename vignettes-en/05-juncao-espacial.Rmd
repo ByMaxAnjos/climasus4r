@@ -58,17 +58,17 @@ th { background-color: var(--bg-light); font-weight: 600; color: var(--dark-gree
 
 
 ```{r setup, include=FALSE}
-# ATENÇÃO — estratégia de pré-renderização.
-# Este tutorial NÃO executa downloads de geometrias durante a renderização.
-# Todas as figuras e tabelas foram geradas UMA vez pelo script
-# scripts/tutorial_05_juncao_espacial.R e são apenas carregadas aqui
-# (PNG via include_graphics; RDS via readRDS). Por isso, os chunks de ensino
-# abaixo usam eval = FALSE: o código é mostrado, mas não é executado no knit.
+# NOTE — pre-rendering strategy.
+# This tutorial does NOT download geometries while rendering.
+# All figures and tables were generated ONCE by the script
+# scripts/tutorial_05_juncao_espacial.R and are only loaded here
+# (PNG via include_graphics; RDS via readRDS). For this reason, the teaching chunks
+# below use eval = FALSE: the code is shown, but not executed at knit time.
 knitr::opts_chunk$set(echo = TRUE, eval = FALSE, message = FALSE, warning = FALSE)
 
-# Helpers para exibir artefatos de forma robusta: se o arquivo ainda não foi
-# gerado (script de geração não executado), mostram uma nota em vez de quebrar
-# o knit. Assim a vignette renderiza a qualquer momento.
+# Helpers to display artifacts robustly: if the file has not been generated
+# yet (generation script not run), they show a note instead of breaking
+# the knit. This way the vignette renders at any time.
 fig_ou_nota <- function(path, nota) {
   if (file.exists(path)) knitr::include_graphics(path)
   else knitr::asis_output(paste0("> *", nota, "*"))
@@ -155,7 +155,7 @@ library(climasus4r)
 ## Load the health series (output of Tutorial 4)
 
 ```{r carregar-entrada}
-# A etapa anterior salvou a série agregada (óbitos respiratórios × município × data).
+# The previous step saved the aggregated series (respiratory deaths × municipality × date).
 caso_serie  <- readRDS("dados/caso_serie.rds")
 serie_saude <- if (is.data.frame(caso_serie)) caso_serie else caso_serie$serie
 ```
@@ -170,10 +170,10 @@ and returns an **`sf`** object at `stage = "spatial"`. The default level is
 ```{r spatial-join-munic}
 caso_espacial <- sus_spatial_join(
   df        = serie_saude,
-  level     = "munic",     # município (padrão)
-  join_col  = NULL,         # auto-detecção da coluna geográfica
+  level     = "munic",     # municipality (default)
+  join_col  = NULL,         # auto-detection of the geographic column
   lang      = "pt",
-  use_cache = TRUE,         # reaproveita geometrias já baixadas
+  use_cache = TRUE,         # reuses previously downloaded geometries
   cache_dir = "~/.climasus4r_cache/spatial",
   verbose   = TRUE
 )
@@ -183,13 +183,13 @@ The function accepts many **other** geographic **levels** — simply change
 `level`:
 
 ```{r spatial-join-niveis}
-# Bioma (chapéu ambiental):
+# Biome (environmental lens):
 sf_bioma <- sus_spatial_join(serie_saude, level = "biomes", lang = "pt")
 
-# Região metropolitana:
+# Metropolitan region:
 sf_metro <- sus_spatial_join(serie_saude, level = "metro_area", lang = "pt")
 
-# Geocodificação por CEP (somente sistemas SIH e CNES, gera POINTs):
+# Geocoding by postal code (CEP; SIH and CNES systems only, produces POINTs):
 sf_cep   <- sus_spatial_join(df_sih, level = "cep", lang = "pt")
 ```
 
@@ -202,12 +202,12 @@ pipeline. It merges the two tables on the space-time key
 here the usage is illustrative):
 
 ```{r grid-join}
-# grid_clim é a saída de uma função sus_grid_*() (ERA5, CHIRPS, ...), stage = "climate"
+# grid_clim is the output of a sus_grid_*() function (ERA5, CHIRPS, ...), stage = "climate"
 caso_clima <- sus_grid_join(
   health_data = caso_espacial,
   grid_data   = grid_clim,
-  by          = c("code_muni", "date"),  # chave espaço-temporal
-  type_out    = NULL,                      # herda o type do grid
+  by          = c("code_muni", "date"),  # space-time key
+  type_out    = NULL,                      # inherits the type of the grid
   lang        = "pt",
   verbose     = TRUE
 )

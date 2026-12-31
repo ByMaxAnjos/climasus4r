@@ -126,7 +126,7 @@ Este Código de Conduta aplica-se a todos os espaços da comunidade climasus4r, 
 
 <strong>📧 Canal de Reporte Confidencial</strong><br><br>
 Se você testemunhar ou for vítima de comportamento inaceitável, por favor, reporte imediatamente:<br><br>
-<a href="mailto:climasus4r-conduct@example.com">climasus4r-conduct@example.com</a><br><br>
+<a href="mailto:max.anjos@ufjf.br">max.anjos@ufjf.br</a><br><br>
 <small>Todas as denúncias serão tratadas com <strong>sigilo absoluto</strong> e seriedade.</small>
 
 </div>

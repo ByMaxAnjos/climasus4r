@@ -1,4 +1,4 @@
-# climasus4r (development)
+# climasus4r 1.1.0
 
 ## Modelling functions: results change
 
@@ -68,6 +68,12 @@ earlier version.** The main changes:
   server, instead of downloading global files.
 * `sus_grid_chirps()` gains `version = "3.0"` (daily and monthly), as CHC produces CHIRPS 2.0
   through 2026 only. The default is still `"2.0"`.
+
+# climasus4r 1.0.1
+
+* Documentation: English `CONTRIBUTING.md` and `CODE_OF_CONDUCT.md`, code comments of the English
+  tutorials translated, and corrected descriptions of the supported environmental data.
+* `sus_welcome()` now lists all pipeline functions.
 * Fix: `sus_climate_fill_inmet()` removed every row of a station that failed the quality
   threshold for any one variable. Those stations are now kept, with their gaps. To compensate,
   `sus_climate_aggregate()` only matches stations with at most 40% missing in `climate_var`.
@@ -212,7 +218,7 @@ for Brazil, from raw DATASUS import through epidemiological modelling.
 * `sus_grid_pollution_ghap()` — PM2.5 global GHAP (anual V2, 2000–2022; os arquivos mensais/diários foram removidos do Zenodo)
 * `sus_grid_pollution_merra2()` — PM2.5 MERRA-2 NASA
 * `sus_grid_prodes()` — desmatamento PRODES/INPE
-* `sus_grid_smvi()` — índice de vegetação SMVI/MapBiomas
+* `sus_grid_smvi()` — Soil Moisture Volatility Index (flash drought)
 * `sus_grid_join()` — integra múltiplas grades à tabela de saúde em um único passo
 
 ## Junção Espacial

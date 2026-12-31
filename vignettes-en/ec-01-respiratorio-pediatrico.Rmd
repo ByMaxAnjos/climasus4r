@@ -338,7 +338,7 @@ The temporal integration between deaths and climate uses a discrete-lag strategy
 ```{r pipeline-ec01, eval=FALSE}
 library(climasus4r)
 
-# --- 1. Importacao e preparacao dos dados de saude ---
+# --- 1. Import and preparation of the health data ----
 df_saude <- sus_data_import(
   uf     = c("SP", "RJ", "MG"),
   year   = 2018:2022,
@@ -365,7 +365,7 @@ df_saude <- sus_data_import(
     lang      = "pt"
   )
 
-# --- 2. Dados climaticos INMET ---
+# --- 2. INMET climate data -------
 df_clima <- sus_climate_inmet(
   uf       = c("SP", "RJ", "MG"),
   year     = 2018:2022,
@@ -374,7 +374,7 @@ df_clima <- sus_climate_inmet(
 ) |>
   sus_climate_fill_inmet(method = "random_forest", lang = "pt")
 
-# --- 3. Integracao saude + clima ---
+# --- 3. Health + climate integration ---
 df_final <- sus_climate_aggregate(
   df_health  = df_saude,
   df_climate = df_clima,

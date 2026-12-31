@@ -58,17 +58,17 @@ th { background-color: var(--bg-light); font-weight: 600; color: var(--dark-gree
 
 
 ```{r setup, include=FALSE}
-# ATENÇÃO — estratégia de pré-renderização.
-# Este tutorial NÃO ajusta modelos durante a renderização. Todas as figuras e
-# tabelas foram geradas UMA vez pelo script scripts/modelagem_01_dlnm.R e
-# são apenas carregadas aqui (PNG via include_graphics; RDS via readRDS).
-# Por isso, os chunks de ensino abaixo usam eval = FALSE: o código é mostrado,
-# mas não é executado no momento do knit.
+# NOTE — pre-rendering strategy.
+# This tutorial does NOT fit models while rendering. All figures and
+# tables were generated ONCE by the script scripts/modelagem_01_dlnm.R and
+# are only loaded here (PNG via include_graphics; RDS via readRDS).
+# For this reason, the teaching chunks below use eval = FALSE: the code is shown,
+# but not executed at knit time.
 knitr::opts_chunk$set(echo = TRUE, eval = FALSE, message = FALSE, warning = FALSE)
 
-# Helpers para exibir artefatos de forma robusta: se o arquivo ainda não foi
-# gerado (script de geração não executado), mostram uma nota em vez de quebrar
-# o knit. Assim a vignette renderiza a qualquer momento.
+# Helpers to display artifacts robustly: if the file has not been generated
+# yet (generation script not run), they show a note instead of breaking
+# the knit. This way the vignette renders at any time.
 fig_ou_nota <- function(path, nota) {
   if (file.exists(path)) knitr::include_graphics(path)
   else knitr::asis_output(paste0("> *", nota, "*"))
@@ -200,11 +200,11 @@ library(climasus4r)
 ## Block 0 — Load the chained inputs
 
 ```{r bloco0-carregar}
-# Caminhos das entradas encadeadas
+# Paths of the chained inputs
 path_saude <- file.path("vignettes-pt", "dados", "caso_serie.rds")
 path_clima <- file.path("vignettes-pt", "dados", "caso_clima_estacao.rds")
 
-# Série diária de saúde
+# Daily health series
 saude_diaria <- NULL
 if (file.exists(path_saude)) {
   caso_serie   <- readRDS(path_saude)
@@ -214,7 +214,7 @@ if (file.exists(path_saude)) {
     dplyr::arrange(date)
 }
 
-# Série diária de temperatura
+# Daily temperature series
 clima_diario <- NULL
 if (file.exists(path_clima)) {
   caso_clima   <- readRDS(path_clima)
@@ -223,12 +223,12 @@ if (file.exists(path_clima)) {
     dplyr::arrange(date)
 }
 
-# Fallback sintético realista (série em V, 6 anos)
+# Realistic synthetic fallback (V-shaped series, 6 years)
 if (is.null(clima_diario) || is.null(saude_diaria)) {
-  # ... veja scripts/modelagem_01_dlnm.R para a implementação completa
+  # ... see scripts/modelagem_01_dlnm.R for the full implementation
 }
 
-# Juntar por data
+# Join by date
 serie <- dplyr::inner_join(saude_diaria, clima_diario, by = "date") |>
   dplyr::arrange(date) |>
   tidyr::drop_na(n_obitos, tair_dry_bulb_c)
@@ -250,14 +250,14 @@ for (k in 0:LAG_MAX) {
   df_lags[[paste0(VAR_TEMP, "_lag", k)]] <- dplyr::lag(serie$tair_dry_bulb_c, n = k)
 }
 
-# Seleciona apenas: date, desfecho, colunas de lag
+# Selects only: date, outcome, lag columns
 df_lags <- df_lags |>
   dplyr::select(
     date, n_obitos,
     dplyr::all_of(paste0(VAR_TEMP, "_lag", 0:LAG_MAX))
   )
 
-# Promove a climasus_df com stage = "climate", type = "distributed_lag"
+# Promotes to climasus_df with stage = "climate", type = "distributed_lag"
 df_dl <- dplyr::as_tibble(df_lags)
 attr(df_dl, "sus_meta") <- list(
   system  = "SIM",
@@ -277,67 +277,67 @@ fit <- sus_mod_dlnm(
   outcome_col  = "n_obitos",
   climate_col  = "tair_dry_bulb_c",
   lag_max      = 21L,
-  covariates   = NULL,                       # confundidores adicionais (opcional)
-  argvar       = list(fun = "ns", df = 4),   # spline natural, 4 gl exposição
-  arglag       = list(fun = "ns", df = 3),   # spline natural, 3 gl lag
-  family       = "quasipoisson",             # robusto à superdispersão
-  ns_df        = NULL,                       # calculado automaticamente via dof_per_year
-  dof_per_year = 4L,                         # gl/ano para sazonalidade (use 6 para Brasil subtropical)
-  ref_value    = NULL,                       # mediana de lag-0 = valor de referência
+  covariates   = NULL,                       # additional confounders (optional)
+  argvar       = list(fun = "ns", df = 4),   # natural spline, 4 df exposure
+  arglag       = list(fun = "ns", df = 3),   # natural spline, 3 df lag
+  family       = "quasipoisson",             # robust to overdispersion
+  ns_df        = NULL,                       # computed automatically via dof_per_year
+  dof_per_year = 4L,                         # df/year for seasonality (use 6 for subtropical Brazil)
+  ref_value    = NULL,                       # median of lag-0 = reference value
   pred_at      = c(0.25, 0.50, 0.75, 0.90, 0.95, 0.99),
   alpha        = 0.05,
   lang         = "pt",
   verbose      = TRUE
 )
 
-# Inspecionar o resultado
+# Inspect the result
 print(fit)
-fit$exposure_response   # RR cumulativo nos percentis pred_at
-fit$lag_response        # RR por lag no percentil 75
-fit$diagnostics         # razão de dispersão, Ljung-Box, AIC
+fit$exposure_response   # cumulative RR at the pred_at percentiles
+fit$lag_response        # RR by lag at the 75th percentile
+fit$diagnostics         # dispersion ratio, Ljung-Box, AIC
 ```
 
 ## Block 3 — `sus_mod_plot_dlnm()`: all visualizations
 
 ```{r bloco3-plots}
-# overall: curva exposição-resposta cumulativa (painel principal + histograma)
+# overall: cumulative exposure-response curve (main panel + histogram)
 sus_mod_plot_dlnm(fit, type = "overall", lang = "pt")
 
-# lag: curva lag-resposta no percentil 75 (RR específico e cumulativo)
+# lag: lag-response curve at the 75th percentile (lag-specific and cumulative RR)
 sus_mod_plot_dlnm(fit, type = "lag", lang = "pt")
 
-# surface: superfície 3-D bidimensional exposição × lag
-# (interactive = FALSE usa contorno estático como fallback)
+# surface: 3-D bidimensional exposure × lag surface
+# (interactive = FALSE uses a static contour as fallback)
 sus_mod_plot_dlnm(fit, type = "surface", interactive = FALSE, lang = "pt")
 
-# contour: mapa de contorno 2-D log(RR) para publicação
+# contour: 2-D log(RR) contour map for publication
 sus_mod_plot_dlnm(fit, type = "contour", lang = "pt")
 
-# slice: curvas de resposta por lag específico (valores > lag_max são descartados)
+# slice: response curves at specific lags (values > lag_max are discarded)
 sus_mod_plot_dlnm(fit, type = "slice",
                   lags_at = c(0L, 3L, 7L, 14L, 21L), lang = "pt")
 
-# distribution: histograma/densidade da exposição com percentis-chave
+# distribution: exposure histogram/density with key percentiles
 sus_mod_plot_dlnm(fit, type = "distribution", lang = "pt")
 
-# series: série temporal desfecho (barras) + exposição lag-0 (eixo dual)
+# series: outcome time series (bars) + lag-0 exposure (dual axis)
 sus_mod_plot_dlnm(fit, type = "series", lang = "pt")
 
-# output_type = "all": retorna lista nomeada $plot, $table, $data
+# output_type = "all": returns a named list $plot, $table, $data
 out <- sus_mod_plot_dlnm(fit, type = "overall",
                          output_type = "all", lang = "pt")
-out$table   # lista de 3 gt_tbl: especificação, curva RR, diagnósticos
-out$data    # lista: $exposure_response, $lag_response, $data_daily, $diagnostics
+out$table   # list of 3 gt_tbl: specification, RR curve, diagnostics
+out$data    # list: $exposure_response, $lag_response, $data_daily, $diagnostics
 ```
 
 ## Block 4 — Save the fit for reuse (M2 and M8)
 
 ```{r bloco4-salvar}
-# O objeto climasus_dlnm é salvo para alimentar
-# Tutorial M2 (fração atribuível) e M8 (meta-análise multi-cidade).
-# save_tbl() (definida em scripts/_setup_tutoriais.R) persiste em
-# vignettes-pt/dados/mod_dlnm_fit.rds; o script também copia para
-# dados/mod_dlnm_fit.rds (raiz do pacote) para encadeamento com M2 e M8.
+# The climasus_dlnm object is saved to feed
+# Tutorial M2 (attributable fraction) and M8 (multi-city meta-analysis).
+# save_tbl() (defined in scripts/_setup_tutoriais.R) persists to
+# vignettes-pt/dados/mod_dlnm_fit.rds; the script also copies it to
+# dados/mod_dlnm_fit.rds (package root) for chaining with M2 and M8.
 save_tbl(fit, "mod_dlnm_fit")
 saveRDS(fit, file.path("dados", "mod_dlnm_fit.rds"))
 ```

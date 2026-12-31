@@ -58,17 +58,17 @@ th { background-color: var(--bg-light); font-weight: 600; color: var(--dark-gree
 
 
 ```{r setup, include=FALSE}
-# ATENÇÃO — estratégia de pré-renderização.
-# Este tutorial NÃO ajusta modelos durante a renderização. Todas as figuras e
-# tabelas foram geradas UMA vez pelo script scripts/modelagem_05_ml.R e
-# são apenas carregadas aqui (PNG via include_graphics; RDS via readRDS).
-# Por isso, os chunks de ensino abaixo usam eval = FALSE: o código é mostrado,
-# mas não é executado no momento do knit.
+# NOTE — pre-rendering strategy.
+# This tutorial does NOT fit models while rendering. All figures and
+# tables were generated ONCE by the script scripts/modelagem_05_ml.R and
+# are only loaded here (PNG via include_graphics; RDS via readRDS).
+# For this reason, the teaching chunks below use eval = FALSE: the code is shown,
+# but not executed at knit time.
 knitr::opts_chunk$set(echo = TRUE, eval = FALSE, message = FALSE, warning = FALSE)
 
-# Helpers para exibir artefatos de forma robusta: se o arquivo ainda não foi
-# gerado (script de geração não executado), mostram uma nota em vez de quebrar
-# o knit. Assim a vignette renderiza a qualquer momento.
+# Helpers to display artifacts robustly: if the file has not been generated
+# yet (generation script not run), they show a note instead of breaking
+# the knit. This way the vignette renders at any time.
 fig_ou_nota <- function(path, nota) {
   if (file.exists(path)) knitr::include_graphics(path)
   else knitr::asis_output(paste0("> *", nota, "*"))
@@ -208,7 +208,7 @@ package root** (since the script runs from there via
 `Rscript scripts/modelagem_05_ml.R`).
 
 ```{r carregar-dados}
-# Caminhos relativos à raiz do pacote (como o script roda)
+# Paths relative to the package root (as the script runs)
 path_serie  <- file.path("vignettes-pt", "dados", "caso_serie.rds")
 path_clima  <- file.path("vignettes-pt", "dados", "caso_clima_estacao.rds")
 path_socio  <- file.path("vignettes-pt", "dados", "caso_socio.rds")
@@ -217,8 +217,8 @@ caso_serie <- if (file.exists(path_serie)) readRDS(path_serie)  else NULL
 caso_clima <- if (file.exists(path_clima)) readRDS(path_clima)  else NULL
 caso_socio <- if (file.exists(path_socio)) readRDS(path_socio)  else NULL
 
-# Se caso_serie ou caso_clima ausentes, o script gera dados sintéticos
-# realistas (12 municípios × 6 anos) com sinal temperatura-saúde em curva-V.
+# If caso_serie or caso_clima are missing, the script generates realistic synthetic
+# data (12 municipalities × 6 years) with a V-shaped temperature-health signal.
 ```
 
 ## Prepare the feature data.frame
@@ -228,7 +228,7 @@ build the climate and calendar features, and optionally link socioeconomic
 features by municipality.
 
 ```{r preparar-features}
-# Engenharia de features de calendário
+# Calendar feature engineering
 df_model <- caso_serie |>
   dplyr::mutate(
     dia_do_ano   = as.integer(format(date, "%j")),
@@ -237,16 +237,16 @@ df_model <- caso_serie |>
     ano          = as.integer(format(date, "%Y")),
     tendencia    = as.integer(date - min(date)),
     inverno      = as.integer(mes %in% 6:8),
-    verao        = as.integer(mes %in% c(12, 1, 2)),  # 12:2 geraria 12,11,...,2
+    verao        = as.integer(mes %in% c(12, 1, 2)),  # 12:2 would generate 12,11,...,2
     fim_semana   = as.integer(dia_semana >= 6),
     tair_c_sq    = tair_c^2,
     tair_c_7d    = as.numeric(stats::filter(tair_c, rep(1/7,  7), sides = 1)),
     tair_c_14d   = as.numeric(stats::filter(tair_c, rep(1/14, 14), sides = 1))
   ) |>
   dplyr::filter(!is.na(tair_c_14d)) |>
-  dplyr::select(-date)               # remove coluna Date (não numérica)
+  dplyr::select(-date)               # removes the Date column (not numeric)
 
-# Opcional: vincular features socioeconômicas
+# Optional: link socioeconomic features
 if (!is.null(caso_socio)) {
   df_model <- dplyr::left_join(df_model, caso_socio,
                                by = "municipio",
@@ -260,8 +260,8 @@ if (!is.null(caso_socio)) {
 ml_fit <- sus_mod_ml(
   df               = df_model,
   outcome_col      = "n_obitos",
-  feature_cols     = NULL,          # auto: todas as numéricas exceto outcome e id
-  id_col           = "municipio",   # CV agrupada por município (evita vazamento)
+  feature_cols     = NULL,          # auto: all numeric columns except outcome and id
+  id_col           = "municipio",   # CV grouped by municipality (avoids leakage)
   objective        = "count:poisson",
   nrounds          = 500L,
   max_depth        = 6L,
@@ -276,9 +276,9 @@ ml_fit <- sus_mod_ml(
   verbose          = TRUE
 )
 
-# Inspecionar o objeto retornado
-print(ml_fit)          # resumo de performance e top features
-tidy(ml_fit)           # tibble de predições (observed / fitted / cv_predicted / residual)
+# Inspect the returned object
+print(ml_fit)          # performance summary and top features
+tidy(ml_fit)           # tibble of predictions (observed / fitted / cv_predicted / residual)
 ```
 
 ## Predicting on new data with `predict()`
@@ -288,7 +288,7 @@ The `predict.climasus_ml()` method applies the trained model to a new
 (`ml_fit$meta$feature_cols`).
 
 ```{r prever-novos}
-# Cenário: onda de calor (tair_c = 34 °C) num dia de semana de janeiro
+# Scenario: heatwave (tair_c = 34 °C) on a January weekday
 novo_dado <- data.frame(
   tair_c       = 34,    tair_c_sq   = 34^2,
   tair_c_7d    = 32,    tair_c_14d  = 30,
@@ -306,7 +306,7 @@ cat("Óbitos previstos (onda de calor):", round(obitos_previstos, 1), "\n")
 ## Visualizations with `sus_mod_plot_ml()`
 
 ```{r plot-importance}
-# Importância das variáveis (Gain) — top 15
+# Variable importance (Gain) — top 15
 sus_mod_plot_ml(
   x           = ml_fit,
   type        = "importance",
@@ -317,7 +317,7 @@ sus_mod_plot_ml(
 ```
 
 ```{r plot-fit}
-# Observado vs. predito CV (out-of-fold) — diagnóstico de ajuste
+# Observed vs. CV predicted (out-of-fold) — fit diagnostic
 sus_mod_plot_ml(
   x           = ml_fit,
   type        = "fit",
@@ -327,7 +327,7 @@ sus_mod_plot_ml(
 ```
 
 ```{r plot-cv-log}
-# Curva de aprendizado: métrica de treinamento e de validação por rodada
+# Learning curve: training and validation metric per round
 sus_mod_plot_ml(
   x           = ml_fit,
   type        = "cv_log",
@@ -337,7 +337,7 @@ sus_mod_plot_ml(
 ```
 
 ```{r plot-tabela}
-# output_type = "all" retorna lista com $plot, $table e $data
+# output_type = "all" returns a list with $plot, $table and $data
 out_imp <- sus_mod_plot_ml(ml_fit, type = "importance", output_type = "all")
 out_imp$table   # tibble: Feature, Gain, Cover, Frequency
 ```

@@ -58,16 +58,16 @@ th { background-color: var(--bg-light); font-weight: 600; color: var(--dark-gree
 
 
 ```{r setup, include=FALSE}
-# ATENÇÃO — estratégia de pré-renderização.
-# Este tutorial NÃO executa modelagem durante a renderização. Todas as figuras e
-# tabelas foram geradas UMA vez pelo script scripts/modelagem_08_vulnerabilidade_swot.R e
-# são apenas carregadas aqui (PNG via include_graphics; RDS via readRDS).
-# Por isso, os chunks de ensino abaixo usam eval = FALSE: o código é mostrado,
-# mas não é executado no momento do knit.
+# NOTE — pre-rendering strategy.
+# This tutorial does NOT run modelling while rendering. All figures and
+# tables were generated ONCE by the script scripts/modelagem_08_vulnerabilidade_swot.R and
+# are only loaded here (PNG via include_graphics; RDS via readRDS).
+# For this reason, the teaching chunks below use eval = FALSE: the code is shown,
+# but not executed at knit time.
 knitr::opts_chunk$set(echo = TRUE, eval = FALSE, message = FALSE, warning = FALSE)
 
-# Helpers robustos: se o arquivo não foi gerado, mostram uma nota em vez de
-# quebrar o knit. Assim a vignette renderiza a qualquer momento.
+# Robust helpers: if the file was not generated, they show a note instead of
+# breaking the knit. This way the vignette renders at any time.
 fig_ou_nota <- function(path, nota) {
   if (file.exists(path)) knitr::include_graphics(path)
   else knitr::asis_output(paste0("> *", nota, "*"))
@@ -78,7 +78,7 @@ tbl_ou_nota <- function(path, nota, caption = NULL) {
 }
 .nota_gerar <- "Artefato indisponível — rode `Rscript scripts/modelagem_08_vulnerabilidade_swot.R` (a partir da raiz do pacote) para gerá-lo."
 
-# Caminhos base (relativos à raiz do pacote, de onde o script é executado)
+# Base paths (relative to the package root, from where the script is run)
 .fig <- function(n) file.path("figuras", paste0(n, ".png"))
 .tbl <- function(n) file.path("dados",   paste0(n, ".rds"))
 ```
@@ -206,25 +206,25 @@ library(dplyr)
 ## Load chained inputs
 
 ```{r carregar-entradas}
-# Objeto climasus_af do Módulo M2
+# climasus_af object from Module M2
 mod_af <- if (file.exists("vignettes-pt/dados/mod_af.rds")) {
   readRDS("vignettes-pt/dados/mod_af.rds")
 } else {
-  NULL  # fallback: SWOT rodará sem AF
+  NULL  # fallback: SWOT will run without AF
 }
 
-# Objeto climasus_dlnm do Módulo M1
+# climasus_dlnm object from Module M1
 mod_dlnm <- if (file.exists("vignettes-pt/dados/mod_dlnm_fit.rds")) {
   readRDS("vignettes-pt/dados/mod_dlnm_fit.rds")
 } else {
-  NULL  # fallback: sem extração DLNM automática
+  NULL  # fallback: without automatic DLNM extraction
 }
 
-# Indicadores socioeconômicos
+# Socioeconomic indicators
 caso_socio <- if (file.exists("vignettes-pt/dados/caso_socio.rds")) {
   readRDS("vignettes-pt/dados/caso_socio.rds")
 } else {
-  # Mínimo realista para o script funcionar sem a cadeia completa
+  # Realistic minimum for the script to work without the full chain
   data.frame(
     city          = c("Sao Paulo", "Guarulhos", "Santo Andre", "Osasco", "Maua"),
     pct_idosos    = c(16.2, 12.4, 14.8, 13.1, 11.9),
@@ -244,22 +244,22 @@ municipality are filled with `NA` and excluded from the pillar's weighted averag
 without forcing complete exclusion.
 
 ```{r pilares}
-# ----- Pilar E: Exposição Climática ------------------------------------------
-# Fonte: sus_climate_aggregate() (temperatura maxima media, dias de calor P90,
-#        contagem de ondas de calor por ano)
+# ----- Pillar E: Climate Exposure --------------------------------------------
+# Source: sus_climate_aggregate() (mean maximum temperature, P90 hot days,
+#        heatwave count per year)
 exposure_df <- data.frame(
   city           = caso_socio$city,
-  tmax_media     = c(29.8, 31.2, 28.9, 30.1, 31.8),  # grau Celsius
-  dias_calor_p90 = c(52,   68,   45,   58,   72),     # dias/ano
-  ondas_calor    = c(4,    8,    3,    6,    9)        # eventos/ano
+  tmax_media     = c(29.8, 31.2, 28.9, 30.1, 31.8),  # degree Celsius
+  dias_calor_p90 = c(52,   68,   45,   58,   72),     # days/year
+  ondas_calor    = c(4,    8,    3,    6,    9)        # events/year
 )
 
-# ----- Pilar S: Sensibilidade Populacional -----------------------------------
-# Fonte: caso_socio.rds + extração automática de climasus_dlnm (argumento fits)
+# ----- Pillar S: Population Sensitivity --------------------------------------
+# Source: caso_socio.rds + automatic extraction from climasus_dlnm (fits argument)
 sensitivity_df <- caso_socio[, c("city", "pct_idosos", "pct_doenca_cr")]
 
-# ----- Pilar AC: Capacidade Adaptativa ---------------------------------------
-# Fonte: caso_socio.rds (HDI, cobertura hídrica, densidade UBS)
+# ----- Pillar AC: Adaptive Capacity ------------------------------------------
+# Source: caso_socio.rds (HDI, water coverage, primary health unit density)
 adaptive_capacity_df <- caso_socio[, c("city", "hdi", "pct_agua", "densidade_ubs")]
 ```
 
@@ -271,18 +271,18 @@ adaptive_capacity_df <- caso_socio[, c("city", "hdi", "pct_agua", "densidade_ubs
 sensitivity pillar.
 
 ```{r vulnerability-index}
-# Opcional: lista nomeada de climasus_dlnm (um por cidade)
-# fits_dlnm <- list(sao_paulo = mod_dlnm)  # ajuste por municipio
+# Optional: named list of climasus_dlnm (one per city)
+# fits_dlnm <- list(sao_paulo = mod_dlnm)  # fit per municipality
 
 vi_fit <- sus_mod_vulnerability_index(
   exposure_df          = exposure_df,
   sensitivity_df       = sensitivity_df,
   adaptive_capacity_df = adaptive_capacity_df,
-  fits                 = NULL,                # ou: fits_dlnm (lista climasus_dlnm)
+  fits                 = NULL,                # or: fits_dlnm (list of climasus_dlnm)
   city_col             = "city",
-  normalize            = "minmax",            # "minmax" ou "zscore"
-  weights              = c(tmax_media = 2,    # dobrar peso da Tmax
-                           pct_idosos = 2),   # dobrar peso da proporção de idosos
+  normalize            = "minmax",            # "minmax" or "zscore"
+  weights              = c(tmax_media = 2,    # double the weight of Tmax
+                           pct_idosos = 2),   # double the weight of the proportion of older adults
   pillar_weights       = c(exposure         = 1.5,
                            sensitivity      = 1.0,
                            adaptive_capacity = 1.0),
@@ -292,7 +292,7 @@ vi_fit <- sus_mod_vulnerability_index(
   verbose              = TRUE
 )
 
-# Inspecionar o resultado
+# Inspect the result
 print(vi_fit)
 ```
 
@@ -318,19 +318,19 @@ three categories.
 ```{r swot}
 swot_fit <- sus_mod_swot(
   vulnerability = vi_fit,
-  af            = mod_af,    # climasus_af do Módulo M2 (ou NULL)
-  burden        = NULL,      # climasus_burden do Módulo M2 (opcional)
-  dlnm          = mod_dlnm,  # climasus_dlnm do Módulo M1 (broadcast)
-  sensitivity   = NULL,      # climasus_sensitivity do Módulo M7 (opcional)
-  score_type    = "both",    # "numeric", "categorical" ou "both"
+  af            = mod_af,    # climasus_af from Module M2 (or NULL)
+  burden        = NULL,      # climasus_burden from Module M2 (optional)
+  dlnm          = mod_dlnm,  # climasus_dlnm from Module M1 (broadcast)
+  sensitivity   = NULL,      # climasus_sensitivity from Module M7 (optional)
+  score_type    = "both",    # "numeric", "categorical" or "both"
   breaks        = c(25, 50, 75),
-  labels        = c("Baixo", "Médio", "Alto", "Muito Alto"),  # 4 cats para 3 breaks
+  labels        = c("Baixo", "Médio", "Alto", "Muito Alto"),  # 4 categories for 3 breaks
   city_col      = "city",
   lang          = "pt",
   verbose       = TRUE
 )
 
-# Visualizar tabela de escores
+# View the score table
 swot_fit$scores
 ```
 

@@ -61,13 +61,13 @@ affiliations:
   - name: Department of Journalism, Faculty of Architecture, Arts, Communication and Design (FAAC), São Paulo State University (UNESP), Bauru, São Paulo, Brazil. 
     index: 9
 
-date: 27 December 2026
+date: 31 December 2026
 bibliography: paper.bib
 ---
 
 # Summary
 
-`climasus4r` (v.1.0.1) is an R package for reproducible climate-health data integration and epidemiological analysis in Brazil. It combines health records with weather, satellite and socioeconomic data that are otherwise scattered across incompatible government sources. The resulting datasets support designs such as distributed lag non-linear models (DLNMs), case-crossover and interrupted time-series, attributable-fraction and burden estimation, multi-city meta-analysis and spatiotemporal modelling. Its 80+ functions share a `climasus_df` metadata object and report in Portuguese, Spanish and English.
+`climasus4r` (v.1.1.0) is an R package for reproducible climate-health data integration and epidemiological analysis in Brazil. It combines health records with weather, satellite and socioeconomic data that are otherwise scattered across incompatible government sources. The resulting datasets support designs such as distributed lag non-linear models (DLNMs), case-crossover and interrupted time-series, attributable-fraction and burden estimation, multi-city meta-analysis and spatiotemporal modelling. Its 80+ functions share a `climasus_df` metadata object and report in Portuguese, Spanish and English.
 
 # Statement of Need
 

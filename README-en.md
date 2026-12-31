@@ -8,9 +8,7 @@
 
 
 <!-- badges: start -->
-[![Lifecycle: experimental](https://img.shields.io/badge/lifecycle-experimental-orange.svg)](https://lifecycle.r-lib.org/articles/stages.html#experimental)
-[![Codecov test coverage](https://codecov.io/gh/ByMaxAnjos/climasus4r/branch/main/graph/badge.svg)](https://app.codecov.io/gh/ByMaxAnjos/climasus4r)
-[![R-CMD-check](https://img.shields.io/badge/R--CMD--check-passing-brightgreen.svg)](https://github.com/ByMaxAnjos/climasus4r)
+[![R-CMD-check](https://github.com/ByMaxAnjos/climasus4r/actions/workflows/R-CMD-check.yaml/badge.svg?branch=master)](https://github.com/ByMaxAnjos/climasus4r/actions/workflows/R-CMD-check.yaml)
 <!-- badges: end -->
 
 ---
