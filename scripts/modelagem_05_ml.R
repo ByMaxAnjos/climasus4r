@@ -332,7 +332,11 @@
   }
 
   # ---- Engenharia de features de calendario -----------------------------------
+  # Medias moveis calculadas DENTRO de cada municipio e ordenadas por data;
+  # caso contrario a janela cruzaria fronteiras entre municipios.
   df_features <- df_features |>
+    dplyr::arrange(municipio, date) |>
+    dplyr::group_by(municipio) |>
     dplyr::mutate(
       dia_do_ano   = as.integer(format(date, "%j")),
       dia_semana   = as.integer(format(date, "%u")),   # 1=seg, 7=dom
@@ -344,11 +348,12 @@
       inverno      = as.integer(mes %in% 6:8),
       verao        = as.integer(mes %in% c(12, 1, 2)),  # 12:2 geraria 12,11,...,2
       fim_semana   = as.integer(dia_semana >= 6),
-      # Transformacoes climaticas
+      # Transformacoes climaticas (tair_c_sq e redundante para arvores)
       tair_c_sq    = tair_c^2,
       tair_c_7d    = as.numeric(stats::filter(tair_c, rep(1/7, 7), sides = 1)),
       tair_c_14d   = as.numeric(stats::filter(tair_c, rep(1/14, 14), sides = 1))
     ) |>
+    dplyr::ungroup() |>
     dplyr::filter(!is.na(tair_c_14d))   # remove NAs do inicio da serie por medias moveis
 
   # ---- Adicionar features socioespaciais (se disponivel) ----------------------
@@ -598,7 +603,7 @@
                           " folds agrupados por município | best_nrounds = ",
                           perf$best_nrounds),
         x = NULL, y = "Valor da métrica",
-        caption  = "climasus4r | RMSP, idosos 60+ | OOF = out-of-fold (CV sem vazamento)"
+        caption  = "climasus4r | RMSP, idosos 60+ | OOF = out-of-fold (CV agrupada por município; vazamento temporal não controlado)"
       ) +
       tema_climasus() +
       ggplot2::theme(

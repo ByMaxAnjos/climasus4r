@@ -58,16 +58,18 @@ ANOS <- 2014:2019
 #   - SINAN-DENGUE : casos de dengue - sistema ANUAL ("nacional")
 message(">> Bloco 1: importando microdados do DATASUS (SP, 2014-2019)...")
 
-# 1a) Mortalidade (SIM-DO) - anual. backend "tibble" para manipulacao direta.
+# 1a) Mortalidade (SIM-DO) - anual. Backend padrao "arrow" (lazy); para anos
+#     encerrados, cache_max_age_days = Inf evita baixar de novo arquivos que nao mudam.
 obitos <- sus_data_import(
-  uf        = "SP",
-  year      = ANOS,
-  system    = "SIM-DO",
-  use_cache = TRUE,
-  parallel  = TRUE,
-  workers   = 4,
-  lang      = "pt",
-  verbose   = TRUE
+  uf                 = "SP",
+  year               = ANOS,
+  system             = "SIM-DO",
+  use_cache          = TRUE,
+  cache_max_age_days = Inf,
+  parallel           = TRUE,
+  workers            = 4,
+  lang               = "pt",
+  verbose            = TRUE
 )
 
 # 1b) Internacoes (SIH-RD) - MENSAL: o argumento month e obrigatorio.

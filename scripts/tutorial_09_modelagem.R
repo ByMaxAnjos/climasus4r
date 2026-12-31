@@ -36,14 +36,21 @@
 # CASO CONDUTOR (atravessa os 9 tutoriais)
 #   "Temperatura e desfechos de saude em idosos (60+) na Regiao Metropolitana de
 #   Sao Paulo, 2014-2019" (respiratorias J00-J99 e cardiovasculares I00-I99).
-#   Aqui juntamos a SERIE DIARIA DE SAUDE (caso_serie.rds, T4) com a TEMPERATURA
-#   da estacao INMET A701 ja alinhada (caso_clima_estacao.rds, T7), construimos a
-#   estrutura de lags distribuidos e ajustamos o DLNM quasi-Poisson para estimar a
-#   relacao temperatura-mortalidade e a carga atribuivel ao calor e ao frio.
+#   Aqui partimos da SERIE DIARIA DE SAUDE (caso_serie.rds, T4; a serie diaria
+#   fica em $serie_diaria) e da TEMPERATURA da estacao INMET A701
+#   (caso_clima_estacao.rds, T7; usamos $clima_diario: date + tair_dry_bulb_c),
+#   construimos a estrutura de lags distribuidos e ajustamos o DLNM quasi-Poisson
+#   para estimar a relacao temperatura-mortalidade e a carga atribuivel.
+#   No fluxo completo, esta entrada vem de sus_climate_aggregate(
+#     health_data = caso_espacial,   # T5: stage "spatial", com geometria (diaria)
+#     climate_data = clima_estacao,  # T7: serie diaria da estacao, stage "climate"
+#     temporal_strategy = "distributed_lag", lag_days = 21)
+#   que devolve um climasus_df stage "climate", type "distributed_lag" com
+#   colunas {VAR_TEMP}_lag0 ... _lag21. Este script ILUSTRA o contrato adiante
+#   (ver Bloco 1) para rodar mesmo sem o objeto espacial diario.
 #
-# ENTRADAS : dados/caso_serie.rds          (serie de saude diaria do T4)
-#            dados/caso_clima_estacao.rds   (saude + clima alinhado do T7; usamos
-#                                            $clima_diario: date + tair_dry_bulb_c)
+# ENTRADAS : dados/caso_serie.rds          (T4; usamos $serie_diaria)
+#            dados/caso_clima_estacao.rds   (T7; opcional; usamos $clima_diario)
 # SAIDA    : dados/caso_modelo.rds          (saidas tidy do modelo, para o T9)
 #
 # OBS.: TODA chamada a pacote Suggests/estatistico (dlnm, splines, mvmeta, MASS,
@@ -93,8 +100,22 @@ path_clima <- file.path("vignettes-pt", "dados", "caso_clima_estacao.rds")
 saude_diaria <- NULL
 if (file.exists(path_saude)) {
   caso_serie <- readRDS(path_saude)
-  saude_df   <- dplyr::as_tibble(caso_serie)
-  col_data   <- .detectar_data(saude_df)
+  # caso_serie.rds do T4 e uma lista com $serie_diaria (por municipio e dia);
+  # aceita tambem um data.frame direto ou a chave $serie (versoes antigas).
+  saude_src <- if (is.data.frame(caso_serie)) {
+    caso_serie
+  } else if (is.list(caso_serie) && is.data.frame(caso_serie$serie_diaria)) {
+    caso_serie$serie_diaria
+  } else if (is.list(caso_serie) && is.data.frame(caso_serie$serie)) {
+    caso_serie$serie
+  } else {
+    NULL
+  }
+  saude_df <- if (!is.null(saude_src)) dplyr::as_tibble(saude_src) else NULL
+  col_data <- if (!is.null(saude_df)) .detectar_data(saude_df) else NA_character_
+  if (is.null(saude_df)) {
+    message("   AVISO: estrutura inesperada em ", path_saude, ".")
+  }
   if (!is.na(col_data)) {
     saude_df[["date"]] <- as.Date(saude_df[[col_data]])
     # Detecta uma coluna de contagem ja agregada; senao conta linhas por dia
@@ -109,8 +130,8 @@ if (file.exists(path_saude)) {
     }
     saude_diaria <- dplyr::arrange(saude_diaria, date)
     message("   Serie de saude carregada de: ", path_saude,
-            " (", nrow(saude_diaria), " dias)")
-  } else {
+            " (", nrow(saude_diaria), " dias; agregada por data entre municipios)")
+  } else if (!is.null(saude_df)) {
     message("   AVISO: coluna de data nao detectada em ", path_saude, ".")
   }
 } else {
@@ -198,9 +219,16 @@ message("   Serie integrada saude + temperatura: ", nrow(serie), " dias (",
 # sus_mod_dlnm() espera um climasus_df [stage="climate", type="distributed_lag"]
 # com a coluna 'date', o desfecho e as colunas {VAR_TEMP}_lag0 ... _lag{LAG_MAX}.
 # Em fluxo real essas colunas vem de
-#   sus_climate_aggregate(temporal_strategy = "distributed_lag", lag_days = 21).
-# Aqui, como a serie ja esta alinhada por data, construimos os lags diretamente
-# com dplyr::lag() sobre a serie diaria ordenada.
+#   sus_climate_aggregate(
+#     health_data  = caso_espacial,  # T5: stage "spatial", com geometria
+#     climate_data = clima_estacao,  # T7: serie diaria da estacao, stage "climate"
+#     climate_var  = VAR_TEMP,
+#     temporal_strategy = "distributed_lag", lag_days = LAG_MAX)
+# que exige health_data em stage "spatial" com geometria e climate_data em stage
+# "climate". Aqui, ILUSTRACAO: como a serie ja esta alinhada por data e o objeto
+# espacial diario nao esta disponivel nesta execucao, construimos os lags
+# diretamente com dplyr::lag() sobre a serie diaria ordenada e promovemos o
+# contrato manualmente (ver Bloco 1).
 message(">> Bloco 1: construindo colunas de lag 0-", LAG_MAX, " da temperatura...")
 
 df_lags <- serie
@@ -212,7 +240,8 @@ df_lags <- df_lags |>
   dplyr::select(date, dplyr::all_of(DESFECHO),
                 dplyr::all_of(paste0(VAR_TEMP, "_lag", 0:LAG_MAX)))
 
-# Promove a climasus_df no contrato esperado (stage="climate", distributed_lag).
+# ILUSTRACAO do contrato devolvido por sus_climate_aggregate(distributed_lag):
+# promove a climasus_df em stage="climate", type="distributed_lag".
 # Os construtores internos do pacote nao sao exportados; replicamos o padrao
 # usado nos demais scripts de tutorial (atributo sus_meta + classe).
 df_dl <- dplyr::as_tibble(df_lags)

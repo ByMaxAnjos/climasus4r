@@ -20,23 +20,25 @@ sus_mod_metaregression(
 \arguments{
 \item{fits}{Named list of \code{climasus_dlnm} objects (from \code{\link[=sus_mod_dlnm]{sus_mod_dlnm()}}),
 one per city/region, e.g. \code{list(fortaleza = fit_a, recife = fit_b)}. Names
-identify cities and are matched to \code{covariates}; missing names become
-\code{"city_1"}, ... Must be non-empty and all elements must be
-\code{climasus_dlnm}. All fits must share the same \code{climate_col} and \code{lag_max}
-(otherwise error) and should share \code{argvar}/\code{arglag} (those of the first
-fit are used for prediction). Needs \pkg{mvmeta} and \pkg{dlnm}.}
+identify cities, must be unique and are matched to \code{covariates}; fits
+without a name are labelled by position (\code{"city_1"}, ...). Must be non-empty
+and all elements must be \code{climasus_dlnm}. All fits must share the same
+\code{climate_col}, \code{lag_max} and cross-basis, including the position of the knots
+(otherwise error; see \strong{Common basis} in \code{\link[=sus_mod_pool]{sus_mod_pool()}}). More cities than
+covariates + 1 are required. Needs \pkg{mvmeta} and \pkg{dlnm}.}
 
 \item{covariates}{\code{data.frame} with one row per city and the city-level
 predictors (e.g. mean temperature, poverty index). City identifiers are the
 row names (default) or the column named by \code{city_col}. Cities in \code{fits}
-absent from \code{covariates} are dropped with a warning; if none match, the
-call errors. Non-data-frame input errors. Covariates are z-standardised
+absent from \code{covariates}, or with a missing covariate, are dropped with a
+warning; if none match, the call errors. Non-data-frame input errors. Covariates are z-standardised
 (mean 0, SD 1; constant columns are only centred) before fitting.}
 
 \item{covariate_cols}{Character vector or \code{NULL} (default). Columns of
 \code{covariates} used as predictors, e.g. \code{c("mean_temp", "poverty_pct")}.
 \code{NULL} uses all numeric columns (excluding \code{city_col}). Names not in
-\code{covariates} are silently ignored; if none remain the call errors.}
+\code{covariates} are ignored with a warning; if none remain, or if a chosen
+column is not numeric, the call errors.}
 
 \item{city_col}{Character scalar or \code{NULL} (default). Column of \code{covariates}
 holding city identifiers; \code{NULL} uses \code{rownames(covariates)}. Errors if the
@@ -54,8 +56,9 @@ silently) and a successful \code{mvmeta::blup()}.}
 \item{method}{Character scalar. Estimation method passed to
 \code{mvmeta::mvmeta()}: \code{"reml"} (default), \code{"ml"}, \code{"fixed"} (no
 between-city variance), or other \code{mvmeta} methods (\code{"mm"}, \code{"vc"}); not
-validated here. If the covariate model fails to fit, a warning is issued
-and the intercept-only model is used instead.}
+validated here. If the covariate model fails to fit, a warning is issued,
+the intercept-only model is used instead, and the covariate tests and the
+\code{"full"} row of \verb{$heterogeneity} are \code{NA}.}
 
 \item{alpha}{Numeric scalar in (0, 1). Significance level; the \code{crosspred}
 confidence intervals use \code{ci.level = 1 - alpha}. Stored in \verb{$meta$alpha}.
@@ -81,17 +84,20 @@ standardized covariates = 0, i.e., the intercept).}
 \item{\verb{$blup_preds}}{Named list of per-city BLUP \code{crosspred} objects;
 \code{NULL} when \code{blup = FALSE}, fewer than 2 cities, or BLUP failed.}
 \item{\verb{$city_table}}{Tibble: one row per city with raw and BLUP RRs at
-the 75th percentile exposure.}
+the 75th percentile of the pooled exposure, against the pooled
+reference. The raw RR therefore differs from the one printed by
+\code{\link[=sus_mod_dlnm]{sus_mod_dlnm()}}, which uses the median and percentile of the city.}
 \item{\verb{$covariate_tests}}{Tibble: one row per covariate with Wald
-chi-square statistic (df = \code{n_crossbasis_coef}) and p-value.}
+statistic (df = \code{n_crossbasis_coef}) and small-sample p-value.}
 \item{\verb{$heterogeneity}}{Tibble comparing null and full-model heterogeneity:
-Cochran Q, df, p-value, I^2, and proportion of heterogeneity
-explained by covariates (R^2_het).}
+Cochran Q, df, p-value, I^2, and the relative reduction of I^2
+(\code{r2_het}, see above).}
 \item{\verb{$cov_scales}}{Tibble with the mean and SD used to standardize
 each covariate (for back-transformation).}
 \item{\verb{$meta}}{Metadata: \code{climate_col}, \code{outcome_col}, \code{lag_max},
 \code{n_cities}, \code{city_names}, \code{covariate_cols}, \code{method}, \code{alpha},
-\code{call_time}.}
+\code{ref_value}, \code{expo_grid}, \code{pred_at}, \code{p75} (average-city RR at the 75th
+percentile), \code{call_time}.}
 }
 }
 \description{
@@ -121,12 +127,28 @@ standardized before fitting, \eqn{\boldsymbol{B}_0} is the predicted
 association for a city with mean covariate values.
 
 The \strong{significance} of each covariate is assessed by a multivariate Wald
-test:
+statistic with a small-sample F reference (Hotelling):
 \deqn{W_j = \hat{\boldsymbol{B}}_j^{\top} \hat{V}_j^{-1}
-  \hat{\boldsymbol{B}}_j \;\sim\; \chi^2_p}
+  \hat{\boldsymbol{B}}_j, \qquad
+  \frac{\nu - p + 1}{\nu \, p} W_j \;\sim\; F_{p,\; \nu - p + 1}}
 
 where \eqn{\hat{V}_j} is the estimated covariance of
-\eqn{\hat{\boldsymbol{B}}_j}.
+\eqn{\hat{\boldsymbol{B}}_j}, \eqn{p} the number of cross-basis coefficients and
+\eqn{\nu} the number of cities minus the number of covariates minus 1. The usual
+chi-square ignores that \eqn{\Psi} is estimated, and calls most null covariates
+significant with few cities; it is kept only for \code{method = "fixed"}. With
+\eqn{\nu < p} the test does not exist and the p-value is \code{NA}, with a warning.
+With few cities per coefficient the test has little power: a large p-value is
+not evidence of no effect.
+
+\code{r2_het} is the relative reduction of the I^2 statistic,
+\eqn{(I^2_{null} - I^2_{full}) / I^2_{null}}, truncated at 0. It is a
+descriptive index, not the share of the between-city variance \eqn{\Psi} that
+the covariates explain.
+
+As in \code{\link[=sus_mod_pool]{sus_mod_pool()}}, every RR of the result compares the same two exposures:
+the percentile against the median of the exposures of all matched cities
+together. In a city that never observed one of them, its RR is an extrapolation.
 }
 
 \examples{
@@ -151,7 +173,7 @@ and other multi-parameter associations. \emph{Statistics in Medicine}, 31(29),
 
 Berkey, C.S., et al. (1998). Meta-analysis of multiple outcomes by
 regression with random effects. \emph{Statistics in Medicine}, 17(22),
-2537-2550.
+2537-2550. \doi{10.1002/(SICI)1097-0258(19981130)17:22<2537::AID-SIM953>3.0.CO;2-C}
 }
 \seealso{
 \code{\link[=sus_mod_pool]{sus_mod_pool()}}, \code{\link[=sus_mod_dlnm]{sus_mod_dlnm()}}, \code{\link[=sus_mod_sensitivity]{sus_mod_sensitivity()}},

@@ -309,36 +309,45 @@ knitr::opts_chunk$set(
 ```
 
 # Objetivo
+# Objetivo
 
-Este estudo de caso quantifica o excesso de mortalidade cardiovascular em idosos com 65 anos ou mais durante periodos de ondas de calor em Sao Paulo, de 2016 a 2023. O pipeline integra dados diarios do SIM-DO com a deteccao automatica de ondas de calor pelos criterios da OMS (WHO) e da Organizacao Meteorologica Mundial (WMO), usando a funcao `sus_climate_compute_heatwaves()`. O produto final e um dataset diario com bandeiras de onda de calor por metodo, pronto para modelagem de series temporais com controle de sazonalidade e tendencia.
+Este estudo de caso investiga a associação entre calor extremo e mortalidade cardiovascular em idosos com 65 anos ou mais no estado de São Paulo, de 2016 a 2023. O pipeline integra dados diários do SIM-DO com a detecção automática de ondas de calor pelos critérios WHO, WMO e INMET, usando `sus_climate_compute_heatwaves()`, e constrói, com `sus_climate_aggregate()`, uma base diária por município e faixa etária com indicadores de exposição ao calor extremo, pronta para modelagem de séries temporais com controle de sazonalidade e tendência. As tabelas de eventos (`$events`) e as bandeiras diárias por estação e método (`$daily`) são produzidas em paralelo.
 
-# Contexto Cientifico
+# Contexto científico
 
-As doencas cardiovasculares sao a principal causa de morte na populacao brasileira acima de 55 anos, respondendo por mais de 30% dos obitos em regioes metropolitanas. Em periodos de calor extremo, o organismo humano aciona mecanismos de termorregulacao — vasodilatacao periferica, taquicardia e sudorese — que aumentam a demanda cardiaca. Em idosos, cuja capacidade de termorregulacao e reserva cardiaca estao reduzidas, esse estresse fisiologico pode precipitar infarto agudo do miocardio, insuficiencia cardiaca e acidente vascular cerebral (Gasparrini et al., 2017). Estudos multicountry estimam que o risco relativo de morte cardiovascular aumenta 20–30% durante ondas de calor em populacoes de paises de renda media (Vicedo-Cabrera et al., 2021).
+As doenças cardiovasculares representam uma importante carga de mortalidade no Brasil e sua incidência aumenta com a idade. Em períodos de calor extremo, o organismo aciona mecanismos de termorregulação — vasodilatação periférica, taquicardia e sudorese — que aumentam a demanda cardíaca. Em idosos, cuja capacidade de termorregulação e reserva cardíaca estão reduzidas, esse estresse fisiológico pode precipitar eventos como infarto agudo do miocárdio, insuficiência cardíaca e acidente vascular cerebral. Estudos multicêntricos mostram que o efeito do calor sobre a mortalidade é concentrado nos primeiros dias após a exposição, com heterogeneidade entre cidades e causas de morte (Gasparrini et al., 2015), e que parte substancial das mortes relacionadas ao calor é atribuível à mudança climática de origem humana (Vicedo-Cabrera et al., 2021).
 
-Sao Paulo e simultaneamente a maior cidade do hemisferio sul e uma das maiores ilhas de calor urbanas da America do Sul. A temperatura media maxima no verao paulistano tem aumentado 0,4–0,6°C por decada nos ultimos 50 anos (Marengo et al., 2020), com episodios de calor extremo cada vez mais frequentes e intensos. A heterogeneidade intraurbana — entre o centro historico e as periferias, entre areas arborizadas e zonas industriais — aumenta a incerteza na atribuicao de exposicao a nivel individual, mas a analise a nivel de UF, usada neste estudo de caso, e adequada para estimar o impacto populaconal.
+São Paulo é a maior cidade do hemisfério sul e apresenta intensa ilha de calor urbana, o que amplia a exposição da população ao calor. A heterogeneidade intraurbana — entre áreas arborizadas e áreas densamente construídas — aumenta a incerteza na atribuição de exposição em nível individual; neste estudo de caso, a exposição é representada pela estação meteorológica mais próxima de cada município, uma aproximação ecológica. Projeções indicam que, sob cenários de mudança climática, o excesso de mortalidade relacionado ao calor tende a aumentar em várias regiões (Gasparrini et al., 2017), reforçando a relevância de monitorar ondas de calor e seus efeitos na saúde.
 
-A deteccao de ondas de calor utiliza dois criterios complementares: o criterio da OMS (WHO), que define onda de calor como temperatura maxima acima do percentil 90 da serie de referencia (1981–2010) por pelo menos 3 dias consecutivos; e o criterio da WMO, que usa a mesma logica mas aplicada a temperatura media diaria. A combinacao dos dois criterios permite comparar a sensibilidade e especificidade de cada definicao na captura do excesso de mortalidade.
+A detecção de ondas de calor implementada em `sus_climate_compute_heatwaves()` segue critérios complementares:
 
-# Dados Utilizados
+- **WHO** (`"WHO"`): temperatura máxima diária (`Tmax`) acima do percentil 90 da distribuição histórica suavizada por dia do ano (janela móvel de ±15 dias em torno de cada dia do ano) por pelo menos 3 dias consecutivos (WMO & WHO, 2015).
+- **WMO** (`"WMO"`): `Tmax` acima do P90 **e** temperatura mínima diária (`Tmin`) acima do P90 da respectiva distribuição, por pelo menos 5 dias consecutivos (Perkins & Alexander, 2013). Esse critério duplo captura tanto extremos diurnos quanto noturnos.
+- **INMET** (`"INMET"`): `Tmax` acima da média climatológica histórica de `Tmax` mais 5 °C, por pelo menos 5 dias consecutivos (INMET, 2009).
+- **EHF** (`"EHF"`): *Excess Heat Factor*, índice composto que combina significância e aclimatação térmica, com classificação de intensidade própria (Nairn & Fawcett, 2015).
+- **UTCI**, **WBGT** e **HI**: limiares percentílicos sobre índices bioclimáticos diários, que exigem o cálculo prévio com `sus_climate_compute_indicators()` (por exemplo, UTCI; Bröde et al., 2012).
 
-| Fonte | Sistema | Variaveis | UF | Periodo |
+# Dados utilizados
+
+| Fonte | Sistema | Variáveis | UF | Período |
 |-------|---------|-----------|-----|---------|
-| DATASUS | SIM-DO | Obitos por CID-10 I00–I99 (cardiovascular) | SP | 2016–2023 |
-| INMET | Estacoes automaticas | Temperatura maxima (tair_max_c), temperatura minima (tair_min_c), temperatura de bulbo seco (tair_dry_bulb_c) | SP | 2016–2023 |
+| DATASUS | SIM-DO | Óbitos por CID-10 I00–I99 (doenças cardiovasculares) | SP | 2016–2023 |
+| INMET | Estações automáticas | Temperatura máxima (`tair_max_c`, °C), temperatura mínima (`tair_min_c`, °C), temperatura de bulbo seco (`tair_dry_bulb_c`, °C) | SP | 2001–2010 (base de referência) e 2016–2023 (período de estudo) |
+
+Os microdados de mortalidade são públicos e disponibilizados pelo DATASUS (Brasil, Ministério da Saúde, 2022).
 
 ```{=html}
 <div class="callout callout-note">
-  <strong>Periodo de referencia climatica:</strong> O periodo 1981–2010 e o padrao WMO de 30 anos usado para calcular percentis climatologicos. Ele esta disponivel nas series historicas do INMET e e automaticamente utilizado por <code>sus_climate_compute_heatwaves()</code> quando <code>baseline_start</code> e <code>baseline_end</code> sao especificados.
+  <strong>Período de referência climática:</strong> A função <code>sus_climate_compute_heatwaves()</code> calcula os percentis e as médias climatológicas a partir dos dados presentes em <code>df</code>, filtrados por <code>baseline_start</code> e <code>baseline_end</code>. Como os dados de estações automáticas do INMET disponibilizados por <code>sus_climate_inmet()</code> começam em 2000, o período clássico 1981–2010 não está disponível. Usamos aqui 2001–2010 (10 anos) como base de referência, o mínimo recomendado pela função; trata-se de uma base curta em relação à norma de 30 anos da WMO e os resultados devem ser interpretados com cautela, com análise de sensibilidade a períodos alternativos. As normais 1991–2020 podem ser consultadas separadamente com <code>sus_climate_normals()</code>.
 </div>
 ```
 
-# Pipeline Completo
+# Pipeline completo
 
 ```{r pipeline-ec03, eval=FALSE}
 library(climasus4r)
 
-# --- 1. Saude — obitos cardiovasculares em idosos ---
+# --- 1. Saúde: óbitos cardiovasculares em idosos (SP, diário) ---
 df_saude <- sus_data_import(
   uf     = "SP",
   year   = 2016:2023,
@@ -349,125 +358,222 @@ df_saude <- sus_data_import(
   sus_data_standardize(lang = "pt") |>
   sus_data_filter_cid(disease_group = "cardiovascular", lang = "pt") |>
   sus_data_create_variables(
-    create_age_groups = TRUE,
-    age_breaks        = c(0, 65, 75, 85, Inf),
-    age_labels        = c("< 65", "65-74", "75-84", "85+"),
-    lang              = "pt"
+    create_age_groups    = TRUE,
+    age_breaks           = c(65, 75, 85, Inf),
+    age_labels           = c("65-74", "75-84", "85+"),
+    create_calendar_vars = TRUE,
+    lang                 = "pt"
   ) |>
   sus_data_filter_demographics(
-    age_range = c(65, Inf),
+    age_range = c(65, Inf),   # limites inclusivos: 65 anos ou mais
     lang      = "pt"
   ) |>
   sus_data_aggregate(
-    time_unit = "day",
-    group_by  = "age_group",
-    lang      = "pt"
+    time_unit      = "day",
+    fun            = "count",
+    group_by       = "age_group",
+    complete_dates = TRUE,
+    lang           = "pt"
+  ) |>
+  sus_spatial_join(
+    level = "munic",
+    lang  = "pt"
   )
 
-# --- 2. Clima bruto + preenchimento de falhas ---
-df_clima_bruto <- sus_climate_inmet(
+# --- 2. Clima INMET (horário) + preenchimento com XGBoost ---
+df_clima <- sus_climate_inmet(
+  years    = c(2001:2010, 2016:2023),
   uf       = "SP",
-  year     = 2016:2023,
-  variable = c("tair_max_c", "tair_min_c", "tair_dry_bulb_c"),
+  parallel = TRUE,
+  workers  = 4,
   lang     = "pt"
 ) |>
-  sus_climate_fill_inmet(method = "random_forest", lang = "pt")
+  sus_climate_fill_inmet(
+    target_var        = c("tair_max_c", "tair_min_c", "tair_dry_bulb_c"),
+    quality_threshold = 0.4,
+    run_evaluation    = FALSE,
+    parallel          = TRUE,
+    workers           = 4,
+    lang              = "pt"
+  )
 
-# --- 3. Deteccao de ondas de calor ---
+# --- 3. Detecção de ondas de calor ---
 df_clima_hw <- sus_climate_compute_heatwaves(
-  df             = df_clima_bruto,
-  method         = c("WHO", "WMO"),
-  baseline_start = "1981-01-01",
+  df             = df_clima,
+  method         = c("WHO", "WMO", "INMET"),
+  baseline_start = "2001-01-01",
   baseline_end   = "2010-12-31",
-  percentile     = 90,
-  min_duration   = 3L,
+  percentile     = 90,       # não é usado por INMET (média + 5 °C)
+  min_duration   = NULL,     # padrões por método: WHO=3, WMO=5, INMET=5 dias
   lang           = "pt"
 )
 
-# --- 4. Integracao saude + clima com bandeiras de onda de calor ---
+# Visualização dos eventos detectados (opcional)
+sus_climate_plot_heatwaves(
+  hw_result   = df_clima_hw,
+  type        = "timeline",
+  method      = c("WHO", "WMO", "INMET"),
+  year        = 2016:2023,
+  interactive = FALSE,
+  lang        = "pt"
+)
+
+# --- 4. Integração saúde + clima: contagem de dias acima de limiar ---
 df_final <- sus_climate_aggregate(
-  df_health  = df_saude,
-  df_climate = df_clima_hw$daily_flag,
-  strategy   = "threshold_exceedance",
-  group_by   = "age_group",
-  lang       = "pt"
+  health_data         = df_saude,
+  climate_data        = df_clima,
+  climate_var         = c("tair_max_c", "tair_min_c"),
+  time_unit           = "day",
+  temporal_strategy   = "threshold_exceedance",
+  window_days         = 3,        # janela [t-3, t], 4 dias
+  threshold_value     = 32,       # °C (Tmax > 32 °C)
+  threshold_direction = "above",
+  climate_region      = "subtropical",
+  lang                = "pt"
 )
 ```
 
-# Explicacao Etapa por Etapa
+# Explicação etapa por etapa
 
 ## `sus_data_filter_cid()` com `disease_group = "cardiovascular"`
 
-O grupo `"cardiovascular"` cobre o Capitulo IX da CID-10: I00–I99 (Doencas do Aparelho Circulatorio). Isso inclui infarto agudo do miocardio (I21–I22), insuficiencia cardiaca (I50), acidente vascular cerebral isquemico (I63) e hemorragico (I61), arritmias cardiacas (I46–I49), cardiomiopatias (I42–I43) e doenca isquemica do coracao (I20–I25). Para estudos de calor, e comum restringir a analise a um subgrupo mais especifico; a filtragem adicional por CID pode ser feita com `dplyr::filter()` apos a etapa de padronizacao.
+O grupo `"cardiovascular"` cobre o capítulo IX da CID-10: I00–I99 (doenças do aparelho circulatório), incluindo infarto agudo do miocárdio (I21–I22), insuficiência cardíaca (I50), acidente vascular cerebral isquêmico (I63) e hemorrágico (I61), arritmias e doença isquêmica do coração. A coluna CID é detectada automaticamente (`causa_basica` no SIM). Para estudos de calor, é comum restringir a análise a subgrupos mais específicos (por exemplo, doenças isquêmicas ou cerebrovasculares); a filtragem adicional pode ser feita com `dplyr::filter()` após a padronização ou informando `disease_group`/`icd_codes` adequados. O capítulo I00–I99 inclui também códigos crônicos e mal definidos, o que pode diluir o sinal agudo do calor; avalie sensibilidade com desfechos mais específicos.
 
-## `time_unit = "day"` na agregacao — por que resolucao diaria?
+## `time_unit = "day"` na agregação — por que resolução diária?
 
-O efeito agudo do calor sobre a mortalidade cardiovascular manifesta-se em lag curto: estudos DLNM estimam que o pico do risco relativo ocorre em lag 0–2 dias apos a exposicao (Gasparrini et al., 2017). A agregacao semanal perderia essa dinamica temporal. A resolucao diaria tambem permite calcular o excesso diario de mortalidade em relacao a uma linha de base sazonal, abordagem padrao em estudos de vigilancia de eventos extremos.
+O efeito agudo do calor sobre a mortalidade manifesta-se em defasagem curta: estudos multicêntricos mostram que o risco de morte por calor se concentra nos primeiros dias após a exposição (lag 0–2 dias), enquanto o efeito do frio se distribui por mais dias (Gasparrini et al., 2015). A agregação semanal perderia essa dinâmica temporal. A resolução diária também permite calcular excesso diário de mortalidade em relação a uma linha de base sazonal.
 
-## `sus_climate_compute_heatwaves()` — Deteccao automatica de ondas de calor
+Com `complete_dates = TRUE`, a função preenche dias sem óbito com zero para o período importado e para os municípios com pelo menos um registro. **Atenção ao tamanho:** para o estado de SP, três faixas etárias e oito anos, a grade diária pode gerar milhões de linhas; se a memória for limitada, restrinja os municípios na importação/filtro demográfico (por exemplo, a capital ou a Região Metropolitana de São Paulo) ou use `complete_dates = FALSE` e complete os zeros na etapa de modelagem.
 
-Esta funcao e o diferencial deste estudo de caso em relacao aos estudos 1 e 2. Ela recebe o dataset climatico diario preenchido e retorna uma lista com tres elementos:
+## `sus_spatial_join()` — geometria municipal
 
-- **`$events`**: tibble com os eventos de onda de calor detectados — data de inicio, data de fim, duracao em dias, intensidade media (graus acima do percentil), e classe de severidade (moderada: 3–4 dias; severa: 5–6 dias; extrema: 7+ dias).
-- **`$daily_flag`**: dataset diario com variaveis binarias `hw_who_flag` e `hw_wmo_flag` (1 = dia dentro de uma onda de calor pelo criterio correspondente, 0 = dia normal).
-- **`$annual_summary`**: resumo anual com numero de eventos, dias totais de onda de calor, e temperatura maxima do evento mais intenso de cada ano.
+A função vincula cada linha ao polígono do município, renomeia a coluna municipal para `code_muni` e acrescenta `name_muni` e `abbrev_state`. O objeto retorna no estágio `"spatial"`, com a coluna de geometria `geom` (padrão `sf_object = FALSE`), condição exigida por `sus_climate_aggregate()` para associar cada município à estação meteorológica mais próxima.
 
-O argumento `baseline_start = "1981-01-01"` e `baseline_end = "2010-12-31"` define o periodo de referencia climatica (norma climatologica WMO) a partir do qual os percentis sao calculados. O `percentil = 90` define o limiar de temperatura para o criterio WHO. `min_duration = 3L` exige pelo menos 3 dias consecutivos acima do limiar para caracterizar uma onda de calor.
+## `sus_climate_inmet()` — dados horários do INMET
+
+Baixa as observações horárias das estações automáticas do INMET para os anos e UFs indicados (`years`, não `year`). A função não tem argumento `variable`: o retorno contém as variáveis canônicas disponíveis (`tair_max_c`, `tair_min_c`, `tair_dry_bulb_c`, `rainfall_mm`, etc.). Os dados são horários; `sus_climate_aggregate()` e `sus_climate_compute_heatwaves()` agregam para o nível diário internamente. O argumento `time_unit` permite obter diretamente séries diárias/semanais para exploração, mas o preenchimento de lacunas e a detecção de ondas devem receber os dados horários.
+
+Aqui o período importado inclui **2001–2010** (base de referência) e **2016–2023** (período de estudo), necessários para que `sus_climate_compute_heatwaves()` tenha dados no período de `baseline_start`–`baseline_end`. Observe que os anos 2011–2015 não são necessários para este pipeline e foram omitidos para reduzir o download.
+
+## `sus_climate_fill_inmet()` — preenchimento com XGBoost
+
+O argumento `method` foi descontinuado. A versão atual ajusta um modelo XGBoost por estação e por variável (`target_var`), com atributos temporais, defasagens e estatísticas móveis. `quality_threshold = 0.4` limita a proporção de faltantes por estação; estações acima do limiar são mantidas com suas lacunas, e `sus_climate_aggregate()` só as utiliza se tiverem até 40% de faltantes nas variáveis de temperatura usadas. Em modo de produção (`run_evaluation = FALSE`), o retorno preserva as variáveis originais, adiciona flags `is_imputed_<var>` e fica no estágio `"climate"`, tipo `"filled"`. Para avaliar a acurácia, use `run_evaluation = TRUE` e `gap_percentage`; o retorno é uma lista com `$data` e `$metrics` (RMSE, MAE, R², sMAPE, `slope_bias`).
+
+## `sus_climate_compute_heatwaves()` — detecção automática de ondas de calor
+
+A função recebe um `climasus_df` no estágio `"climate"` (tipo `"inmet"`, `"filled"` ou `"indicators"`), agrega os dados horários para o nível diário, calcula limiares históricos suavizados por dia do ano a partir do período de referência e identifica dias e eventos de onda de calor por método. O retorno é uma lista de classe `climasus_hw` com três elementos:
+
+- **`$events`**: um registro por evento detectado, com `event_id`, `station_code`, `method`, `start_date`, `end_date`, `duration_days`, `temp_mean`, `temp_peak`, `anomaly_mean` (diferença em relação ao limiar de referência), `anomaly_cumulative`, `severity_index`, `intensity_class` (preenchida para o método EHF, com classes `Low Intensity (LIHW)`, `Severe (SHW)` e `Extreme (EHW)`; vazia para os demais métodos), além de metadados da estação.
+- **`$daily`**: série diária por estação com as variáveis diárias agregadas e as **bandeiras lógicas** `hw_who`, `hw_wmo`, `hw_inmet`, `hw_ehf`, `hw_utci`, `hw_wbgt`, `hw_hi` (conforme os métodos solicitados) e `hw_any` (`TRUE` se qualquer método detectou onda de calor naquele dia).
+- **`$summary`**: resumo anual por estação e método, com `year`, `n_events`, `total_days_hw`, `mean_duration`, `max_duration`, `mean_intensity`, `max_intensity`, `mean_anomaly` e `severity_total`.
+
+Os argumentos `baseline_start` e `baseline_end` definem o período de referência para os percentis e médias climatológicas; `percentile = 90` é usado pelos métodos WHO, WMO, UTCI, WBGT e HI, mas **não** por INMET (média + 5 °C) nem por EHF (P95 fixo). `min_duration = NULL` usa os padrões de cada método (WHO = 3, WMO = 5, INMET = 5, EHF = 3 dias); se um valor único for informado (por exemplo, `3L`), ele é aplicado a **todos** os métodos, alterando o critério WMO e INMET. A função emite aviso se houver `NA` nas colunas de temperatura (recomenda-se preencher antes), se a série for curta (menos de 365 dias) ou se a base tiver menos de 10 anos. Se nenhum evento for encontrado, retorna tabelas vazias em vez de falhar.
 
 ```{=html}
 <div class="callout callout-tip">
-  <strong>Criterios WHO vs. WMO:</strong> O criterio WHO usa temperatura <em>maxima</em> diaria > P90 por >= 3 dias consecutivos. O criterio WMO usa temperatura <em>media</em> diaria > P90 por >= 3 dias. O criterio WHO e mais sensiivel a picos diurnos; o WMO captura melhor o estresse termico noturno cumulativo, mais relevante para idosos.
+  <strong>Critérios WHO vs. WMO vs. INMET:</strong> WHO usa <em>Tmax</em> acima do P90 suavizado por dia do ano por ≥ 3 dias. WMO exige <em>Tmax</em> e <em>Tmin</em> acima dos respectivos P90 por ≥ 5 dias, capturando também o estresse térmico noturno. INMET usa <em>Tmax</em> acima da média histórica + 5 °C por ≥ 5 dias. A concordância entre os métodos ajuda a avaliar a robustez da classificação dos eventos.
 </div>
 ```
 
-## `strategy = "threshold_exceedance"` no `sus_climate_aggregate()`
+Para empregar os métodos UTCI, WBGT ou HI, calcule primeiro os índices bioclimáticos com `sus_climate_compute_indicators()` mantendo as variáveis de origem (`keep_source_vars = TRUE`), pois os métodos WHO, WMO, INMET e EHF precisam das colunas de temperatura do ar; sem `keep_source_vars = TRUE`, `sus_climate_compute_heatwaves()` interrompe com erro pedindo essa opção.
 
-A estrategia `"threshold_exceedance"` realiza um join temporal entre o dataset de saude e o `$daily_flag` retornado por `sus_climate_compute_heatwaves()`. As variaveis `hw_who_flag` e `hw_wmo_flag` sao adicionadas ao dataset diario de mortalidade, permitindo que o usuario use diretamente essas bandeiras como covariavel binaria em modelos GLM, modelos de regressao de Poisson com efeitos fixos de dia da semana e termos de Fourier para sazonalidade, ou como variavel de estratificacao em estudos case-crossover.
+```{r indicadores-ec03, eval=FALSE}
+df_ind <- sus_climate_compute_indicators(
+  df               = df_clima,
+  indicators       = c("utci", "wbgt", "hi"),
+  keep_source_vars = TRUE,
+  lang             = "pt"
+)
 
-# Output Esperado
+df_clima_hw2 <- sus_climate_compute_heatwaves(
+  df             = df_ind,
+  method         = c("WHO", "UTCI", "WBGT", "HI"),
+  baseline_start = "2001-01-01",
+  baseline_end   = "2010-12-31",
+  lang           = "pt"
+)
+```
 
-Apos a execucao do pipeline, `df_final` e um objeto `climasus_df` com as seguintes colunas principais:
+## `sus_climate_plot_heatwaves()` — visualização
 
-| Coluna | Tipo | Descricao |
+A função recebe o objeto retornado por `sus_climate_compute_heatwaves()` no argumento `hw_result` (não `df`) e gera gráficos dos tipos `"timeline"`, `"calendar"`, `"intensity"` ou `"trend"`. Os filtros opcionais são `station_code`, `method` e `year`; `interactive = FALSE` retorna um objeto `ggplot2` e `interactive = TRUE` (padrão) retorna um gráfico `plotly`. O idioma é controlado por `lang` (o padrão de `sus_climate_plot_heatwaves()` é `"en"`; use `lang = "pt"`). `save_plot` salva o gráfico em `.html` (interativo) ou `.png` (estático, 10 × 6 polegadas, 300 dpi). Se nenhum evento restar após os filtros, a função avisa e retorna `NULL`.
+
+## `sus_climate_aggregate()` com `threshold_exceedance` e `window_days = 3`
+
+A estratégia `"threshold_exceedance"` conta, para cada data de saúde $t$ e município, quantos dias da janela retroativa $[t - \text{window\_days}, t]$ apresentam a variável climática acima (ou abaixo) de `threshold_value`. Com `window_days = 3`, a janela cobre 4 dias (o dia do óbito e os três dias anteriores), com `min_obs = 0.7` exigindo pelo menos 70% de dias válidos. As colunas geradas seguem o padrão `nexc<W>_<gt|lt><limiar>_<var>` (contagem de dias) e `pexc<W>_<gt|lt><limiar>_<var>` (proporção de dias válidos), por exemplo `nexc3_gt32_tair_max_c` e `pexc3_gt32_tair_max_c`; as colunas do dia exato (`tair_max_c`, `tair_min_c`) também são acrescentadas. Não existe o argumento `group_by`; a associação é feita por município e a faixa etária é preservada.
+
+**Diferença importante em relação às bandeiras de onda de calor:** `threshold_exceedance` com um limiar fixo (32 °C) conta dias acima desse limiar, mas não aplica o critério de dias consecutivos nem os percentis suavizados por dia do ano de `sus_climate_compute_heatwaves()`. Para usar diretamente as bandeiras `hw_who`, `hw_wmo` ou `hw_inmet` de `$daily`, é necessário vinculá-las ao município pela estação mais próxima — a mesma regra de associação espacial usada por `sus_climate_aggregate()` — e então agregar ao nível município–data; essa junção não é feita automaticamente pela função de agregação climática. Neste tutorial, as duas abordagens são mantidas em paralelo: o objeto `df_clima_hw` caracteriza os eventos e fornece as bandeiras por estação, enquanto `df_final` traz a contagem de dias acima do limiar como indicador contínuo de exposição.
+
+# Output esperado
+
+Após a execução do pipeline, `df_final` é um objeto `climasus_df` com as seguintes colunas principais:
+
+| Coluna | Tipo | Descrição |
 |--------|------|-----------|
-| `date` | Date | Data do obito (resolucao diaria) |
-| `age_group` | factor | Faixa etaria dos idosos (65–74, 75–84, 85+) |
-| `n_deaths` | integer | Contagem diaria de obitos cardiovasculares |
-| `hw_who_flag` | integer | Bandeira diaria de onda de calor (criterio WHO) |
-| `hw_wmo_flag` | integer | Bandeira diaria de onda de calor (criterio WMO) |
-| `tair_max_c` | double | Temperatura maxima diaria (°C) |
-| `tair_min_c` | double | Temperatura minima diaria (°C) |
+| `date` | Date | Data do óbito (resolução diária) |
+| `code_muni` | character | Código IBGE do município (6 dígitos) |
+| `name_muni`, `abbrev_state` | character | Nome do município e sigla da UF |
+| `age_group` | factor | Faixa etária dos idosos (`65-74`, `75-84`, `85+`) |
+| `n_obitos` | integer | Contagem diária de óbitos cardiovasculares |
+| `tair_max_c`, `tair_min_c` | double | Temperatura máxima/mínima diária (°C) |
+| `nexc3_gt32_tair_max_c` | double | Número de dias com `tair_max_c` > 32 °C na janela $[t-3, t]$ |
+| `pexc3_gt32_tair_max_c` | double | Proporção de dias válidos acima de 32 °C na janela |
+
+Além de `df_final`, o objeto `df_clima_hw` retorna:
+
+| Elemento | Colunas principais |
+|----------|--------------------|
+| `df_clima_hw$events` | `event_id`, `station_code`, `method`, `start_date`, `end_date`, `duration_days`, `temp_mean`, `temp_peak`, `anomaly_mean`, `anomaly_cumulative`, `severity_index`, `intensity_class` |
+| `df_clima_hw$daily` | `station_code`, `date_day`, variáveis diárias e bandeiras lógicas `hw_who`, `hw_wmo`, `hw_inmet`, `hw_any` |
+| `df_clima_hw$summary` | `year`, `station_code`, `method`, `n_events`, `total_days_hw`, `mean_duration`, `max_duration`, `mean_intensity`, `max_intensity`, `mean_anomaly`, `severity_total` |
 
 ```{=html}
 <div class="callout callout-tip">
-  <strong>Explorando os eventos detectados:</strong> Use <code>df_clima_hw$events</code> para obter a lista de todas as ondas de calor detectadas, com data de inicio, fim, duracao e intensidade. Use <code>df_clima_hw$annual_summary</code> para o resumo por ano.
+  <strong>Explorando os eventos detectados:</strong> use <code>df_clima_hw$events</code> para listar os eventos detectados (data de início, fim, duração, intensidade) e <code>df_clima_hw$summary</code> para o resumo anual por estação e método. As funções auxiliares <code>hw_get_events()</code>, <code>hw_count_by_year()</code> e <code>hw_active_days()</code> facilitam a inspeção.
 </div>
 ```
 
-# Proximos Passos
+# Limitações e cuidados de interpretação
 
-Com o dataset diario integrado, as analises estatisticas subsequentes mais utilizadas na literatura sao:
+- **Base de referência curta.** A base 2001–2010 tem 10 anos, abaixo dos 30 anos recomendados pela WMO; estações diferentes podem ter períodos disponíveis distintos, e a rede de estações automáticas mudou ao longo do tempo. Avalie sensibilidade a períodos de referência alternativos (por exemplo, 2001–2015, se os dados estiverem disponíveis) e não compare percentis entre estações sem verificar a cobertura.
+- **Exposição ecológica e urbana.** A estação mais próxima do centroide municipal não representa a ilha de calor intraurbana nem a exposição residencial individual; em São Paulo, a estação de referência pode estar em área mais ventilada que bairros densamente urbanizados.
+- **Desfecho amplo.** O grupo I00–I99 inclui doenças crônicas e códigos mal definidos. Avalie subgrupos (isquêmico, cerebrovascular, insuficiência cardíaca) e a fração de óbitos com causa mal definida.
+- **Confundidores.** Poluição do ar (ozônio, PM2,5), umidade, sazonalidade, feriados, acesso hospitalar, vulnerabilidade socioeconômica e deslocamento de mortalidade (*harvesting*) não são controlados pelo pipeline. A associação é ecológica e não deve ser interpretada como causal.
+- **Definição de exposição.** A contagem de dias acima de 32 °C não é equivalente às bandeiras WHO/WMO/INMET; se o objetivo for estimar o efeito específico de ondas de calor, vincule as bandeiras de `$daily` ao município ou modele diretamente o evento com controle de confundidores.
+- **Grade diária.** `complete_dates = TRUE` não cria municípios sem nenhum óbito a menos que informados no filtro/importação e pode gerar milhões de linhas; monitore a memória.
 
-- **Modelagem de series temporais com DLNM**: estimar a funcao de resposta-exposicao temperatura-mortalidade com distribuicao de lag de 0 a 10 dias, controlando por sazonalidade (Fourier), tendencia linear e dia da semana. Consulte o tutorial [Modelagem DLNM](mod-01-dlnm.html).
-- **Analise de mortalidade atribuivel**: estimar o numero absoluto de mortes atribuiveis ao calor extremo e a ondas de calor especificas, com intervalos de incerteza por bootstrapping. Consulte o tutorial [Mortalidade Atribuivel](mod-02-atribuivel.html).
-- **Estudo case-crossover**: design epidemiologico adequado para estimar o efeito de exposicoes agudas (como ondas de calor) sobre desfechos raros, controlando automaticamente por confundidores de periodo longo.
+# Próximos passos
 
-# Referencias
+Com o dataset diário integrado, as análises estatísticas subsequentes mais utilizadas na literatura são:
 
-Gasparrini, A., Guo, Y., Sera, F., et al. (2017). Projections of temperature-related excess mortality under climate change scenarios. *Lancet Planetary Health*, 1(9), e360–e367.
+- **Modelagem de séries temporais com DLNM**: estimar a função de exposição-resposta temperatura–mortalidade com defasagem de 0 a 10 dias, controlando por sazonalidade (termos de Fourier), tendência e dia da semana. Consulte o tutorial [Modelagem DLNM](mod-01-dlnm.html).
+- **Análise de mortalidade atribuível**: estimar o número absoluto de mortes atribuíveis ao calor extremo e a ondas de calor específicas, com intervalos de incerteza por *bootstrap*. Consulte o tutorial [Mortalidade Atribuível](mod-02-atribuivel.html).
+- **Estudo caso-crossover**: desenho adequado para exposições agudas como ondas de calor, controlando automaticamente por confundidores de período longo. Consulte o tutorial [Análise Case-Crossover e ITS](mod-03-crossover-its.html).
 
-Vicedo-Cabrera, A. M., Scovronick, N., Sera, F., et al. (2021). The burden of heat-related mortality attributable to recent human-induced climate change. *Nature Climate Change*, 11, 492–500.
+# Referências
 
-Marengo, J. A., Camargo, A. P., Alves, L. M., et al. (2020). Trends in extreme rainfall and hydrogeometeorological disasters in the Metropolitan Area of Sao Paulo: a review. *Climatic Change*, 161, 225–240.
+Brasil, Ministério da Saúde (2022). *SIM — Sistema de Informações sobre Mortalidade*. Brasília: DATASUS. Disponível em: https://datasus.saude.gov.br/
+
+Bröde, P., Fiala, D., Błażejczyk, K., et al. (2012). Deriving the operational procedure for the Universal Thermal Climate Index (UTCI). *International Journal of Biometeorology*, 56(3), 481–494.
+
+Gasparrini, A., Guo, Y., Hashizume, M., et al. (2015). Mortality risk attributable to high and low ambient temperature: a multicountry observational study. *The Lancet*, 386(9991), 369–375.
+
+Gasparrini, A., Guo, Y., Sera, F., et al. (2017). Projections of temperature-related excess mortality under climate change scenarios. *The Lancet Planetary Health*, 1(9), e360–e367.
+
+INMET (2009). *Normais Climatológicas do Brasil 1961–1990*. Brasília: Instituto Nacional de Meteorologia.
 
 Nairn, J. R., & Fawcett, R. J. B. (2015). The excess heat factor: a metric for heatwave intensity and its use in classifying heatwave severity. *International Journal of Environmental Research and Public Health*, 12(1), 227–253.
 
-Brasil, Ministerio da Saude (2022). *SIM — Sistema de Informacoes sobre Mortalidade*. Brasilia: DATASUS. Disponivel em: https://datasus.saude.gov.br/
+Perkins, S. E., & Alexander, L. V. (2013). On the measurement of heat waves. *Journal of Climate*, 26(13), 4500–4517.
+
+Vicedo-Cabrera, A. M., Scovronick, N., Sera, F., et al. (2021). The burden of heat-related mortality attributable to recent human-induced climate change. *Nature Climate Change*, 11, 492–500.
+
+WMO & WHO (2015). *Heatwaves and Health: Guidance on Warning-System Development*. Geneva: World Meteorological Organization and World Health Organization.
 
 ---
 
 ```{=html}
-<p><a href="ec-02-dengue-clima.html">&larr; Estudo 2</a> &nbsp;|&nbsp; <a href="ec-04-hospitalizacoes-frio.html">Proximo: Estudo 4 &rarr;</a></p>
+<p><a href="ec-02-dengue-clima.html">&larr; Estudo 2</a> &nbsp;|&nbsp; <a href="tutorial_estudos_casos.html">Hub de Estudos de Caso</a> &nbsp;|&nbsp; <a href="ec-04-hospitalizacoes-frio.html">Próximo: Estudo 4 &rarr;</a></p>
 ```
 
 ---

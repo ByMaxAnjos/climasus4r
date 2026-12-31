@@ -287,14 +287,14 @@ sus_mod_plot_spatial_moran <- function(
 
   local_df <- x$local
 
-  # Ensure code_muni types align for merge
-  municipalities[["code_muni"]] <- as.character(municipalities[["code_muni"]])
-  local_df[["code_muni"]]       <- as.character(local_df[["code_muni"]])
+  # 6-digit (DATASUS) and 7-digit (geobr) codes name the same municipality
+  municipalities[["code_muni"]] <- .muni_key(municipalities[["code_muni"]])
+  local_df[["code_muni"]]       <- .muni_key(local_df[["code_muni"]])
 
   n_unmatched <- sum(!local_df[["code_muni"]] %in% municipalities[["code_muni"]])
   if (n_unmatched > 0L) {
     cli::cli_alert_warning(
-      glue::glue(.pml("warn_unmatched", lang), n_unmatched = n_unmatched)
+      gsub("{n_unmatched}", n_unmatched, .pml("warn_unmatched", lang), fixed = TRUE)
     )
   }
 

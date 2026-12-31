@@ -41,9 +41,9 @@ utils::globalVariables(c(
 #'   forms: a single year (`2023`), a range (`2020:2024`), or an explicit
 #'   vector (`c(2015, 2020, 2024)`). `c(2020, 2024)` means exactly those two
 #'   years, **not** the range 2020-2024; use `2020:2024` for a range. Valid
-#'   values are 1885 to the current year; `NA`, non-numeric input (e.g.
+#'   values are 1885 to 2025 in the published release; `NA`, non-numeric input (e.g.
 #'   `"2023"`) or out-of-range values raise an error. If `NULL` (default),
-#'   the previous and the current year are kept. The whole dataset is
+#'   the last two published years (2024–2025) are kept. The whole dataset is
 #'   downloaded regardless; `years` only filters it.
 #'
 #' @param uf Character vector of two-letter state codes: one (`"RN"`) or
@@ -61,8 +61,9 @@ utils::globalVariables(c(
 #'   observations into totals. One of:
 #'   \itemize{
 #'     \item `"day"` (default): Daily rainfall totals (`sum(rain_mm)`)
-#'     \item `"month"`: Monthly rainfall totals
-#'     \item `"year"`: Annual rainfall totals
+#'     \item `"week"`, `"epiweek"`, `"month"`, `"bimonth"`, `"quarter"`,
+#'       `"season"`, `"halfyear"`, `"year"` or multiples such as `"5 days"`:
+#'       totals of each period, dated by its first day
 #'     \item `"none"`: Return raw observations at original resolution
 #'   }
 #'   When `"none"`, `rainfall_mm` reflects the raw measurement interval
@@ -239,24 +240,29 @@ sus_climate_uniplu <- function(
   # ============================================================================
 
   # --- years ------------------------------------------------------------------
-  current_year <- as.integer(format(Sys.Date(), "%Y"))
+  # The published UNIPLU-BR release covers 1885-2025. Do not accept a newer
+  # calendar year and then silently return an incomplete time series.
+  latest_dataset_year <- 2025L
   if (!is.null(years)) {
     if (!is.numeric(years) || any(is.na(years))) {
       cli::cli_abort("{.arg years} must be a numeric vector without NA values.")
     }
-    years <- as.integer(years)
-    invalid_years <- years[years < 1885L | years > current_year]
+    if (any(years != as.integer(years))) {
+      cli::cli_abort("{.arg years} must contain whole years.")
+    }
+    years <- sort(unique(as.integer(years)))
+    invalid_years <- years[years < 1885L | years > latest_dataset_year]
     if (length(invalid_years) > 0) {
       cli::cli_abort(
         c(
           "Invalid values in {.arg years}.",
-          "x" = "Years must be between 1885 and {current_year}.",
+          "x" = "Years must be between 1885 and {latest_dataset_year} in the published UNIPLU-BR release.",
           "i" = "Invalid: {paste(invalid_years, collapse = ', ')}"
         )
       )
     }
   } else {
-    years <- (current_year - 1L):current_year
+    years <- (latest_dataset_year - 1L):latest_dataset_year
     if (verbose)
       cli::cli_alert_info(
         "{.arg years} not supplied \u2013 defaulting to {paste(years, collapse = '-')}."
@@ -313,13 +319,7 @@ sus_climate_uniplu <- function(
   }
 
   # --- aggregate_to -----------------------------------------------------------
-  valid_agg <- c("none", "day", "month", "year")
-  if (!is.character(aggregate_to) || length(aggregate_to) != 1L ||
-      !aggregate_to %in% valid_agg) {
-    cli::cli_abort(
-      "{.arg aggregate_to} must be one of: {paste(valid_agg, collapse = ', ')}."
-    )
-  }
+  if (!identical(aggregate_to, "none")) .check_time_unit(aggregate_to, "hour", lang)
 
   # --- use_cache / cache_dir --------------------------------------------------
   if (!is.logical(use_cache) || length(use_cache) != 1L || is.na(use_cache)) {
@@ -402,26 +402,39 @@ sus_climate_uniplu <- function(
       cli::cli_alert_info(msg$download_start)
     }
 
-    zip_url  <- paste0(
-      "https://zenodo.org/records/18883358/files/",
-      "Brazilian%20Unified%20Rainfall%20Dataset%20(1885%20-%202025).zip",
-      "?download=1"
-    )
-    zip_dest <- tempfile(fileext = ".zip")
+    zip_name <- "Brazilian Unified Rainfall Dataset (1885 - 2025).zip"
+    zip_urls <- .uniplu_zenodo_download_urls("18883358", zip_name)
+    zip_url  <- zip_urls[1L]
+    zip_dest <- tempfile(tmpdir = uniplu_dir, fileext = ".zip")
     on.exit(if (file.exists(zip_dest)) unlink(zip_dest), add = TRUE)
 
     old_timeout <- getOption("timeout")
     options(timeout = max(7200L, old_timeout))
     on.exit(options(timeout = old_timeout), add = TRUE)
 
-    dl_ok <- .uniplu_download_robust(zip_url, zip_dest, verbose = verbose)
+    dl_ok <- FALSE
+    for (candidate_url in zip_urls) {
+      dl_ok <- .uniplu_download_robust(candidate_url, zip_dest, verbose = verbose)
+      if (isTRUE(dl_ok)) {
+        zip_url <- candidate_url
+        break
+      }
+      # A different Zenodo file endpoint can work when one returns 403/404.
+      if (!is.character(dl_ok) ||
+          !grepl("HTTP (403|404) ", dl_ok, perl = TRUE)) break
+    }
     if (!isTRUE(dl_ok)) {
+      download_hint <- if (is.character(dl_ok) && grepl("HTTP 403", dl_ok, fixed = TRUE)) {
+        "Zenodo denied every public file endpoint. This is an access/server response, not a timeout; check whether the record opens in a browser or whether the network is blocking Zenodo."
+      } else {
+        "Check your internet connection and try again."
+      }
       cli::cli_abort(
         c(
           "Failed to download UNIPLU-BR from Zenodo.",
           "x" = if (is.character(dl_ok)) dl_ok else "All download methods failed.",
-          "i" = "Check your internet connection and try again.",
-          "i" = "URL: {zip_url}"
+          "i" = download_hint,
+          "i" = "Tried Zenodo file endpoints for: {zip_name}"
         )
       )
     }
@@ -429,7 +442,9 @@ sus_climate_uniplu <- function(
     if (verbose) cli::cli_alert_info(msg$download_done)
 
     # Extract the two parquet files
-    tmp_dir <- tempfile()
+    # Keep extraction on the cache filesystem so the large Parquet files can be
+    # moved into place without a second full-size copy.
+    tmp_dir <- tempfile(pattern = ".uniplu_extract_", tmpdir = uniplu_dir)
     dir.create(tmp_dir)
     on.exit(unlink(tmp_dir, recursive = TRUE), add = TRUE)
 
@@ -463,8 +478,24 @@ sus_climate_uniplu <- function(
       )
     }
 
-    file.copy(found_info[1L], info_parquet, overwrite = TRUE)
-    file.copy(found_data[1L], data_parquet, overwrite = TRUE)
+    rlang::check_installed("arrow", reason = "to validate UNIPLU-BR Parquet files")
+    tryCatch({
+      arrow::open_dataset(found_info[1L], format = "parquet")
+      arrow::open_dataset(found_data[1L], format = "parquet")
+    }, error = function(e) {
+      cli::cli_abort(c(
+        "Extracted UNIPLU-BR Parquet files are not readable.",
+        "x" = conditionMessage(e)
+      ))
+    })
+
+    unlink(c(info_parquet, data_parquet))
+    moved_info <- file.rename(found_info[1L], info_parquet)
+    moved_data <- file.rename(found_data[1L], data_parquet)
+    if (!moved_info || !moved_data) {
+      unlink(c(info_parquet, data_parquet))
+      cli::cli_abort("Could not move extracted UNIPLU-BR Parquet files into the cache.")
+    }
 
     if (verbose)
       cli::cli_alert_success(glue::glue(msg$extract_done, dir = uniplu_dir))
@@ -478,8 +509,22 @@ sus_climate_uniplu <- function(
   # ============================================================================
   rlang::check_installed("arrow", reason = "to read UNIPLU-BR Parquet files")
 
-  tbl_info <- arrow::read_parquet(info_parquet) |> dplyr::collect()
-  tbl_data <- arrow::read_parquet(data_parquet) |> dplyr::collect()
+  # Read/filter the small station table first. Keep the observation table lazy
+  # until Arrow has restricted it to the requested years and stations; the full
+  # national table is hundreds of millions of rows and should never be collected
+  # into R just to discard nearly all of it afterward.
+  tbl_info <- arrow::read_parquet(info_parquet, as_data_frame = TRUE)
+  tbl_info$state <- toupper(trimws(tbl_info$state))
+  if (!is.null(uf)) tbl_info <- dplyr::filter(tbl_info, .data$state %in% uf)
+  if (!is.null(network)) tbl_info <- dplyr::filter(tbl_info, .data$network %in% network)
+  if (nrow(tbl_info) == 0L) {
+    cli::cli_abort("No UNIPLU-BR stations match the requested UF and network filters.")
+  }
+  tbl_data <- .uniplu_read_observations(
+    data_parquet,
+    station_codes = tbl_info$gauge_code,
+    years = years
+  )
 
   # ============================================================================
   # JOIN + STANDARDIZE COLUMNS
@@ -563,42 +608,13 @@ sus_climate_uniplu <- function(
     group_cols <- c("station_code", "station_name", "uf",
                     "latitude", "longitude", "altitude", "network")
 
-    result <- switch(
-      aggregate_to,
-      "day" = {
-        result |>
-          dplyr::mutate(date = as.Date(.data$date)) |>
-          dplyr::summarise(
-            rainfall_mm = sum(.data$rainfall_mm, na.rm = TRUE),
-            .by         = c(group_cols, "date")
-          ) |>
-          dplyr::mutate(date = as.POSIXct(.data$date))
-      },
-      "month" = {
-        result |>
-          dplyr::mutate(
-            year  = as.integer(format(.data$date, "%Y")),
-            month = as.integer(format(.data$date, "%m")),
-            date  = as.Date(paste(.data$year, .data$month, "01", sep = "-"))
-          ) |>
-          dplyr::summarise(
-            rainfall_mm = sum(.data$rainfall_mm, na.rm = TRUE),
-            .by         = c(group_cols, "date")
-          ) |>
-          dplyr::mutate(date = as.POSIXct(.data$date))
-      },
-      "year" = {
-        result |>
-          dplyr::mutate(
-            date = as.Date(paste(format(.data$date, "%Y"), "01", "01", sep = "-"))
-          ) |>
-          dplyr::summarise(
-            rainfall_mm = sum(.data$rainfall_mm, na.rm = TRUE),
-            .by         = c(group_cols, "date")
-          ) |>
-          dplyr::mutate(date = as.POSIXct(.data$date))
-      }
-    )
+    result <- result |>
+      dplyr::mutate(date = .period_start(as.Date(.data$date), aggregate_to)) |>
+      dplyr::summarise(
+        rainfall_mm = sum(.data$rainfall_mm, na.rm = TRUE),
+        .by         = c(group_cols, "date")
+      ) |>
+      dplyr::mutate(date = as.POSIXct(.data$date))
   }
 
   result <- dplyr::arrange(result, .data$station_code, .data$date)
@@ -658,6 +674,88 @@ sus_climate_uniplu <- function(
 }
 
 # ==============================================================================
+# INTERNAL: UNIPLU selection and Zenodo URL helpers
+# ==============================================================================
+
+#' Read only requested station-years from the large observation Parquet
+#' @keywords internal
+#' @noRd
+.uniplu_read_observations <- function(path, station_codes, years) {
+  station_codes <- unique(station_codes)
+  years <- sort(unique(as.integer(years)))
+  if (length(station_codes) == 0L || length(years) == 0L) {
+    return(data.frame(gauge_code = character(), datetime = as.POSIXct(character()),
+                      rain_mm = numeric()))
+  }
+
+  from <- as.POSIXct(sprintf("%04d-01-01 00:00:00", min(years)), tz = "UTC")
+  until <- as.POSIXct(sprintf("%04d-01-01 00:00:00", max(years) + 1L), tz = "UTC")
+  out <- arrow::open_dataset(path, format = "parquet") |>
+    dplyr::select("gauge_code", "datetime", "rain_mm") |>
+    dplyr::filter(
+      .data$gauge_code %in% station_codes,
+      .data$datetime >= from,
+      .data$datetime < until
+    ) |>
+    dplyr::collect()
+
+  # Keep exact non-consecutive year requests after the range predicate above.
+  out_year <- as.integer(format(out$datetime, "%Y"))
+  out[out_year %in% years, , drop = FALSE]
+}
+
+#' Resolve public file URLs from Zenodo record metadata, with stable fallbacks
+#' @keywords internal
+#' @noRd
+.uniplu_zenodo_download_urls <- function(record_id, filename) {
+  encoded <- utils::URLencode(filename, reserved = TRUE)
+  file_api <- paste0("https://zenodo.org/api/records/", record_id,
+                     "/files/", encoded)
+  record_file <- paste0("https://zenodo.org/records/", record_id,
+                        "/files/", encoded)
+
+  urls <- character()
+  if (requireNamespace("httr2", quietly = TRUE)) {
+    tryCatch({
+      resp <- httr2::request(paste0("https://zenodo.org/api/records/", record_id)) |>
+        httr2::req_headers(
+          "User-Agent" = "climasus4r/1.0 (+https://github.com/ByMaxAnjos/climasus4r)",
+          "Accept" = "application/json"
+        ) |>
+        httr2::req_timeout(30) |>
+        httr2::req_error(is_error = function(resp) FALSE) |>
+        httr2::req_perform()
+      if (httr2::resp_status(resp) == 200L) {
+        metadata <- httr2::resp_body_json(resp, simplifyVector = FALSE)
+        files <- metadata$files %||% list()
+        matching <- Filter(function(x) {
+          key <- x$key %||% x$filename %||% ""
+          identical(key, filename)
+        }, files)
+        if (length(matching) > 0L) {
+          links <- matching[[1L]]$links %||% list()
+          for (key in c("download", "content", "self")) {
+            value <- links[[key]]
+            if (is.character(value) && length(value) == 1L && nzchar(value)) {
+              urls <- c(urls, value)
+              if (key == "self" && !grepl("/content(?:\\?.*)?$", value))
+                urls <- c(urls, paste0(sub("\\?.*$", "", value), "/content"))
+            }
+          }
+        }
+      }
+    }, error = function(e) NULL)
+  }
+
+  unique(c(
+    urls,
+    paste0(file_api, "/content"),
+    paste0(record_file, "?download=1"),
+    record_file
+  ))
+}
+
+# ==============================================================================
 # INTERNAL: .uniplu_download_robust()
 # ==============================================================================
 
@@ -671,11 +769,7 @@ sus_climate_uniplu <- function(
 #' @noRd
 .uniplu_download_robust <- function(url, dest, max_retries = 3L, verbose = FALSE) {
 
-  ua <- paste0(
-    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) ",
-    "AppleWebKit/537.36 (KHTML, like Gecko) ",
-    "Chrome/124.0.0.0 Safari/537.36"
-  )
+  ua <- "climasus4r/1.0 (+https://github.com/ByMaxAnjos/climasus4r)"
 
   tmp        <- paste0(dest, ".tmp")
   on.exit(if (file.exists(tmp)) unlink(tmp), add = TRUE)
@@ -689,6 +783,7 @@ sus_climate_uniplu <- function(
           "Accept"     = "application/zip, application/octet-stream, */*"
         ) |>
         httr2::req_timeout(7200) |>
+        httr2::req_error(is_error = function(resp) FALSE) |>
         httr2::req_retry(
           max_tries    = max_retries,
           backoff      = ~ 2 ^ .x,

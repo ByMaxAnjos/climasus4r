@@ -137,8 +137,10 @@ message("   linhas de entrada: ", format(n_antes, big.mark = "."))
 # =============================================================================
 # sus_spatial_join() detecta a coluna geografica (join_col = NULL -> auto),
 # baixa as geometrias municipais do geobr (com cache em ~/.climasus4r_cache/
-# spatial) e devolve um objeto sf em stage = "spatial". Aqui usamos level =
-# "munic", o nivel administrativo padrao. Protegemos sf/geobr/rede com tryCatch.
+# spatial) e devolve um objeto sf em stage = "spatial" quando sf_object = TRUE
+# (o padrao, sf_object = FALSE, devolve climasus_df com a coluna de geometria).
+# Aqui usamos level = "munic", o nivel administrativo padrao. Protegemos
+# sf/geobr/rede com tryCatch.
 message(">> Bloco 2: sus_spatial_join() ao nivel municipal (geobr)...")
 
 caso_espacial <- tryCatch({
@@ -159,7 +161,8 @@ caso_espacial <- tryCatch({
     lang      = "pt",
     use_cache = TRUE,         # reaproveita geometrias ja baixadas
     cache_dir = "~/.climasus4r_cache/spatial",
-    verbose   = TRUE
+    verbose   = TRUE,
+    sf_object = TRUE          # objeto sf (classe sf) para mapas e encadeamento
   )
 }, error = function(e) {
   message("   sus_spatial_join indisponivel: ", conditionMessage(e)); NULL
@@ -196,6 +199,7 @@ caso_clima_demo <- tryCatch({
     type_out    = NULL,                      # herda o type do grid
     lang        = "pt",
     verbose     = TRUE
+    # lag_days = 21 geraria <var>_lag0 ... <var>_lag21 para DLNM
   )
 }, error = function(e) {
   message("   sus_grid_join (demo) pulado: ", conditionMessage(e)); NULL

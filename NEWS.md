@@ -1,3 +1,74 @@
+# climasus4r 1.1.0
+
+## Modelling functions: results change
+
+All `sus_mod_*` functions were compared with independent calculations and simulated data.
+Most could return wrong numbers without any message. **Run again any analysis made with an
+earlier version.** The main changes:
+
+* `sus_mod_af()`: each day was given the RR of another day. It now uses the backward
+  attributable risk of Gasparrini & Leone (2014) and takes seconds instead of hours.
+* `sus_mod_excess()`: `"spline"` could not predict outside the control period; intervals of
+  totals and z-scores corrected.
+* `sus_mod_dlnm()`: missing counts are no longer zeros; absent dates and residual
+  autocorrelation are always announced.
+* `sus_mod_spacetime_bayes()`: `offset` was ignored in every fit; interactions II-IV and
+  `"ar1"` now work. `sus_mod_spacetime_predict()` uses the interaction and the right forecast.
+* `sus_mod_spatial_moran()`, `sus_mod_spatial_reg()`, `sus_mod_spatial_bayes()`: data are matched
+  to `W` by municipality code, not by position.
+* `sus_mod_spatial_moran()`: local p-values are permutation ranks, valid for skewed outcomes.
+* `sus_mod_spatial_reg()`: total and indirect impacts corrected for styles other than `"W"`.
+* `sus_mod_spatial_scan()`: distances in metres instead of degrees.
+* `sus_mod_spatial_bayes()`: 100,000 iterations by default (was 10,000).
+* `sus_mod_pool()`, `sus_mod_metaregression()`: cities must share the same basis (`knots`);
+  otherwise an error suggests one. The metaregression p-value is a small-sample F test.
+* `sus_mod_casecrossover()`: the default `stratum` is `"month_dow"` (same weekday, month and
+  year; was `"month"`). Lags follow the calendar.
+* `sus_mod_burden()`, `sus_mod_sensitivity()`, `sus_mod_its()`, `sus_mod_ml()`,
+  `sus_mod_vulnerability_index()`: several corrections, see the help pages.
+* `sus_mod_swot()` is now marked as experimental.
+* `sus_climate_aggregate()`: accepts municipality grids (`sus_grid_*()`); missing days are `NA`,
+  not 0 mm; periods with less than `min_obs` of the days are `NA`; `"moving_window"` adds up
+  rainfall; `"seasonal"` is the last complete season before the event.
+
+## Other changes
+
+* `sus_spatial_join()` gains `sf_object`: `TRUE` returns an `sf` object. The default returns a
+  `climasus_df` with the geometry column, for every `level`. Also fixes the warning
+  "spatial = FALSE but object has geometry data".
+* `sus_grid_brdwgd()` now reaches 2025: the default `source = "auto"` keeps the fast
+  Zenodo v3.2.3 Parquet path for years through 2023 and uses the complete BR-DWGD
+  v3.2.4 annual NetCDF grid (2024-2025, and any earlier year requested with them)
+  for 2024+. New `source = "zenodo"` / `"grid"` force either path.
+* New `time_unit` in `sus_grid_brdwgd()`, `sus_grid_era5()`, `sus_grid_chirps()`,
+  `sus_grid_fires()`, `sus_grid_pdsi()`, `sus_grid_pollution_cams()`,
+  `sus_grid_pollution_ghap()`, `sus_grid_pollution_merra2()` and `sus_climate_inmet()`:
+  `"week"`, `"epiweek"`, `"month"`, `"quarter"`, `"season"`, `"year"`, `"5 days"`, etc.,
+  as in `sus_data_aggregate()`. `sus_climate_uniplu(aggregate_to =)` takes the same values.
+* Fixed in `sus_climate_aggregate()`: `time_unit = "season"` split December from January
+  and lost the `date` column, and `"quarter"`, `"bimonth"` or `"halfyear"` silently
+  returned daily values.
+* `sus_grid_chirps()`, `sus_grid_fires()`, `sus_grid_pdsi()`, `sus_grid_pollution_cams()`,
+  `sus_grid_pollution_merra2()` and `sus_grid_prodes()` gain `parallel` and `workers`
+  (default sequential).
+* `municipalities` in `sus_grid_chirps()`, `era5()`, `fires()`, `pdsi()`, `pollution_merra2()`,
+  `prodes()` and `smvi()` also accepts the health data itself (data.frame, `climasus_df`, lazy
+  Arrow/DuckDB table or the output of `sus_spatial_join()`), so `geobr` is not needed.
+* Fix: `sus_grid_pollution_ghap()` could take a non-municipality column (e.g. the notification
+  week) from SINAN data as the municipality code.
+* `sus_climate_uniplu()` resolves the Zenodo file link from record metadata and tries public
+  download endpoints after 403/404 responses. It extracts on the cache filesystem and filters
+  station/year rows in Arrow before collecting, reducing extra I/O and peak R memory. Years after
+  the published 2025 release now error instead of silently returning an incomplete request.
+* Fix: `sus_grid_chirps()` could not download anything, as CHC moved CHIRPS to
+  `products/CHIRPS/v2.0/`. Failed downloads are now retried and reported in one warning (also in
+  `sus_meta(x, "user")$missing_dates`), and incomplete months are no longer kept in the Parquet cache
+  (issue #4).
+* `sus_grid_chirps()` reads only the window of the municipalities (or `raster_area`) from the
+  server, instead of downloading global files.
+* `sus_grid_chirps()` gains `version = "3.0"` (daily and monthly), as CHC produces CHIRPS 2.0
+  through 2026 only. The default is still `"2.0"`.
+
 # climasus4r 1.0.1
 
 * Documentation: English `CONTRIBUTING.md` and `CODE_OF_CONDUCT.md`, code comments of the English

@@ -37,13 +37,17 @@ to predict, e.g. \code{"n_obitos"}. Errors if absent or non-numeric. For
 
 \item{feature_cols}{Character vector or \code{NULL} (default). Predictor columns,
 e.g. \code{c("tair_max_c", "rh_mean_porc")}. All must exist and be numeric
-(error otherwise; encode factors beforehand). \code{NULL} uses every numeric
-column except \code{outcome_col} and \code{id_col}.}
+(error otherwise; encode factors beforehand), and none may be the outcome.
+\code{NULL} uses every numeric column except \code{outcome_col} and \code{id_col},
+\strong{including} numeric codes and other counts derived from the same events:
+list the columns explicitly if there are any.}
 
 \item{id_col}{Character scalar or \code{NULL} (default). Group identifier (e.g.
 \code{"name_muni"}) enabling \strong{group-aware CV}: all rows of a group fall in the
-same fold, avoiding leakage across cities. \code{NULL} uses random k-fold.
-Excluded from the automatic feature set. Errors if absent.}
+same fold, avoiding leakage across cities. A time block such as the year
+also works. Rows with a missing group form one group. \code{NULL} uses random
+k-fold (see \strong{Reading the cross-validated metrics}). Excluded from the
+automatic feature set. Errors if absent or if it has a single group.}
 
 \item{objective}{Character scalar: \code{"count:poisson"} (default),
 \code{"reg:squarederror"} or \code{"binary:logistic"}. Other values error. Sets the
@@ -92,9 +96,10 @@ A \code{climasus_ml} object (named list) with:
 (out-of-fold CV prediction), \code{residual} (observed - cv_predicted),
 preceded by the \code{id_col} column when \code{id_col} is given.}
 \item{\verb{$importance}}{Tibble sorted by \code{Gain} (descending): \code{Feature},
-\code{Gain} (average loss reduction per split), \code{Cover} (average number
-of samples per split), \code{Frequency} (proportion of splits using this
-feature). These are the standard XGBoost importance metrics.}
+\code{Gain} (share of the total loss reduction due to the feature), \code{Cover}
+(share of the observations, weighted by the hessian, in its splits),
+\code{Frequency} (share of the splits). Each column sums to 1; features
+never used are not listed.}
 \item{\verb{$performance}}{Named list: \code{RMSE_train}, \code{MAE_train},
 \code{R2_train}, \code{RMSE_cv}, \code{MAE_cv}, \code{R2_cv}, \code{Pearson_cv}
 (correlation between observed and OOF predictions), and
@@ -117,11 +122,26 @@ predictions alongside the final model trained on full data.
 }
 \details{
 This function complements the DLNM epidemiological pipeline
-(\code{\link[=sus_mod_dlnm]{sus_mod_dlnm()}}): DLNM models the exposure-response relationship and
-provides causal inference; \code{sus_mod_ml()} focuses on predictive accuracy
+(\code{\link[=sus_mod_dlnm]{sus_mod_dlnm()}}): DLNM estimates the exposure-response association with its
+uncertainty; \code{sus_mod_ml()} focuses on predictive accuracy
 across a wider feature space and can incorporate lagged climate variables,
 socioeconomic covariates, and spatial predictors simultaneously.
 }
+\section{Reading the cross-validated metrics}{
+
+
+The folds must imitate the intended use. With \code{id_col = NULL} rows are split at
+random, so days next to each other (or rows of the same city) are in both the
+training and the test sets and the metrics are optimistic, sometimes by a lot.
+Give \code{id_col} the city to judge predictions for new cities, or a block of time
+(e.g. the year) to judge predictions for new periods. The number of rounds is
+chosen on the same folds, which adds a small optimism; for a final figure keep
+an independent period or set of cities out of the call. There is no offset for
+population: include it as a feature, or model a rate with
+\code{"reg:squarederror"} (expressed per 100,000; XGBoost does not split well on
+very small values).
+}
+
 \section{XGBoost objective}{
 
 

@@ -210,6 +210,18 @@ dfs_lags <- lapply(seq_along(MUNICIPIOS), function(i) {
 names(dfs_lags) <- MUNICIPIOS
 ```
 
+Meta-analysis combines the **coefficients** of the curves, so every city needs the **same basis**. With `ns(df = 4)` the knots would sit at the quantiles of each city, and the same coefficient would describe different curves. Set common knots and boundaries, computed from the temperature of all cities. If the bases differ, `sus_mod_pool()` and `sus_mod_metaregression()` stop with an error and suggest a specification.
+
+```{r bloco2-base}
+temp_regiao <- unlist(lapply(series_municipios, `[[`, VAR_TEMP), use.names = FALSE)
+
+ARGVAR <- list(
+  fun            = "ns",
+  knots          = round(unname(quantile(temp_regiao, c(0.25, 0.50, 0.75), na.rm = TRUE)), 1),
+  Boundary.knots = c(floor(min(temp_regiao, na.rm = TRUE)), ceiling(max(temp_regiao, na.rm = TRUE)))
+)
+```
+
 ## Block 3 — DLNM fitting per municipality (Stage 1)
 
 ```{r bloco3-dlnm-cidades}
@@ -219,7 +231,7 @@ fits_cidades <- lapply(MUNICIPIOS, function(nm) {
     outcome_col  = DESFECHO,
     climate_col  = VAR_TEMP,
     lag_max      = LAG_MAX,
-    argvar       = list(fun = "ns", df = 4L),
+    argvar       = ARGVAR,
     arglag       = list(fun = "ns", df = 3L),
     family       = "quasipoisson",
     dof_per_year = DOF_ANO,
@@ -273,6 +285,8 @@ mod_meta <- sus_mod_metaregression(
 print(mod_meta)
 ```
 
+> **In this example the p-value is `NA`.** The test only exists when there are more cities than cross-basis coefficients plus covariates (here, at least 12 + 1 + 1 = 14 cities); with six, the function warns and does not test. The curves and BLUPs are still available.
+
 ## Block 6 — `sus_mod_sensitivity()`: sensitivity by age bracket
 
 ```{r bloco6-sensitivity}
@@ -300,7 +314,7 @@ fits_faixas <- list(
     outcome_col  = DESFECHO,
     climate_col  = VAR_TEMP,
     lag_max      = LAG_MAX,
-    argvar       = list(fun = "ns", df = 4L),
+    argvar       = ARGVAR,
     arglag       = list(fun = "ns", df = 3L),
     family       = "quasipoisson",
     dof_per_year = DOF_ANO,
@@ -311,7 +325,7 @@ fits_faixas <- list(
     outcome_col  = DESFECHO,
     climate_col  = VAR_TEMP,
     lag_max      = LAG_MAX,
-    argvar       = list(fun = "ns", df = 4L),
+    argvar       = ARGVAR,
     arglag       = list(fun = "ns", df = 3L),
     family       = "quasipoisson",
     dof_per_year = DOF_ANO,
@@ -362,7 +376,7 @@ Performs the two-stage multivariate meta-analysis of the cross-basis coefficient
 
 | Argument | Description |
 |-----------|-----------|
-| `fits` | Named list of `climasus_dlnm` (one per city). All must share `climate_col`, `lag_max`, `argvar`, and `arglag`. |
+| `fits` | Named list of `climasus_dlnm`, one per city. All must share `climate_col`, `lag_max` and the same basis (`argvar`/`arglag`, with the **same knots and boundaries**); otherwise the function stops with an error. |
 | `exposure_range` | Range of the prediction grid; `NULL` derives it from the set of all cities. |
 | `n_grid` | Number of points in the continuous prediction grid. Default `100L`. |
 | `pred_at` | Quantiles of the exposure distribution for the summary table. Default `c(.75, .90, .95, .99)`. |
@@ -379,7 +393,7 @@ Performs the two-stage multivariate meta-analysis of the cross-basis coefficient
 - `$exposure_curve` — full curve (100 points) of RR with CI.
 - `$lag_response` — lag-response curve at the p75 of exposure.
 - `$blup_preds` — named list of BLUP `crosspred` per city.
-- `$city_table` — original and BLUP RR per city at p75.
+- `$city_table` — original and BLUP RR per city, all comparing the same two temperatures (P75 and median of all cities together); the original RR therefore differs from the one printed by `sus_mod_dlnm()`.
 - `$heterogeneity` — tibble with Q, df, p-value, and I².
 - `$meta` — metadata (cities, method, grid, time).
 
@@ -407,7 +421,7 @@ Extends pooling by including city covariates to explain heterogeneity.
 
 | Argument | Description |
 |-----------|-----------|
-| `fits` | Named list of `climasus_dlnm`. All cities must share `climate_col`, `lag_max`, `argvar`, and `arglag`. |
+| `fits` | Named list of `climasus_dlnm`, one per city. All must share `climate_col`, `lag_max` and the same basis (`argvar`/`arglag`, with the **same knots and boundaries**); otherwise the function stops with an error. |
 | `covariates` | `data.frame` with one row per city and numeric covariates. Row names = city names (or use `city_col`). |
 | `covariate_cols` | Columns to use as predictors. `NULL` uses all available numeric columns. |
 | `city_col` | Column in `covariates` with the city identifier (alternative to rownames). Default `NULL`. |
@@ -425,7 +439,7 @@ Extends pooling by including city covariates to explain heterogeneity.
 - `$pooled_pred` — `dlnm::crosspred` for the average city (standardized covariates = 0, i.e., the intercept).
 - `$blup_preds` — named list of BLUP `crosspred` per city, adjusted by the covariate (when `blup = TRUE`).
 - `$city_table` — tibble with raw and BLUP RR per city at p75.
-- `$covariate_tests` — table of Wald tests per covariate (multivariate chi-squared, df = number of cross-basis coefficients, p-value).
+- `$covariate_tests` — one row per covariate: Wald statistic, df (number of cross-basis coefficients) and p-value from a small-sample F reference (Hotelling); `NA` when there are too few cities.
 - `$heterogeneity` — tibble comparing the null vs. full model: Cochran's Q, df, p-value, I², R²_het.
 - `$cov_scales` — tibble with mean and SD used to standardize each covariate (for back-transformation).
 - `$meta` — metadata (cities, covariates, method, grid, time).
@@ -517,7 +531,7 @@ $$
 \boldsymbol{\theta}_i \sim \mathcal{N}\!\left(\boldsymbol{B}_0 + \sum_{j=1}^{k} \boldsymbol{B}_j x_{ij},\; S_i + \Psi\right)
 $$
 
-where the covariates are standardized (mean 0, SD 1) before fitting. **R²_het** measures the proportion of I² heterogeneity explained by the covariates:
+where the covariates are standardized (mean 0, SD 1) before fitting. **R²_het** is the relative reduction of I² (not the share of the between-city variance explained by the covariates):
 
 $$
 R^2_{\text{het}} = \frac{I^2_{\text{null}} - I^2_{\text{full}}}{I^2_{\text{null}}}
@@ -593,7 +607,9 @@ fig_ou_nota("figuras/modpool_sensitivity_scatter.png", .nota_gerar)
 fig_ou_nota("figuras/modpool_sensitivity_bar.png", .nota_gerar)
 ```
 
-**Figure 6.** Forest plot of heat RR (p99, red) and cold RR (p01, blue) by age bracket, ordered by the Sensitivity Index. Older adults above 75 years tend to show higher RRs at both thermal extremes, reflecting greater physiological vulnerability and reduced thermoregulatory capacity.
+**Figure 6.** Forest plot of heat RR (p99, red) and cold RR (p01, blue) by age bracket, ordered by the Sensitivity Index. The split by age is simulated here, so differences between the brackets have no epidemiological meaning.
+
+> **About the pre-rendered artifacts.** The series are synthetic, one per city ($n = 2170$ days each, common knots at 16.2, 19.1 and 22.1 °C), and the split by age bracket is a random draw from the same series. Pooling gives $Q = 52.7$, $\text{df} = 60$, $p = 0.737$ and $I^2 = 0\%$, no evidence of heterogeneity, as expected from series generated by the same mechanism. The pooled RR at P75 is 1.01 (95% CI: 0.90 to 1.14). Do not use these numbers as estimates for the RMSP.
 
 ---
 
@@ -603,7 +619,7 @@ fig_ou_nota("figuras/modpool_sensitivity_bar.png", .nota_gerar)
 - Berkey, C. S., Hoaglin, D. C., Antczak-Bouckoms, A., Mosteller, F., & Colditz, G. A. (1998). Meta-analysis of multiple outcomes by regression with random effects. *Statistics in Medicine*, 17(22), 2537–2550.
 - Gasparrini, A., Armstrong, B., & Kenward, M. G. (2012). Multivariate meta-analysis for non-linear and other multi-parameter associations. *Statistics in Medicine*, 31(29), 3821–3839. doi:10.1002/sim.5471
 - Gasparrini, A., & Armstrong, B. (2013). Reducing and meta-analysing estimates from distributed lag non-linear models. *BMC Medical Research Methodology*, 13, 1. doi:10.1186/1471-2288-13-1
-- Gasparrini, A., Guo, Y., Hashizume, M., et al. (2015). Mortality risk attributable to high and low ambient temperature: a multicountry observational study. *The Lancet*, 386(9994), 369–375.
+- Gasparrini, A., Guo, Y., Hashizume, M., et al. (2015). Mortality risk attributable to high and low ambient temperature: a multicountry observational study. *The Lancet*, 386(9991), 369–375.
 - Zhao, Q., Guo, Y., Ye, T., et al. (2021). Global, regional, and national burden of mortality associated with non-optimal ambient temperatures from 2000 to 2019: a three-stage modelling study. *The Lancet Planetary Health*, 5(7), e415–e425.
 - Baccini, M., Biggeri, A., Accetta, G., et al. (2008). Heat effects on mortality in 15 European cities. *Epidemiology*, 19(5), 711–719.
 - White, I. R. (2011). Multivariate random-effects meta-regression: updates to mvmeta. *The Stata Journal*, 11(2), 255–270.

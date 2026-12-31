@@ -20,11 +20,12 @@ library(dplyr)
 if (!dir.exists("vignettes-pt/figuras")) dir.create("vignettes-pt/figuras", recursive = TRUE)
 if (!dir.exists("vignettes-pt/dados"))   dir.create("vignettes-pt/dados",   recursive = TRUE)
 
-# ── 1. Download INMET — Porto Alegre (A801), 2010–2023 ───────────────────────
+# ── 1. Download INMET — Porto Alegre (A801), 2020–2023 ───────────────────────
 message("Etapa 1: Baixando dados INMET — Porto Alegre (A801), 2020–2023 ...")
 df_inmet <- sus_climate_inmet(
   years        = 2020:2023,
-  uf = "RS",
+  uf           = "RS",
+  station_code = "A801",
   use_cache    = TRUE,
   parallel     = FALSE,
   lang         = "pt",
@@ -36,7 +37,7 @@ message("Etapa 2: Preenchendo lacunas ...")
 df_filled <- sus_climate_fill_inmet(df_inmet,   target_var = "tair_dry_bulb_c", lang = "pt")
 df_filled <- sus_climate_fill_inmet(df_filled,  target_var = "tair_max_c",      lang = "pt")
 df_filled <- sus_climate_fill_inmet(df_filled,  target_var = "tair_min_c",      lang = "pt")
-df_filled <- sus_climate_fill_inmet(df_filled,  target_var = "rh_pct",          lang = "pt")
+df_filled <- sus_climate_fill_inmet(df_filled,  target_var = "rh_mean_porc",    lang = "pt")
 
 # ── 3. Compute thermal indicators ─────────────────────────────────────────────
 message("Etapa 3: Calculando indicadores climaticos ...")
@@ -44,7 +45,8 @@ df_indicators <- sus_climate_compute_indicators(
   df                  = df_filled,
   indicators          = "all",
   region              = "auto",
-  apply_validity_mask = TRUE,
+  apply_validity_mask = FALSE,
+  confidence_flags    = TRUE,
   verify_physics      = TRUE,
   keep_source_vars    = TRUE,
   verbose             = TRUE,
@@ -52,12 +54,14 @@ df_indicators <- sus_climate_compute_indicators(
 )
 
 # ── 4. Detect cold waves (all methods) ────────────────────────────────────────
+# Linha de base 2020-2022 (3 anos; curta, apenas para o tutorial); 2023 fica
+# como periodo de avaliacao.
 message("Etapa 4: Detectando ondas de frio (todos os metodos) ...")
 cw_all <- sus_climate_compute_coldwaves(
   df             = df_indicators,
   method         = "all",
-  baseline_start = "2010-01-01",
-  baseline_end   = "2020-12-31",
+  baseline_start = "2020-01-01",
+  baseline_end   = "2022-12-31",
   percentile     = 10,
   lang           = "pt",
   verbose        = TRUE

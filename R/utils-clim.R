@@ -442,7 +442,9 @@ utils::globalVariables(c(
     data,
     time_unit = "day",
     datetime_col = "date",
-    na_rm = TRUE) 
+    na_rm = TRUE,
+    min_obs = NULL,   # share of the period needed, or NA; NULL = any data
+    native = NULL)    # unit of the input rows, for the size of a period
     {
 
   # 1. Input validation
@@ -454,54 +456,38 @@ utils::globalVariables(c(
   data_proc <- data %>%
     dplyr::mutate(!!datetime_col := lubridate::as_datetime(.data[[datetime_col]]))
 
-  # 3. Create time grouping column
-  data_proc <- data_proc %>%
-    dplyr::mutate(time_group = dplyr::case_when(
-      time_unit == "day"   ~ as.Date(.data[[datetime_col]]),
-      
-      time_unit == "week"  ~ as.Date(lubridate::floor_date(.data[[datetime_col]], unit = "week")),
-      
-      time_unit == "month" ~ as.Date(lubridate::floor_date(.data[[datetime_col]], unit = "month")),
-      
-      time_unit == "year"  ~ as.Date(lubridate::floor_date(.data[[datetime_col]], unit = "year")),
-      
-      time_unit == "season" ~ as.Date(lubridate::floor_date(.data[[datetime_col]], unit = "month")),
-      
-      # Handle formats like "15 days" or "2 months"
-      grepl("^\\d+", time_unit) ~ as.Date(lubridate::floor_date(.data[[datetime_col]], unit = time_unit)),
-      
-      TRUE ~ as.Date(lubridate::floor_date(.data[[datetime_col]], unit = "day"))
-    ))
+  # 3. Create time grouping column (same period dates as sus_data_aggregate)
+  data_proc$time_group <- .period_start(as.Date(data_proc[[datetime_col]]), time_unit)
+  group_vars <- "time_group"
 
-  # Special logic for seasons (Southern Hemisphere - Brazil)
-  if (time_unit == "season") {
-    data_proc <- data_proc %>%
-      dplyr::mutate(
-        season_label = dplyr::case_when(
-          lubridate::month(.data[[datetime_col]]) %in% c(12, 1, 2) ~ "DJF",
-          lubridate::month(.data[[datetime_col]]) %in% c(3, 4, 5)  ~ "MAM",
-          lubridate::month(.data[[datetime_col]]) %in% c(6, 7, 8)  ~ "JJA",
-          lubridate::month(.data[[datetime_col]]) %in% c(9, 10, 11) ~ "SON",
-          TRUE ~ NA_character_
-        ),
-        year = lubridate::year(.data[[datetime_col]])
-      )
-    
-    group_vars <- c("season_label", "year")
-  } else {
-    group_vars <- "time_group"
+  # rows a complete period holds, to tell a total from a partial sum
+  data_proc$.expected <- 0
+  if (!is.null(min_obs)) {
+    ids <- intersect(c("station_code", "time_group"), names(data_proc))
+    if (time_unit == "day") {
+      per_day <- max(dplyr::count(data_proc, dplyr::across(dplyr::all_of(ids)))$n)
+      data_proc$.expected <- per_day
+    } else {
+      starts <- unique(data_proc$time_group)
+      size <- vapply(seq_along(starts), function(i) {
+        days <- starts[i] + 0:400
+        days <- days[.period_start(days, time_unit) == starts[i]]
+        length(unique(.period_start(days, if (is.null(native)) "day" else native)))
+      }, numeric(1))
+      data_proc$.expected <- size[match(data_proc$time_group, starts)]
+    }
   }
 
   # 4. Aggregation rules by variable type
   # INMET base variables
-  cols_sum  <- c("rainfall_mm", "sr_kj_m2",
+  cols_sum  <- c("sr_kj_m2", .time_unit_sums,
                  # Degree-day indices (sus_climate_compute_indicators)
                  "cdd_c", "hdd_c", "gdd_c")
 
   cols_mean <- c(
     "patm_mb", "patm_max_mb", "patm_min_mb",
     "tair_dry_bulb_c", "dew_tmean_c",
-    "rh_mean_porc", "wd_degrees", "ws_2_m_s",
+    "rh_mean_porc", "ws_2_m_s",
     # Derived variables (sus_climate_compute_indicators)
     "vapor_pressure_kpa", "diurnal_range_c"
   )
@@ -531,8 +517,8 @@ utils::globalVariables(c(
   # indicators are added to the pipeline.
   all_known <- c(cols_sum, cols_mean, cols_max, cols_min,
                  "date", "station_code", "station_name",
-                 "latitude", "longitude", "altitude", "uf", "region",
-                 "year", "time_group", "season_label")
+                 "latitude", "longitude", "altitude", "uf", "UF", "region",
+                 "year", "time_group", "wd_degrees", ".expected")
   numeric_cols <- names(data_proc)[vapply(data_proc, is.numeric, logical(1))]
   cols_mean_extra <- setdiff(numeric_cols, all_known)
   if (length(cols_mean_extra) > 0) {
@@ -542,36 +528,46 @@ utils::globalVariables(c(
   # Metadata to preserve
   meta_vars <- c(
     "region", "station_name", "station_code",
-    "latitude", "longitude", "altitude", "uf"
+    "latitude", "longitude", "altitude", "uf", "UF"
   )
   
   # Identify existing grouping columns
-  existing_groups <- intersect(c(meta_vars, group_vars), names(data_proc))
+  existing_groups <- intersect(c(meta_vars, group_vars, ".expected"), names(data_proc))
 
   # 5. Safe aggregation functions
-  s_sum  <- function(x) if (all(is.na(x))) NA_real_ else sum(x, na.rm = na_rm)
-  s_mean <- function(x) if (all(is.na(x))) NA_real_ else mean(x, na.rm = na_rm)
-  s_max  <- function(x) if (all(is.na(x))) NA_real_ else max(x, na.rm = na_rm)
-  s_min  <- function(x) if (all(is.na(x))) NA_real_ else min(x, na.rm = na_rm)
+  safe <- function(f) function(x, expected) {
+    if (all(is.na(x)) || sum(!is.na(x)) < (if (is.null(min_obs)) 0 else min_obs) * expected) {
+      NA_real_
+    } else {
+      f(x, na.rm = na_rm)
+    }
+  }
+  s_sum  <- safe(sum)
+  s_mean <- safe(mean)
+  s_max  <- safe(max)
+  s_min  <- safe(min)
+  s_circ <- safe(function(x, na.rm) .circular_mean(x, na.rm))
 
   # 6. Final aggregation
   aggregated_data <- data_proc %>%
     dplyr::group_by(dplyr::across(dplyr::any_of(existing_groups))) %>%
     dplyr::summarise(
-      dplyr::across(dplyr::any_of(cols_sum),  s_sum),
-      dplyr::across(dplyr::any_of(cols_mean), s_mean),
-      dplyr::across(dplyr::any_of(cols_max),  s_max),
-      dplyr::across(dplyr::any_of(cols_min),  s_min),
+      dplyr::across(dplyr::any_of(cols_sum),  ~ s_sum(.x, .data$.expected[1])),
+      dplyr::across(dplyr::any_of(cols_mean), ~ s_mean(.x, .data$.expected[1])),
+      dplyr::across(dplyr::any_of(cols_max),  ~ s_max(.x, .data$.expected[1])),
+      dplyr::across(dplyr::any_of(cols_min),  ~ s_min(.x, .data$.expected[1])),
+      dplyr::across(dplyr::any_of("wd_degrees"), ~ s_circ(.x, .data$.expected[1])),
       .groups = "drop"
-    )
+    ) %>%
+    dplyr::select(-".expected")
 
   # 7. Final name cleanup
-  if ("time_group" %in% names(aggregated_data)) {
-    aggregated_data <- aggregated_data %>%
-      dplyr::rename(date = time_group)
-  } else if ("season_label" %in% names(aggregated_data)) {
-    aggregated_data <- aggregated_data %>%
-      dplyr::rename(season = "season_label")
+  aggregated_data <- dplyr::rename(aggregated_data, date = "time_group")
+  if (time_unit == "epiweek") {
+    aggregated_data <- dplyr::mutate(aggregated_data,
+      epi_year = as.integer(lubridate::epiyear(.data$date)),
+      epi_week = as.integer(lubridate::epiweek(.data$date)),
+      .after = "date")
   }
 
   return(dplyr::as_tibble(aggregated_data))
@@ -1055,30 +1051,6 @@ utils::globalVariables(c(
 # TEMPORAL MACHTING
 # ============================================================================
 
-#' Integracao Temporal: Matching dates by exact combination
-#' @keywords internal
-#' @noRd
-.join_exact <- function(health_data, climate_data, target_vars = NULL) {
-  
-   if (is.null(target_vars)) { 
-   target_vars <- climate_data %>%
-      dplyr::select(rainfall_mm:ws_2_m_s) %>% 
-      names()
-  } else {
-    target_vars
-  }
-
-  result <- health_data %>%
-    dplyr::left_join(
-      climate_data %>% dplyr::select("date", "code_muni", dplyr::all_of(target_vars)),
-      by = c("date", "code_muni")
-      #suffix = c("_health", "_climate")
-    )
-  
-  result <- result %>% dplyr::relocate(date, code_muni, .after = date)
-  
-  return(result)
-}
 
 #' Integracao Temporal: Matching por Janela Temporal
 #' @keywords internal
@@ -1328,268 +1300,4 @@ utils::globalVariables(c(
   return(result)
 }
 
-#' Integracao Temporal: Matching Sazonal
-#' @keywords internal
-#' @noRd
-.join_seasonal <- function(health_data, climate_data) {
 
-  get_brazilian_season <- function(date) {
-    month <- lubridate::month(date)
-    dplyr::case_when(
-      month %in% c(12, 1, 2) ~ "Summer",
-      month %in% c(3, 4, 5) ~ "Autumn", 
-      month %in% c(6, 7, 8) ~ "Winter",
-      month %in% c(9, 10, 11) ~ "Spring"
-    )
-  }
-  climate_seasonal <- climate_data %>%
-    dplyr::mutate(
-      year = lubridate::year(date),
-      season = get_brazilian_season(date)
-    ) %>%
-    dplyr::group_by(.data$code_muni, .data$station_name, .data$year, .data$season) %>%
-    dplyr::summarise(
-      tair_season_mean = mean(.data$tair_dry_bulb_c, na.rm = TRUE),
-      tair_season_max = max(.data$tair_max_c, na.rm = TRUE),
-      tair_season_min = min(.data$tair_min_c, na.rm = TRUE),
-      rainfall_season_total = sum(.data$rainfall_mm, na.rm = TRUE),
-      rainfall_season_days = sum(.data$rainfall_mm > 0, na.rm = TRUE),
-      rh_season_mean = mean(.data$rh_mean_porc, na.rm = TRUE),
-      n_valid_days = sum(!is.na(.data$tair_dry_bulb_c)),
-      .groups = "drop"
-    ) %>%
-    dplyr::filter(n_valid_days >= 60) 
-  
-  health_data %>%
-    dplyr::mutate(
-      year = lubridate::year(date),
-      season = get_brazilian_season(date)
-    ) %>%
-    dplyr::left_join(
-      climate_seasonal,
-      by = c("code_muni", "station_name", "year", "season")
-    )
-}
-
-
-#' Integracao Temporal: Matching Sazonal
-#' @description
-#' Agrega dados climaticos por estacao do ano e associa a dados de saude.
-#' 
-#' @param health_data Dados de saude (data.frame ou tibble)
-#' @param climate_data Dados climaticos (data.frame ou tibble)
-#' @param target_vars Variaveis climaticas para incluir (opcional, se NULL usa todas)
-#' @param agg_funs Funcoes de agregacao por variavel (lista nomeada)
-#' @param season_def Definicao de estacoes: "brazil" (padrao), "official", "custom"
-#' @param custom_seasons Lista customizada de estacaes (se season_def = "custom")
-#' @param min_season_days Dias minimos por estacao para considerar valida
-#' @param na_prop_max Proporcao maxima de NAs permitida por estacao
-#' 
-#' @return health_data com variaveis climaticas agregadas por estacao
-#' 
-#' @keywords internal
-#' @noRd
-.join_seasonal <- function(health_data, 
-                           climate_data,
-                           target_vars = NULL,
-                           agg_funs = NULL,
-                           season_def = c("brazil", "official", "custom"),
-                           custom_seasons = NULL,
-                           min_season_days = 60,
-                           na_prop_max = 0.3) 
-                           {
-  
-  # Validar inputs
-  season_def <- match.arg(season_def)
-  
-  if (is.null(target_vars)) { 
-   target_vars <- climate_data %>%
-      dplyr::select(rainfall_mm:ws_2_m_s) %>%
-      names()
-  } else {
-    target_vars
-  }
-
-  safe_max <- function(x, ...) if(all(is.na(x))) NA_real_ else max(x, ..., na.rm = TRUE)
-  safe_min <- function(x, ...) if(all(is.na(x))) NA_real_ else min(x, ..., na.rm = TRUE)
-  
-  required_climate <- c("code_muni", "date", target_vars)
-  missing_cols <- setdiff(required_climate, names(climate_data))
-  if (length(missing_cols) > 0) {
-    warning("Colunas ausentes em climate_data: ", paste(missing_cols, collapse = ", "))
-    target_vars <- setdiff(target_vars, missing_cols)
-  }
-  
-  if (is.null(agg_funs)) {
-      agg_funs <- list(
-        rainfall_mm = list(
-          total = ~sum(.x, na.rm = TRUE),
-          days_above = ~sum(.x > 0, na.rm = TRUE),
-          max = ~safe_max(.x), # Ajustado
-          mean = ~mean(.x, na.rm = TRUE)
-        ),
-        tair = list(
-          mean = ~mean(.x, na.rm = TRUE),
-          max = ~safe_max(.x), # Ajustado
-          min = ~safe_min(.x), # Ajustado
-          range = ~safe_max(.x) - safe_min(.x) # Ajustado
-        ),
-        rh = list(
-          mean = ~mean(.x, na.rm = TRUE),
-          min = ~safe_min(.x), # Ajustado
-          max = ~safe_max(.x)  # Ajustado
-        ),
-        sr = list(
-          total = ~sum(.x, na.rm = TRUE),
-          mean = ~mean(.x, na.rm = TRUE)
-        ),
-        default = list(
-          mean = ~mean(.x, na.rm = TRUE),
-          sd = ~sd(.x, na.rm = TRUE),
-          min = ~safe_min(.x), # Ajustado
-          max = ~safe_max(.x)  # Ajustado
-        )
-      )
-    }
-  
-  get_season <- function(date, definition = season_def, custom = custom_seasons) {
-    month_day <- format(date, "%m-%d")
-    month <- lubridate::month(date)
-    
-    if (definition == "brazil") {
-      dplyr::case_when(
-        month %in% c(12, 1, 2) ~ "Summer",
-        month %in% c(3, 4, 5) ~ "Autumn",
-        month %in% c(6, 7, 8) ~ "Winter",
-        month %in% c(9, 10, 11) ~ "Spring",
-        TRUE ~ NA_character_
-      )
-    } else if (definition == "official") {
-      day_of_year <- lubridate::yday(date)
-      dplyr::case_when(
-        # Primavera: 22/09 a 21/12
-        (day_of_year >= 265 & day_of_year <= 355) ~ "Spring",
-        # Verao: 22/12 a 21/03
-        day_of_year >= 356 | day_of_year <= 80 ~ "Summer",
-        # Outono: 22/03 a 21/06
-        day_of_year >= 81 & day_of_year <= 172 ~ "Autumn",
-        # Inverno: 22/06 a 21/09
-        day_of_year >= 173 & day_of_year <= 264 ~ "Winter",
-        TRUE ~ NA_character_
-      )
-    } else if (definition == "custom" && !is.null(custom)) {
-      season <- NA_character_
-      for (season_name in names(custom)) {
-        ranges <- custom[[season_name]]
-        for (range in ranges) {
-          if (month_day >= range[1] & month_day <= range[2]) {
-            season <- season_name
-            break
-          }
-        }
-      }
-      season
-    } else {
-      # Por trimestre como fallback
-      dplyr::case_when(
-        month %in% 1:3 ~ "Q1",
-        month %in% 4:6 ~ "Q2",
-        month %in% 7:9 ~ "Q3",
-        month %in% 10:12 ~ "Q4",
-        TRUE ~ NA_character_
-      )
-    }
-  }
-  
-  get_var_agg_funs <- function(var_name) {
-    for (pattern in names(agg_funs)) {
-      if (grepl(pattern, var_name, ignore.case = TRUE) && pattern != "default") {
-        return(agg_funs[[pattern]])
-      }
-    }
-
-    return(agg_funs[["default"]])
-  }
-  
-  climate_seasonal <- climate_data %>%
-    dplyr::mutate(
-      year = lubridate::year(.data$date),
-      season = get_season(.data$date),
-      season_year = paste(.data$year, .data$season, sep = "_")
-    ) %>%
-    dplyr::filter(!is.na(.data$season)) 
-  
-
-  agg_results <- list()
-  
-  for (var in target_vars) {
-    if (!var %in% names(climate_seasonal)) next
-    
-    var_agg_funs <- get_var_agg_funs(var)
-    
-    var_agg <- climate_seasonal %>%
-      dplyr::group_by(.data$code_muni, .data$year, .data$season, .data$season_year) %>%
-      dplyr::summarise(
-        n_days = dplyr::n(),
-        n_valid = sum(!is.na(.data[[var]])),
-        prop_valid = n_valid / n_days,
-        
-        dplyr::across(
-          .cols = .data[[var]],
-          .fns = var_agg_funs,
-          .names = "{.fn}"
-        ),
-        .groups = 'drop'
-      ) %>%
-      
-      dplyr::filter(
-        n_days >= min_season_days,
-        prop_valid >= (1 - na_prop_max)
-      ) %>%
-      
-      dplyr::rename_with(
-        ~ paste(var, ., sep = "_"),
-        .cols = c(names(var_agg_funs), "n_days", "n_valid", "prop_valid")
-      ) %>%
-      
-      dplyr::select(-dplyr::any_of(var))
-    
-    agg_results[[var]] <- var_agg
-  }
-  
-  if (length(agg_results) > 0) {
-    climate_agg <- agg_results[[1]]
-    
-    if (length(agg_results) > 1) {
-      for (i in 2:length(agg_results)) {
-        climate_agg <- climate_agg %>%
-          dplyr::full_join(
-            agg_results[[i]],
-            by = c("code_muni", "year", "season", "season_year")
-          )
-      }
-    }
-  } else {
-    stop("Nenhuma variavel pode ser agregada")
-  }
-  
-  # Preparar dados de saude
-  health_prepared <- health_data %>%
-    dplyr::mutate(
-      year = lubridate::year(.data$date),
-      season = get_season(.data$date),
-      season_year = paste(.data$year, .data$season, sep = "_")
-    )
-  
-  # Juntar com dados climaticos agregados
-  result <- health_prepared %>%
-    dplyr::left_join(
-      climate_agg,
-      by = c("code_muni", "year", "season", "season_year")
-    ) %>%
-    
-    # Remover colunas auxiliares se desejado
-    dplyr::select(-"year", -"season", -"season_year")
-    
-  return(result)
-}

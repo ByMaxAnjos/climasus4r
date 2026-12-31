@@ -3,9 +3,9 @@
 # Time-Stratified Case-Crossover Analysis for Climate-Health Data
 #
 # Theory:
-#   Conditional Poisson: Whitaker et al. (2006, Stat Med); Farrington (1995)
-#   Case-crossover: Maclure (1991, Am J Epidemiol); Levy et al. (2001);
-#                   Armstrong et al. (2014, Epidemiology)
+#   Conditional Poisson: Armstrong et al. (2014, BMC Med Res Methodol);
+#                        Whitaker et al. (2006, Stat Med)
+#   Case-crossover: Maclure (1991, Am J Epidemiol); Levy et al. (2001, Epidemiology)
 # Input : climasus_df at stage "aggregate" or "climate", or plain data.frame
 #         with a date column, an outcome count column, and an exposure column.
 # Output: climasus_casecrossover object (list with model, OR table, diagnostics)
@@ -36,9 +36,9 @@ utils::globalVariables(c(
     es = "Ajustando case-crossover ({method})..."
   ),
   done = list(
-    pt = "Concluido. OR = {or} [{or_lo}, {or_hi}] (p = {pval})",
-    en = "Done. OR = {or} [{or_lo}, {or_hi}] (p = {pval})",
-    es = "Listo. OR = {or} [{or_lo}, {or_hi}] (p = {pval})"
+    pt = "Concluido. {meas} = {or} [{or_lo}, {or_hi}] (p = {pval})",
+    en = "Done. {meas} = {or} [{or_lo}, {or_hi}] (p = {pval})",
+    es = "Listo. {meas} = {or} [{or_lo}, {or_hi}] (p = {pval})"
   ),
   err_no_date = list(
     pt = "Coluna 'date' nao encontrada nos dados.",
@@ -60,10 +60,30 @@ utils::globalVariables(c(
     en = "{.arg method} must be 'conditional_poisson' or 'clogit'.",
     es = "{.arg method} debe ser 'conditional_poisson' o 'clogit'."
   ),
+  err_bad_family = list(
+    pt = "{.arg family} deve ser 'quasipoisson' ou 'poisson'.",
+    en = "{.arg family} must be 'quasipoisson' or 'poisson'.",
+    es = "{.arg family} debe ser 'quasipoisson' o 'poisson'."
+  ),
+  err_bad_lag = list(
+    pt = "{.arg lag} deve conter apenas inteiros >= 0.",
+    en = "{.arg lag} must contain only integers >= 0.",
+    es = "{.arg lag} debe contener solo enteros >= 0."
+  ),
+  err_no_estimate = list(
+    pt = "O efeito da exposi\u00e7\u00e3o n\u00e3o p\u00f4de ser estimado: ela n\u00e3o varia dentro dos estratos, ou os estratos s\u00e3o grandes demais para {.val clogit}.",
+    en = "The exposure effect could not be estimated: it does not vary within the strata, or the strata are too large for {.val clogit}.",
+    es = "No se pudo estimar el efecto de la exposici\u00f3n: no var\u00eda dentro de los estratos, o los estratos son demasiado grandes para {.val clogit}."
+  ),
+  warn_gaps = list(
+    pt = "[METODOLOGIA] {n} dia(s) ausente(s) na s\u00e9rie. Se forem dias sem nenhum caso, inclua-os com contagem 0: sem eles o resultado fica enviesado.",
+    en = "[METODOLOGIA] {n} day(s) missing from the series. If they are days with no cases, add them with a count of 0: without them the result is biased.",
+    es = "[METODOLOGIA] {n} d\u00eda(s) ausente(s) en la serie. Si son d\u00edas sin casos, incl\u00fayalos con conteo 0: sin ellos el resultado queda sesgado."
+  ),
   err_bad_stratum = list(
-    pt = "{.arg stratum} deve ser 'month', 'week', ou o nome de uma coluna existente ({.val {stratum}}).",
-    en = "{.arg stratum} must be 'month', 'week', or an existing column name ({.val {stratum}}).",
-    es = "{.arg stratum} debe ser 'month', 'week', o el nombre de una columna existente ({.val {stratum}})."
+    pt = "{.arg stratum} deve ser 'month_dow', 'month', 'week', ou o nome de uma coluna existente ({.val {stratum}}).",
+    en = "{.arg stratum} must be 'month_dow', 'month', 'week', or an existing column name ({.val {stratum}}).",
+    es = "{.arg stratum} debe ser 'month_dow', 'month', 'week', o el nombre de una columna existente ({.val {stratum}})."
   ),
   err_no_cases = list(
     pt = "Nenhum caso encontrado ({outcome_col} > 0) apos remocao de missings.",
@@ -98,7 +118,10 @@ utils::globalVariables(c(
   entry <- .scc_labels[[key]]
   if (is.null(entry)) return(key)
   msg <- entry[[lang]] %||% entry[["pt"]]
-  if (...length() > 0L) msg <- glue::glue(msg, .envir = rlang::env(...))
+  # Plain substitution: glue() cannot parse messages that carry cli markup ({.val ...})
+  args <- list(...)
+  for (nm in names(args))
+    msg <- gsub(paste0("{", nm, "}"), as.character(args[[nm]]), msg, fixed = TRUE)
   msg
 }
 
@@ -108,30 +131,37 @@ utils::globalVariables(c(
 #' Time-Stratified Case-Crossover Analysis for Climate-Health Data
 #'
 #' Fits a time-stratified case-crossover model to quantify the association
-#' between a climate exposure and a daily health outcome. Each time stratum
-#' (month or week) acts as its own control, removing long-term trends and
-#' seasonal confounding by design. Two fitting methods are supported:
+#' between a climate exposure and a daily health outcome. Days are compared only
+#' with other days of the same stratum: by default the same weekday of the same
+#' month and year, the usual time-stratified design (Levy et al., 2001), which
+#' removes long-term trends, seasonality and weekly patterns by design. Two fitting methods are supported:
 #' `"conditional_poisson"` (GLM with stratum fixed effects, default) for
 #' aggregate count data, and `"clogit"` (conditional logistic regression) for
 #' binary outcomes or rare events.
 #'
 #' @section Statistical framework:
 #'
-#' **`"conditional_poisson"` method** (Whitaker et al., 2006):
+#' **`"conditional_poisson"` method** (Armstrong et al., 2014):
 #'
 #' \deqn{\log(E[Y_t]) = \alpha_s + \beta X_t + \mathbf{z}_t^\top \boldsymbol{\gamma}}
 #'
 #' where \eqn{\alpha_s} is a stratum-specific intercept (absorbed as
 #' `factor(stratum_id)` in the GLM), \eqn{X_t} is the (possibly lagged or
 #' averaged) exposure on day \eqn{t}, and \eqn{\mathbf{z}_t} are optional
-#' time-varying covariates. The rate ratio is \eqn{RR = e^\beta}.
+#' time-varying covariates. The rate ratio is \eqn{RR = e^\beta}. With the same
+#' strata this is the estimate of a case-crossover analysis in which every case
+#' is one matched set. Strata without cases carry no information and are left
+#' out of the fit. Confidence intervals allow for overdispersion
+#' (`"quasipoisson"`) but not for autocorrelation left in the residuals.
 #'
 #' **`"clogit"` method** (Maclure, 1991; Levy et al., 2001):
 #'
 #' Uses `survival::clogit()` with the binary indicator
-#' \eqn{D_t = \mathbf{1}(Y_t > 0)} as the outcome. Each case day is matched
-#' to all other days within the same stratum as controls. This method is most
-#' appropriate for rare events (low daily counts) and binary outcomes.
+#' \eqn{D_t = \mathbf{1}(Y_t > 0)} as the outcome and the exact conditional
+#' likelihood. Days with cases are compared with days without cases in the same
+#' stratum; a day with several cases counts once. The odds ratio approximates
+#' the rate ratio only when days with cases are rare; otherwise use
+#' `"conditional_poisson"`.
 #'
 #' @section Lag specification:
 #'
@@ -148,11 +178,15 @@ utils::globalVariables(c(
 #'   or one row per day and municipality (`code_muni`). With several
 #'   municipalities, lags are taken within each one and each is compared only
 #'   with itself, in the same month. Must contain a column named exactly `date`,
-#'   the outcome column and the exposure column. Lags are taken by row position,
-#'   so the series must have no missing days. Other classes error.
+#'   the outcome column and the exposure column. Lags are taken by calendar
+#'   date: a day whose lagged exposure is absent is dropped. Days without cases
+#'   must be present with a count of 0; missing days raise a message. Other
+#'   classes error.
 #' @param outcome_col Character scalar. Name of the daily outcome count
 #'   column (e.g. `"n_obitos"`, `"n_internacoes"`). Default `"n_obitos"`.
-#'   Errors if absent or if it has no value > 0.
+#'   When the argument is omitted and there is no `"n_obitos"`, the first known
+#'   count column is used. A given name that is absent errors, and so does a
+#'   column with no value > 0.
 #' @param exposure_col Character scalar. Name of the exposure column. Required
 #'   (no default, no auto-detection, unlike [sus_mod_dlnm()]); errors if
 #'   missing or absent. Examples: `"tair_dry_bulb_c"`, `"pm25_mean"`,
@@ -163,10 +197,13 @@ utils::globalVariables(c(
 #'   and seasonality are already handled by the strata. Errors if any name is
 #'   not in `data`. Rows with `NA` in any used column are dropped.
 #' @param stratum Character scalar. Defines the matching strata:
-#'   - `"month"` (default): calendar year-month (e.g. `"2021-07"`).
-#'   - `"week"`: ISO year-week (e.g. `"2021-W27"`).
-#'   - the name of any column in `data`: its values are used as stratum IDs
-#'     (e.g. `"month_dow"` for month x day-of-week strata).
+#'   - `"month_dow"` (default): same year, month and day of the week.
+#'   - `"month"`: calendar year-month (e.g. `"2021-07"`). Days of the week are
+#'     mixed: with a weekly pattern in the outcome the estimate can be biased.
+#'     It was the default up to version 1.0.1.
+#'   - `"week"`: ISO year-week (e.g. `"2021-W27"`). Also mixes weekdays.
+#'   - the name of any column in `data`: its values are used as stratum IDs. Keep
+#'     the year in them, otherwise years are pooled.
 #'
 #'   A value that is neither keyword nor column errors. A warning is issued
 #'   when fewer than 12 strata remain.
@@ -176,8 +213,8 @@ utils::globalVariables(c(
 #'     listed lags (moving average, e.g. `0:6` = lag 0-6). A vector is a set,
 #'     not a range: `c(0, 6)` averages only lags 0 and 6.
 #'
-#'   The first `max(lag)` days become `NA` and are dropped. Negative values
-#'   error. Values are coerced with `as.integer()`.
+#'   The first `max(lag)` days become `NA` and are dropped. Negative or missing
+#'   values error. Repeated values count once.
 #' @param method Character scalar. Fitting method:
 #'   - `"conditional_poisson"` (default): GLM with stratum fixed effects
 #'     (`stats::glm()` with `family`); preferred for aggregate counts. The
@@ -189,8 +226,8 @@ utils::globalVariables(c(
 #'
 #'   Other values error.
 #' @param family Character scalar. GLM family for `"conditional_poisson"`:
-#'   `"quasipoisson"` (default; handles overdispersion) or `"poisson"`. Any
-#'   other value silently falls back to quasi-Poisson. Ignored for `"clogit"`.
+#'   `"quasipoisson"` (default; handles overdispersion) or `"poisson"`. Other
+#'   values error. Ignored for `"clogit"`.
 #' @param alpha Numeric scalar in (0, 1). Significance level; CI use
 #'   `qnorm(1 - alpha / 2)` on the log scale. Default `0.05` (95% CI).
 #' @param lang Character scalar: `"pt"` (default), `"en"`, `"es"`. Language of
@@ -208,8 +245,10 @@ utils::globalVariables(c(
 #'     \item{`$data`}{The analysis dataset after lag creation and NA removal:
 #'       columns `date`, `outcome_val`, `exposure_val`, `stratum_id`, and
 #'       any covariates.}
-#'     \item{`$diagnostics`}{List: `n_obs`, `n_cases`, `n_strata`,
-#'       `disp_ratio` (for `"conditional_poisson"`), `method`, `family`.}
+#'     \item{`$diagnostics`}{List: `n_obs`, `n_cases` (number of days with at
+#'       least one case, not the number of cases), `n_strata`, `disp_ratio`
+#'       (Pearson dispersion, for `"conditional_poisson"`, whichever the
+#'       `family`), `method`, `family`.}
 #'     \item{`$meta`}{List of analysis parameters: `outcome_col`,
 #'       `exposure_col`, `covariates`, `stratum`, `lag`, `method`,
 #'       `family`, `alpha`, `call_time`.}
@@ -223,6 +262,7 @@ utils::globalVariables(c(
 #' Levy, D., Lumley, T., Sheppard, L., Kaufman, J., & Checkoway, H. (2001).
 #' Referent selection in case-crossover analyses of acute health effects of
 #' air pollution. *Epidemiology*, 12(2), 186-192.
+#' \doi{10.1097/00001648-200103000-00010}
 #'
 #' Whitaker, H.J., Farrington, C.P., Spiessens, B., & Musonda, P. (2006).
 #' Tutorial in biostatistics: the self-controlled case series method.
@@ -240,7 +280,7 @@ utils::globalVariables(c(
 #'   df_daily,
 #'   outcome_col  = "n_obitos",
 #'   exposure_col = "tair_dry_bulb_c",
-#'   stratum      = "month",
+#'   stratum      = "month_dow",
 #'   lag          = 0L,
 #'   lang         = "pt"
 #' )
@@ -272,7 +312,7 @@ sus_mod_casecrossover <- function(
     outcome_col  = "n_obitos",
     exposure_col,
     covariates   = NULL,
-    stratum      = "month",
+    stratum      = "month_dow",
     lag          = 0L,
     method       = "conditional_poisson",
     family       = "quasipoisson",
@@ -292,6 +332,9 @@ sus_mod_casecrossover <- function(
   if (!method %in% c("conditional_poisson", "clogit"))
     cli::cli_abort(.sccl("err_bad_method", lang))
 
+  if (method == "conditional_poisson" && !family %in% c("quasipoisson", "poisson"))
+    cli::cli_abort(.sccl("err_bad_family", lang))
+
   if (method == "clogit" && !requireNamespace("survival", quietly = TRUE))
     cli::cli_abort(.sccl("err_survival", lang))
 
@@ -310,7 +353,7 @@ sus_mod_casecrossover <- function(
   if (!"date" %in% names(df))
     cli::cli_abort(.sccl("err_no_date", lang))
 
-  outcome_col <- .resolve_outcome_col(df, outcome_col)
+  if (missing(outcome_col)) outcome_col <- .resolve_outcome_col(df, outcome_col, verbose)
   if (!outcome_col %in% names(df)) {
     avail <- paste(names(df), collapse = ", ")
     cli::cli_abort(.sccl("err_no_outcome", lang,
@@ -324,7 +367,7 @@ sus_mod_casecrossover <- function(
                          avail = avail))
   }
 
-  if (!stratum %in% c("month", "week") && !stratum %in% names(df))
+  if (!stratum %in% .scc_strata && !stratum %in% names(df))
     cli::cli_abort(.sccl("err_bad_stratum", lang, stratum = stratum))
 
   if (!is.null(covariates)) {
@@ -333,7 +376,9 @@ sus_mod_casecrossover <- function(
       cli::cli_abort("Covariates not found in data: {.val {bad_cov}}.")
   }
 
-  lag <- as.integer(lag)
+  lag <- sort(unique(as.integer(lag)), na.last = TRUE)
+  if (length(lag) == 0L || anyNA(lag) || lag[[1L]] < 0L)
+    cli::cli_abort(.sccl("err_bad_lag", lang))
   # Several municipalities: each one is compared with itself in the same month
   place <- NULL
   if (anyDuplicated(df$date)) {
@@ -343,6 +388,11 @@ sus_mod_casecrossover <- function(
       .tag_warn(.chk("many_rows", "why", lang))
     }
   }
+
+  n_gaps <- sum(tapply(as.numeric(as.Date(df$date)), if (is.null(place)) rep(1L, nrow(df)) else df[[place]],
+                       function(z) { z <- unique(z[!is.na(z)]); if (length(z)) diff(range(z)) + 1 - length(z) else 0 }),
+                na.rm = TRUE)
+  if (n_gaps > 0) cli::cli_alert_warning(.sccl("warn_gaps", lang, n = n_gaps))
 
   if (method == "clogit")
     cli::cli_alert_warning(.sccl("warn_clogit_binary", lang))
@@ -359,11 +409,14 @@ sus_mod_casecrossover <- function(
   if (n_cases == 0L)
     cli::cli_abort(.sccl("err_no_cases", lang, outcome_col = outcome_col))
 
+  # checked here because the fits may return rounding noise instead of failing
+  varies <- tapply(df_analysis$exposure_val, df_analysis$stratum_id, function(z) max(z) > min(z))
+  if (!any(varies)) cli::cli_abort(.sccl("err_no_estimate", lang))
+
   if (n_strata < 12L)
     cli::cli_alert_warning(.sccl("warn_few_strata", lang, n_strata = n_strata))
 
-  lags_str <- if (length(lag) == 1L) as.character(lag) else
-    paste0(min(lag), "-", max(lag))
+  lags_str <- .scc_lag_label(lag)
 
   if (verbose)
     cli::cli_alert_info(.sccl("step_data", lang,
@@ -382,15 +435,15 @@ sus_mod_casecrossover <- function(
   # 7. Extract OR table
   z_crit  <- stats::qnorm(1 - alpha / 2)
   or_tbl  <- .scc_extract_or(model, method, lag, z_crit)
+  if (nrow(or_tbl) == 0L || is.na(or_tbl$estimate) || !is.finite(or_tbl$or_hi))
+    cli::cli_abort(.sccl("err_no_estimate", lang))
 
   # 8. Diagnostics
+  # (summary(glm)$dispersion is 1 by definition for "poisson", so it is computed)
   disp_ratio <- if (inherits(model, "climasus_condpois")) {
-    round(model$dispersion, 3)
+    round(model$pearson_dispersion, 3)
   } else if (method == "conditional_poisson") {
-    tryCatch({
-      sm <- summary(model)
-      if (!is.null(sm$dispersion)) round(sm$dispersion, 3) else NA_real_
-    }, error = function(e) NA_real_)
+    round(sum(stats::residuals(model, "pearson")^2) / stats::df.residual(model), 3)
   } else {
     NA_real_
   }
@@ -408,7 +461,7 @@ sus_mod_casecrossover <- function(
   if (verbose && nrow(or_tbl) > 0L) {
     r <- or_tbl[1L, ]
     cli::cli_alert_success(
-      .sccl("done", lang,
+      .sccl("done", lang, meas = if (method == "clogit") "OR" else "RR",
             or    = round(r$or, 3),
             or_lo = round(r$or_lo, 3),
             or_hi = round(r$or_hi, 3),
@@ -444,6 +497,8 @@ sus_mod_casecrossover <- function(
 # INTERNAL HELPERS
 # =============================================================================
 
+.scc_strata <- c("month_dow", "month", "week")
+
 #' @keywords internal
 #' @noRd
 .scc_build_dataset <- function(df, outcome_col, exposure_col, covariates,
@@ -452,7 +507,7 @@ sus_mod_casecrossover <- function(
   extra_cols <- c(
     place,
     covariates %||% character(0),
-    if (!stratum %in% c("month", "week")) stratum else character(0)
+    if (!stratum %in% .scc_strata) stratum else character(0)
   )
 
   df <- df |>
@@ -469,12 +524,10 @@ sus_mod_casecrossover <- function(
       exposure_raw = as.numeric(exposure_raw)
     )
 
-  # Lag creation
-  x <- df$exposure_raw
-  shift <- function(v, k) c(rep(NA_real_, k), head(v, length(v) - k))
-  make_lag_vec <- if (is.null(place)) shift else {
-    function(v, k) stats::ave(v, df[[place]], FUN = function(z) shift(z, k))
-  }
+  # Lag creation, by calendar date: a missing day must not shift the others
+  x   <- df$exposure_raw
+  key <- function(k) paste(if (is.null(place)) "" else df[[place]], as.numeric(df$date) - k)
+  make_lag_vec <- function(v, k) v[match(key(k), key(0))]
 
   if (length(lag) == 1L) {
     df$exposure_val <- make_lag_vec(x, lag)
@@ -487,14 +540,18 @@ sus_mod_casecrossover <- function(
 
   # Stratum definition
   d <- as.Date(df$date)
-  df$stratum_id <- if (stratum == "month") {
+  df$stratum_id <- if (stratum == "month_dow") {
+    format(d, "%Y-%m-%u")
+  } else if (stratum == "month") {
     paste(format(d, "%Y"), format(d, "%m"), sep = "-")
   } else if (stratum == "week") {
     paste(format(d, "%G"), sprintf("%02d", as.integer(format(d, "%V"))), sep = "-W")
   } else {
     as.character(df[[stratum]])
   }
-  if (!is.null(place)) df$stratum_id <- paste(df[[place]], df$stratum_id)
+  if (!is.null(place))
+    df$stratum_id <- ifelse(is.na(df[[place]]) | is.na(df$stratum_id), NA_character_,
+                            paste(df[[place]], df$stratum_id))
 
   # Drop exposure_raw and NAs; keep only needed columns
   keep <- c("date", "outcome_val", "exposure_val", "stratum_id",
@@ -507,20 +564,18 @@ sus_mod_casecrossover <- function(
 #' @keywords internal
 #' @noRd
 .scc_fit <- function(df_analysis, covariates, method, family) {
-  cov_terms <- if (!is.null(covariates) && length(covariates) > 0L)
-    paste("+", paste(covariates, collapse = " + "))
-  else
-    ""
+  # The exposure enters last: if it does not vary within the strata (or repeats a
+  # covariate), it is the term R drops, instead of a stratum
+  terms <- paste(c(covariates, "exposure_val"), collapse = " + ")
 
   if (method == "conditional_poisson") {
-    glm_family <- switch(
-      family,
-      quasipoisson = stats::quasipoisson(),
-      poisson      = stats::poisson(),
-      stats::quasipoisson()
-    )
+    glm_family <- if (family == "poisson") stats::poisson() else stats::quasipoisson()
+    # Strata without cases carry no information, but their days would count as
+    # degrees of freedom and make the intervals too narrow
+    total <- rowsum(df_analysis$outcome_val, df_analysis$stratum_id)[, 1L]
+    df_analysis <- df_analysis[df_analysis$stratum_id %in% names(total)[total > 0], ]
     fml <- stats::as.formula(
-      paste("outcome_val ~ exposure_val", cov_terms, "+ factor(stratum_id)")
+      paste("outcome_val ~", if (sum(total > 0) > 1L) "factor(stratum_id) +", terms)
     )
     tryCatch(
       stats::glm(fml, data = df_analysis, family = glm_family),
@@ -530,12 +585,14 @@ sus_mod_casecrossover <- function(
   } else {
     # clogit -- binary outcome
     df_analysis$is_case <- as.integer(df_analysis$outcome_val > 0L)
-    fml <- stats::as.formula(
-      paste("is_case ~ exposure_val", cov_terms,
-            "+ survival::strata(stratum_id)")
-    )
+    # clogit() looks these up here, and fails when survival is not attached
+    coxph  <- survival::coxph
+    Surv   <- survival::Surv
+    strata <- survival::strata
+    fml <- stats::as.formula(paste("is_case ~", terms, "+ strata(stratum_id)"))
     tryCatch(
-      survival::clogit(fml, data = df_analysis, method = "efron"),
+      # exact: a stratum has many case days, and "efron" shrinks the estimate
+      survival::clogit(fml, data = df_analysis, method = "exact"),
       error = function(e)
         cli::cli_abort("clogit fitting failed: {conditionMessage(e)}")
     )
@@ -575,19 +632,26 @@ sus_mod_casecrossover <- function(
   }
   if (i == 50L) .tag_warn("sus_mod_casecrossover(): no convergence")
   df_res <- length(y) - length(n) - length(beta)
-  phi <- if (identical(family, "poisson")) 1 else sum((y - mu)^2 / mu) / df_res
+  pearson <- sum((y - mu)^2 / mu) / df_res
+  phi <- if (identical(family, "poisson")) 1 else pearson
   se  <- sqrt(diag(solve(info)) * phi)
   t   <- beta / se
   pv  <- if (identical(family, "poisson")) 2 * stats::pnorm(-abs(t)) else 2 * stats::pt(-abs(t), df_res)
   coefs <- cbind(Estimate = beta, `Std. Error` = se, `t value` = t, `Pr(>|t|)` = pv)
   rownames(coefs) <- vars
-  structure(list(coefficients = coefs, dispersion = phi, df.residual = df_res,
+  structure(list(coefficients = coefs, dispersion = phi, pearson_dispersion = pearson, df.residual = df_res,
                  n_strata_with_cases = length(n), n_events = sum(y)), class = "climasus_condpois")
 }
 
+.scc_lag_label <- function(lag) {
+  if (length(lag) > 1L && all(diff(lag) == 1L)) paste0(min(lag), "-", max(lag))
+  else paste(lag, collapse = ",")
+}
+
+#' @keywords internal
+#' @noRd
 .scc_extract_or <- function(model, method, lag, z_crit) {
-  lag_spec <- if (length(lag) == 1L) as.character(lag) else
-    paste0(min(lag), "-", max(lag))
+  lag_spec <- .scc_lag_label(lag)
 
   if (method == "conditional_poisson") {
     sm      <- if (inherits(model, "climasus_condpois")) model$coefficients else summary(model)$coefficients
@@ -632,7 +696,7 @@ print.climasus_casecrossover <- function(x, ...) {
   tt <- x$or_table
 
   cli::cli_h2("climasus_casecrossover")
-  cli::cli_text("{.strong Method}    : {m$method} ({m$family})")
+  cli::cli_text("{.strong Method}    : {m$method} ({dg$family})")
   cli::cli_text("{.strong Outcome}   : {m$outcome_col}")
   cli::cli_text("{.strong Exposure}  : {m$exposure_col}")
   cli::cli_text("{.strong Lag}       : {paste(m$lag, collapse = ', ')}")
@@ -644,8 +708,9 @@ print.climasus_casecrossover <- function(x, ...) {
 
   if (nrow(tt) > 0L) {
     r <- tt[1L, ]
+    meas <- if (m$method == "clogit") "OR" else "RR"
     cli::cli_text(
-      "{.strong OR} = {round(r$or, 4)} [{round(r$or_lo, 4)}, {round(r$or_hi, 4)}]  p = {signif(r$p_value, 3)}"
+      "{.strong {meas}} = {round(r$or, 4)} [{round(r$or_lo, 4)}, {round(r$or_hi, 4)}]  p = {signif(r$p_value, 3)}"
     )
   } else {
     cli::cli_text("No exposure coefficient extracted.")

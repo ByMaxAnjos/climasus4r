@@ -276,7 +276,9 @@ sus_climate_plot_aggregate <- function(
     "^lag\\d+_",                             # discrete_lag: lag7_tair_dry_bulb_c
     "^mvwin\\d+_",                           # moving_window: mvwin14_tair_dry_bulb_c
     "^off\\d+to\\d+_",                       # offset_window: off7to14_tair_dry_bulb_c
-    "^gdd\\d+",                              # degree_days: gdd21_tbase11
+    "^gdd(_w)?\\d+",                         # degree_days: gdd_w21tbase11
+    "^(wwin\\d+|season)_",                   # weighted_window, seasonal
+    "^[np](exc|cold)\\d+_",                  # threshold / cold wave exceedance
     "_lag\\d+$",                             # distributed_lag: tair_dry_bulb_c_lag0
     "^(tair|patm|rh_|dew_|rainfall|ws_|wd_|sr_|cdd|hdd|wbgt|hi_|utci|pet|thi|diurnal|vapor)",
     "^(spi_|spei_|pdsi|smvi|chirps|era5|cams|ghap|merra2|fires|prodes)"

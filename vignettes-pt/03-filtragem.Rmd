@@ -83,23 +83,33 @@ tbl_ou_nota <- function(path, nota, caption = NULL) {
 # Objetivo
 
 Ao final deste tutorial você será capaz de **recortar os microdados de saúde já
-padronizados** segundo dois eixos complementares:
+padronizados** segundo três eixos complementares:
 
 1. **Por doença (CID-10)** — com `sus_data_filter_cid()`, selecionando códigos
    específicos, intervalos, capítulos inteiros ou um dos **50+ grupos de doença
    predefinidos** do pacote;
 2. **Por características demográficas** — com `sus_data_filter_demographics()`,
    restringindo por sexo, raça/cor, **faixa etária**, escolaridade, região ou
-   município.
+   município;
+3. **Por classificação final da notificação (SINAN)** — com
+   `sus_data_filter_classification()`, removendo casos descartados (e,
+   opcionalmente, inconclusivos ou sem classificação) pela coluna `CLASSI_FIN`.
 
 Você também conhecerá `sus_data_cid_select()`, um **explorador interativo** que
 ajuda a descobrir os nomes dos grupos de doença sem precisar memorizar códigos
-CID-10.
+CID-10, e `sus_data_plot_demographics()`, que resume o perfil demográfico do
+recorte filtrado.
 
 A filtragem é a **terceira etapa** do pipeline (`import → clean → stand →
 **filter_cid → filter_demo** → derive → aggregate → …`). Ela exige que os dados
 já tenham sido padronizados (estágio `stand`); por isso as funções abortam com
-uma mensagem orientadora caso recebam dados em estágio anterior.
+uma mensagem orientadora caso recebam dados em estágio anterior. Uma exceção
+importante é o filtro por **faixa etária**: `age_range` exige a coluna
+`age_years`, que é criada por `sus_data_create_variables()`. Quando a base
+padronizada ainda não traz essa coluna, execute-a antes do filtro demográfico
+(com as variáveis de calendário e clima desligadas, se quiser apenas a idade) e
+deixe os demais recortes para a ordem usual; o Tutorial 4 detalha a criação das
+variáveis.
 
 # Contexto científico
 
@@ -127,22 +137,28 @@ critérios demográficos foram aplicados, tornando o estudo auditável.
 > recortamos, a partir da base padronizada do Tutorial 2, as **causas
 > respiratórias (J00–J99)** e **cardiovasculares (I00–I99)** e restringimos à
 > **população idosa (60 anos ou mais)** residente na RMSP. O objeto filtrado
-> alimenta o Tutorial 4 (Criação de Variáveis e Agregação).
+> alimenta o Tutorial 4 (Criação de Variáveis e Agregação). Como caso secundário
+> de clima × arboviroses, mostramos também como remover notificações descartadas
+> de dengue (SINAN) por `CLASSI_FIN`.
 
 # Dados utilizados
 
 Entrada: `vignettes-pt/dados/caso_padronizado.rds` — a base SIM-DO **padronizada**
-produzida pelo Tutorial 2 (colunas canônicas como `causa_basica`, `age_years`,
-`sex`, `residence_municipality_code`). O script carrega esse `.rds` com guarda
-`file.exists()`; se ele ainda não existir (Tutorial 2 não executado), segue com
-um **exemplo mínimo sintético** apenas para produzir os artefatos didáticos.
+produzida pelo Tutorial 2 (colunas canônicas como `data_obito`,
+`data_nascimento`, `sexo`, `raca`, `causa_basica` e
+`codigo_municipio_residencia`). Se `age_years` ainda não estiver presente, ela é
+derivada com `sus_data_create_variables()` antes do filtro etário. O script
+carrega esse `.rds` com guarda `file.exists()`; se ele ainda não existir
+(Tutorial 2 não executado), segue com um **exemplo mínimo sintético** apenas para
+produzir os artefatos didáticos.
 
 | Recorte | Critério | Função |
 |---------|----------|--------|
 | Causas respiratórias | CID-10 J00–J99 (`disease_group = "respiratory"`) | `sus_data_filter_cid()` |
 | Causas cardiovasculares | CID-10 I00–I99 (`icd_codes = "I00-I99"`) | `sus_data_filter_cid()` |
-| Idosos | `age_range = c(60, Inf)` | `sus_data_filter_demographics()` |
+| Idosos | `age_range = c(60, Inf)` (exige `age_years`) | `sus_data_filter_demographics()` |
 | RMSP | `municipality_code = <códigos IBGE>` | `sus_data_filter_demographics()` |
+| Dengue confirmada (caso secundário) | `CLASSI_FIN` sem descartados/inconclusivos | `sus_data_filter_classification()` |
 
 # Pipeline completo
 
@@ -202,19 +218,38 @@ cardio <- sus_data_filter_cid(
 )
 ```
 
-## Filtrar por demografia (idosos 60+ na RMSP)
+## Preparar a idade em anos e filtrar por demografia (idosos 60+ na RMSP)
 
 Encadeamos o recorte demográfico sobre o subconjunto respiratório. O argumento
-`age_range = c(60, Inf)` exige a coluna `age_years`; o recorte espacial usa
-**códigos IBGE** dos municípios da Região Metropolitana de São Paulo:
+`age_range = c(60, Inf)` exige a coluna `age_years`. Se a base padronizada no
+Tutorial 2 ainda não a contiver (o `sus_data_standardize()` não cria essa
+coluna), criamos a idade em anos com `sus_data_create_variables()`, desligando as
+variáveis de calendário e de clima nesta etapa:
+
+```{r idade-preparo}
+# Se age_years ainda não existir, deriva a idade a partir das datas (padrão ouro)
+# ou do código de idade do DATASUS; aqui basta a coluna de idade.
+resp_idade <- sus_data_create_variables(
+  resp,
+  create_age_groups    = TRUE,
+  create_calendar_vars = FALSE,
+  create_climate_vars  = FALSE,
+  backend              = "tibble",
+  lang                 = "pt"
+)
+```
+
+Com a coluna `age_years` disponível, aplicamos o filtro demográfico. O recorte
+espacial usa **códigos IBGE** dos municípios da Região Metropolitana de São Paulo:
 
 ```{r filter-demo}
-# Municípios da RMSP (códigos IBGE de 7 dígitos):
-RMSP <- c("3550308", "3548708", "3509502", "3548500",
-          "3547809", "3530607", "3534401", "3505708")
+# Municípios da RMSP (códigos IBGE de 7 dígitos): São Paulo, Guarulhos,
+# São Bernardo do Campo, Santo André, Osasco, Mauá, Carapicuíba e Diadema.
+RMSP <- c("3550308", "3518800", "3548708", "3547809",
+          "3534401", "3529401", "3510609", "3513801")
 
 resp_idosos <- sus_data_filter_demographics(
-  df                = resp,
+  df                = resp_idade,
   age_range         = c(60, Inf),   # idosos: 60 anos ou mais
   municipality_code = RMSP,         # recorte espacial: RMSP
   drop_ignored      = FALSE,        # TRUE removeria sexo/raça "Ignorado"/NA
@@ -223,8 +258,17 @@ resp_idosos <- sus_data_filter_demographics(
   lang              = "pt"
 )
 
+cardio_idade <- sus_data_create_variables(
+  cardio,
+  create_age_groups    = TRUE,
+  create_calendar_vars = FALSE,
+  create_climate_vars  = FALSE,
+  backend              = "tibble",
+  lang                 = "pt"
+)
+
 cardio_idosos <- sus_data_filter_demographics(
-  df                = cardio,
+  df                = cardio_idade,
   age_range         = c(60, Inf),
   municipality_code = RMSP,
   backend           = "tibble",
@@ -232,8 +276,13 @@ cardio_idosos <- sus_data_filter_demographics(
 )
 ```
 
-Você também pode filtrar por **nome de cidade** (tolerante a acentos e a erros
-de digitação), por **sexo/raça/escolaridade** ou por **região** predefinida:
+Se a base já tiver `age_years` (por exemplo, gerada em um pré-processamento
+anterior), a etapa de `sus_data_create_variables()` pode ser omitida e o filtro
+aplicado diretamente.
+
+Você também pode filtrar por **nome de cidade** (tolerante a acentos e a
+pequenos erros de digitação, com sugestões quando não há correspondência), por
+**sexo/raça/escolaridade** ou por **região** predefinida:
 
 ```{r filter-demo-extra}
 # Por nome de cidade (em vez de código) e por sexo:
@@ -248,8 +297,57 @@ mulheres_sp <- sus_data_filter_demographics(
 sudeste <- sus_data_filter_demographics(resp, region = "sudeste", lang = "pt")
 ```
 
+## Filtrar notificações SINAN pela classificação final (caso dengue)
+
+Em dados do **SINAN**, cada notificação traz a classificação final em
+`CLASSI_FIN` (padronizada como `classificacao_final` no português). A codificação
+mudou ao longo do tempo: antes de 2007, `1` = confirmado e `2` = descartado; a
+partir de 2007, `5` = descartado, `8` = inconclusivo e `10`–`13` = confirmado
+(variantes de dengue, chikungunya). `sus_data_filter_classification()` lida com
+os códigos brutos e com os rótulos padronizados em `pt`/`en`/`es`, de forma
+insensível a acentos e maiúsculas.
+
+```{r filter-classification}
+# Base de dengue padronizada (objeto `dengue` importado no Tutorial 1 e salvo em
+# caso_base_importado.rds; aqui padronizado no Tutorial 2):
+dengue_std <- sus_data_standardize(
+  dengue,
+  lang    = "pt",
+  backend = "tibble"
+)
+
+# (a) Remove apenas notificações descartadas; mantém inconclusivos e ausentes:
+dengue_sem_descarte <- sus_data_filter_classification(
+  dengue_std,
+  mode          = "exclude_discarded",   # padrão
+  class_column  = NULL,                  # autodetecta CLASSI_FIN/classificacao_final
+  lang          = "pt"
+)
+
+# (b) Mantém apenas casos confirmados (remove descartados, inconclusivos e NA):
+dengue_confirmada <- sus_data_filter_classification(
+  dengue_std,
+  mode = "confirmed_only",
+  lang = "pt"
+)
+
+# (c) Alternativa explícita: manter somente valores escolhidos, exatamente como
+#     aparecem na coluna (sobrepõe mode); aqui, códigos brutos de confirmação:
+dengue_confirmada2 <- sus_data_filter_classification(
+  dengue,                              # base bruta (CLASSI_FIN numérica)
+  keep = c("10", "11", "12", "13"),    # códigos de confirmação pós-2007
+  lang = "pt"
+)
+```
+
+Se a coluna de classificação não existir (dados que não são do SINAN), a função
+aborta com mensagem orientadora. A filtragem preserva a avaliação preguiçosa
+(lazy) de entradas Arrow/DuckDB e, para `climasus_df`, mantém os metadados e
+registra a operação no histórico.
+
 Ao final desta etapa temos `resp_idosos` e `cardio_idosos` — os **recortes de
-interesse** que serão salvos e alimentarão o Tutorial 4.
+interesse** que serão salvos e alimentarão o Tutorial 4 — e, no caso secundário,
+`dengue_confirmada`.
 
 # Características das funções
 
@@ -284,19 +382,42 @@ são aplicadas em sequência (interseção entre critérios); `city` e
 | `df` | `climasus_df` no estágio `stand` ou posterior |
 | `sex` | `"Masculino"`/`"Feminino"` (aceita pt/en/es) |
 | `race` | Categorias IBGE: `"Branca"`, `"Preta"`, `"Parda"`, … |
-| `age_range` | Vetor `c(min, max)`; use `Inf` para sem limite superior. Exige `age_years` |
+| `age_range` | Vetor `c(min, max)`, ambos os limites inclusivos; use `Inf` para sem limite superior. Exige a coluna `age_years` (criada por `sus_data_create_variables()`) |
 | `education` | Níveis de escolaridade |
-| `region` | Grupo predefinido de UFs (`"sudeste"`, `"semi_arido"`, …) |
-| `city` | Nome(s) de município (tolerante a acentos/erros) |
-| `municipality_code` | Código(s) IBGE de 6 ou 7 dígitos |
-| `drop_ignored` | `TRUE` remove `NA`/códigos "Ignorado" das variáveis demográficas |
-| `backend`, `use_cache`, `cache_dir` | Backend e cache espacial (relevante com `city`) |
+| `region` | Grupo predefinido de UFs (`"sudeste"`, `"semi_arido"`, …), sigla(s) de UF ou código(s) IBGE de estado; usa a coluna de UF do dado (gestão/notificação), não o município de residência |
+| `city` | Nome(s) de município (tolerante a acentos/erros) ou código(s) IBGE de 6/7 dígitos |
+| `municipality_code` | Código(s) IBGE de 6 ou 7 dígitos; unidos aos códigos resolvidos de `city` |
+| `drop_ignored` | `TRUE` remove `NA`/códigos "Ignorado" nas colunas das variáveis demográficas efetivamente filtradas |
+| `backend`, `use_cache`, `cache_dir` | Backend e cache espacial do metadado municipal (relevante com `city`) |
 | `lang` / `verbose` | Idioma e mensagens |
 
 **Retorno:** um `climasus_df` filtrado (estágio `filter_demo`). Internamente, os
 códigos de município são expandidos para cobrir **ambos** os formatos (6 dígitos
 do DATASUS e 7 dígitos do IBGE), de modo que o filtro funciona qualquer que seja
-o formato armazenado.
+o formato armazenado. A lista de municípios do estudo também é guardada nos
+metadados, para que `sus_data_aggregate(complete_dates = TRUE)` inclua
+municípios sem casos (ver Tutorial 4).
+
+## `sus_data_filter_classification()`
+
+Filtra notificações do SINAN pela classificação final (`CLASSI_FIN`), aplicável
+a dados brutos (códigos numéricos) ou padronizados (rótulos em `pt`/`en`/`es`).
+Assim como os demais filtros, pode receber `climasus_df` ou objeto
+Arrow/DuckDB preguiçoso.
+
+| Argumento | Descrição |
+|-----------|-----------|
+| `df` | `climasus_df`, `data.frame` ou consulta Arrow/DuckDB com coluna de classificação final |
+| `mode` | `"exclude_discarded"` (padrão): remove descartados (`2`/`5` ou rótulos equivalentes) e mantém inconclusivos e ausentes; `"confirmed_only"`: remove também inconclusivos (`8`) e ausentes |
+| `keep` | Vetor opcional de códigos/rótulos a **manter** (como aparecem na coluna); quando informado, sobrepõe `mode` |
+| `class_column` | Nome da coluna; `NULL` autodetecta entre `classificacao_final`, `final_classification`, `clasificacion_final` e `CLASSI_FIN` |
+| `lang` / `verbose` | Idioma das mensagens (`"pt"`/`"en"`/`"es"`) e nível de mensagens |
+
+**Retorno:** o mesmo objeto filtrado (preguiçoso se a entrada for preguiçosa), com
+os metadados preservados e uma entrada no histórico. Se nenhum valor descartado
+estiver presente em `mode = "exclude_discarded"`, os dados retornam inalterados.
+A comparação de rótulos é insensível a acentos e maiúsculas. A função **não**
+altera o `stage` do `climasus_df`.
 
 ## `sus_data_cid_select()`
 
@@ -311,7 +432,53 @@ descoberta de nomes de grupos para usar em `sus_data_filter_cid()`.
 | `verbose` | Mensagens informativas |
 
 **Retorno:** invisivelmente, um `data.frame` com `name`, `icd_codes`,
-`climate_factors`, `description`, `category` e `climate_sensitive`.
+`climate_factors`, `description`, `category` e `climate_sensitive`. Em
+`output = "console"`, o resumo por categoria só é impresso com
+`verbose = TRUE`, mas o `data.frame` é sempre devolvido invisivelmente.
+
+## `sus_data_plot_demographics()`
+
+Depois de filtrar, `sus_data_plot_demographics()` resume o perfil demográfico do
+recorte (esperado em `climasus_df` no estágio `filter_demo` ou posterior) em
+tabelas e gráficos de qualidade de publicação. Os oito valores de `type` são:
+
+- `"table"` — tabela de frequências (pacote Suggest `gt`, ou `DT` se
+  `interactive = TRUE`);
+- `"bar"` — barras horizontais para uma variável (`var = "sex"`, `"race"`,
+  `"age_group"`, `"education"`, `"climate_risk"`, `"region"`);
+- `"pyramid"` — pirâmide etária por sexo (requer `age_group` e `sex`);
+- `"heatmap"` — matriz cruzando dois grupos (`heatmap_row`, `heatmap_col`,
+  `fill_metric = "pct_row"` por padrão);
+- `"temporal"` — série temporal (`time_unit = "month"`, `"epi_week"`, `"year"`,
+  `"quarter"`, `"semester"`), opcionalmente estratificada (`fill_var`) e com IC
+  de Poisson a 95% (`show_ci = TRUE`);
+- `"climate"` — distribuição por grupo de risco climático + mapa de calor
+  sazonal (requer `grupo_risco_climatico`/`climate_risk_group`);
+- `"race_equity"` — gráfico divergente de equidade racial frente ao Censo IBGE
+  2022 (ou `benchmark` fornecido pelo usuário);
+- `"dashboard"` — painel composto no estilo Lancet.
+
+```{r plot-demographics}
+# Perfil demográfico do recorte respiratório em idosos (RMSP):
+sus_data_plot_demographics(resp_idosos, type = "bar", var = "sex", lang = "pt")
+sus_data_plot_demographics(resp_idosos, type = "pyramid", lang = "pt")
+sus_data_plot_demographics(
+  resp_idosos,
+  type        = "heatmap",
+  heatmap_row = "age_group",
+  heatmap_col = "race",
+  fill_metric = "pct_row",
+  lang        = "pt"
+)
+```
+
+Outros argumentos úteis: `palette` (`"lancet"`, `"nature"`, `"nejm"`, `"jco"`,
+`"aaas"`, `"sus"`, `"viridis"`, `"colorblind"`), `show_ci`, `benchmark`,
+`interactive`, `subtitle`/`caption`/`caption_suffix`, `save_path`
+(PNG/PDF/SVG/HTML), `width`, `height`, `dpi` (padrão 300) e `...`. Os tipos `"table"`, `"pyramid"` e
+`"heatmap"` exigem as colunas demográficas correspondentes; quando ausentes, a
+função aborta com mensagem indicando a coluna. O script de geração deste tutorial
+(Bloco 10) ilustra os oito tipos com artefatos `filt_demo_*.png`.
 
 # Sintaxe de códigos CID-10
 
@@ -324,12 +491,17 @@ $$
 \mathrm{expand}(L\,a\text{–}L\,b) = \{\, L\,n : n \in \{a, a+1, \dots, b\} \,\}
 $$
 
+Intervalos que atravessam letras (por exemplo, `"A00-R99"` ou `"V01-X59"`) também
+são aceitos e expandidos letra a letra.
+
 O parâmetro `match_type` define como cada código é comparado à coluna de causa:
 
 - **`"exact"`** — igualdade exata (`"I10"` casa apenas `"I10"`);
 - **`"starts_with"`** (padrão) — prefixo (`"I10"` casa `"I10"`, `"I10.0"`,
   `"I10.9"`), o que reflete a hierarquia da CID-10;
-- **`"range"`** — correspondência por qualquer prefixo do intervalo expandido.
+- **`"range"`** — expressão regular não ancorada que casa os códigos expandidos
+  em qualquer posição do valor (útil para códigos embutidos em texto; para a
+  maioria dos recortes, `"starts_with"` é a opção mais segura).
 
 A fração de registros retidos a cada filtro é simplesmente
 
@@ -356,7 +528,10 @@ fig_ou_nota("figuras/filt_funil_cid.png", .nota_gerar)
 **Figura 1.** Funil de filtragem. Cada barra mostra quantos registros permanecem
 após a base padronizada, o recorte por CID-10 (respiratório, J00–J99) e o recorte
 demográfico (idosos 60+ residentes na RMSP). O afunilamento ilustra como o objeto
-de análise é progressivamente restringido ao escopo do estudo.
+de análise é progressivamente restringido ao escopo do estudo. As figuras 3 e 4
+são geradas condicionalmente pelo script, apenas quando o recorte demográfico
+produz registros com idade e data válidas; sem geração prévia, aparece a nota de
+artefato indisponível.
 
 ```{r fig-comp, eval=TRUE, echo=FALSE}
 fig_ou_nota("figuras/filt_resp_vs_cardio.png", .nota_gerar)
@@ -389,6 +564,9 @@ temperatura nas etapas de clima e modelagem.
 - Bhaskaran, K., Gasparrini, A., Hajat, S., Smeeth, L., & Armstrong, B. (2013).
   Time series regression studies in environmental epidemiology.
   *International Journal of Epidemiology*, 42(4), 1187–1195.
+- Instituto Brasileiro de Geografia e Estatística (IBGE). (2023). *Censo
+  Demográfico 2022: população e domicílios — primeiros resultados*. Rio de
+  Janeiro: IBGE.
 - Gasparrini, A., Guo, Y., Hashizume, M., et al. (2015). Mortality risk
   attributable to high and low ambient temperature: a multicountry observational
   study. *The Lancet*, 386(9991), 369–375.
@@ -396,6 +574,8 @@ temperatura nas etapas de clima e modelagem.
   Internacional de Doenças e Problemas Relacionados à Saúde*, 10ª revisão.
 - Ministério da Saúde (Brasil). DATASUS — CID-10. Disponível em:
   <http://datasus.saude.gov.br/cid10>.
+- Ministério da Saúde (Brasil). SINAN — Sistema de Informação de Agravos de
+  Notificação. Disponível em: <http://portalsinan.saude.gov.br>.
 
 ---
 

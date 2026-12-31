@@ -230,7 +230,7 @@ sus_mod_plot_spatial_scan <- function(
     cli::cli_abort(.pscan_lbl("err_no_code_muni", lang))
 
   # -- Coerce code_muni to character ------------------------------------------
-  municipalities$code_muni <- as.character(municipalities$code_muni)
+  municipalities$code_muni <- .muni_key(municipalities$code_muni)
 
   # -- Build lookup table: code_muni -> cluster_id, RR -----------------------
   # cluster_id: 0 = background, 1 = most-likely cluster, 2+ = secondary
@@ -248,7 +248,7 @@ sus_mod_plot_spatial_scan <- function(
   # Warn when no significant cluster exists at all
   if (!mlc_sig && (length(sec_sig) == 0L || !any(sec_sig))) {
     cli::cli_alert_warning(
-      glue::glue(.pscan_lbl("warn_no_sig", lang))
+      .pscan_lbl("warn_no_sig", lang)
     )
   }
 
@@ -265,7 +265,7 @@ sus_mod_plot_spatial_scan <- function(
 
   # Helper: stamp a set of codes with cluster attributes
   .stamp <- function(lkp, ids, cid, rr, sig) {
-    ids <- as.character(ids)
+    ids <- .muni_key(ids)
     hit <- lkp$code_muni %in% ids
     lkp$cluster_id[hit]     <- cid
     lkp$RR[hit]             <- rr

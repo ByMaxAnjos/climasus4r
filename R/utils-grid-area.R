@@ -67,3 +67,80 @@
   r <- terra::crop(r, area_vect)
   terra::mask(r, area_vect)
 }
+
+#' Turn health data into one polygon per municipality
+#'
+#' `sf` input with one row per unit (e.g. from geobr) only gets `code_muni`.
+#' Health data -- data.frame, `climasus_df`, lazy Arrow/DuckDB table, or an
+#' `sf` with repeated rows (from [sus_spatial_join()]) -- is reduced to its
+#' municipalities; the residence code has priority. Polygons come from the
+#' data's own geometry or, without it, from the same cached municipality
+#' layer that [sus_spatial_join()] uses.
+#' @noRd
+.sus_grid_units <- function(x, verbose, lang) {
+  if (!inherits(x, "sf") && is.data.frame(x) &&
+      any(vapply(x, inherits, logical(1), "sfc"))) {
+    x <- sf::st_as_sf(x)
+  }
+  col <- intersect(c(
+    "code_muni", "codigo_municipio_residencia", "residence_municipality_code",
+    "municipio_residencia", "residence_municipality", "CODMUNRES", "ID_MN_RESI",
+    "MUNIC_RES", "MUN_RES", "CD_MUN", "CD_GEOCMU", "code_municipality"
+  ), if (inherits(x, "tbl_lazy")) dplyr::tbl_vars(x) else names(x))[1]
+
+  if (inherits(x, "sf")) {
+    if (is.na(col)) return(x)
+    if (!anyDuplicated(x[[col]])) {
+      x$code_muni <- as.character(x[[col]])
+      return(x)
+    }
+  } else {
+    if (is.na(col)) {
+      cli::cli_abort(c(switch(lang,
+        en = "No municipality column found in {.arg municipalities}.",
+        es = "No se encontr\u00f3 columna de municipio en {.arg municipalities}.",
+        "Nenhuma coluna de munic\u00edpio em {.arg municipalities}."),
+        "i" = "{.val code_muni} / {.val codigo_municipio_residencia}"
+      ))
+    }
+    # only the distinct codes are loaded, so lazy tables stay cheap
+    x <- as.data.frame(dplyr::collect(dplyr::distinct(
+      dplyr::select(dplyr::ungroup(x), dplyr::all_of(col)))))
+  }
+  names(x)[names(x) == col] <- "code_muni"
+  ids <- substr(as.character(x$code_muni), 1L, 7L)
+
+  if (inherits(x, "sf")) {
+    x$code_muni <- ids
+    units <- x[!is.na(ids) & !duplicated(ids), "code_muni"]
+  } else {
+    g <- get_spatial_munic_cache(
+      level = "munic", cache_dir = path.expand("~/.climasus4r_cache/spatial"),
+      use_cache = TRUE, lang = lang, verbose = verbose)   # boundaries, not climate data
+    if (is.null(g)) {
+      cli::cli_abort(c(switch(lang,
+        en = "Could not obtain the municipality polygons (geobr download failed).",
+        es = "No se pudieron obtener los pol\u00edgonos municipales (fall\u00f3 geobr).",
+        "N\u00e3o foi poss\u00edvel obter os pol\u00edgonos municipais (falha no geobr)."),
+        "i" = "{.arg municipalities}: {.cls sf}"
+      ))
+    }
+    ids6 <- unique(substr(ids[!is.na(ids)], 1L, 6L))
+    units <- g[substr(as.character(g$code_muni), 1L, 6L) %in% ids6, "code_muni"]
+    units$code_muni <- as.character(units$code_muni)
+    n_miss <- length(ids6) - nrow(units)
+    if (nrow(units) == 0L) {
+      cli::cli_abort(switch(lang,
+        en = "No municipality polygon found for these codes.",
+        es = "Ning\u00fan pol\u00edgono municipal para estos c\u00f3digos.",
+        "Nenhum pol\u00edgono municipal para esses c\u00f3digos."))
+    }
+    if (n_miss > 0L) {
+      cli::cli_alert_warning(switch(lang,
+        en = "{n_miss} municipality code(s) without polygon ignored.",
+        es = "{n_miss} c\u00f3digo(s) de municipio sin pol\u00edgono ignorado(s).",
+        "{n_miss} c\u00f3digo(s) de munic\u00edpio sem pol\u00edgono ignorado(s)."))
+    }
+  }
+  sf::st_make_valid(units)
+}

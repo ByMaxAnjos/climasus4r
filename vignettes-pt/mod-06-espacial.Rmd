@@ -164,7 +164,8 @@ indica distribuição aleatória.
 
 A inferência é feita por permutação Monte Carlo — `sus_mod_spatial_moran()`
 usa `spdep::moran.mc()` para o teste global e `spdep::localmoran_perm()`
-para os testes locais LISA.
+para os testes locais LISA (para comparação de implementações de indicadores
+globais, veja Bivand & Wong, 2018).
 
 ## LISA — Indicadores Locais de Associação Espacial
 
@@ -197,33 +198,52 @@ O climasus4r implementa quatro famílias de modelos via `spatialreg`
 
 Para modelos SAR/SDM/SAC, o efeito total de uma covariável é decomposto em
 **impacto direto** (própria unidade) + **impacto indireto** (spillover para
-vizinhos) = **impacto total** (LeSage & Pace, 2009).
+vizinhos) = **impacto total** (LeSage & Pace, 2009). Todos os modelos são
+transversais (uma linha por município, com desfecho e covariáveis agregados no
+período): coeficientes e impactos descrevem associações entre unidades
+agregadas, não efeitos causais individuais, e estão sujeitos a **viés
+ecológico** (uma associação municipal não se transfere para indivíduos) e ao
+**MAUP** (mudança de escala ou de limites altera os resultados). A escolha da
+matriz de vizinhança (Queen vs. Rook, `snap`, `style`, ilhas) e a possível
+influência de confundidores espaciais não observados também devem ser alvo de
+análise de sensibilidade.
 
 ## Estatística de varredura de Kulldorff
 
-O método de Kulldorff (1997) impõe janelas circulares de raio variável sobre
-o mapa e, para cada janela candidata $Z$, calcula a razão de verossimilhança
-(LR) sob o modelo Poisson, **somente quando** a taxa interna excede a taxa
-externa ($C_{in}/E_{in} > C_{out}/E_{out}$):
+O método de Kulldorff & Nagarwalla (1995) e Kulldorff (1997) impõe janelas
+circulares de raio variável sobre o mapa e, para cada janela candidata $Z$,
+calcula a razão de verossimilhança
+(LR) para excesso de casos, isto é, $C_{in}/E_{in} > C_{out}/E_{out}$. Em
+notação compacta, a razão de verossimilhança (a menos da constante
+$(C/E)^C$, comum a todas as janelas) é:
 
 $$
-\text{LR}(Z) = \mathbb{1}\!\left[\frac{C_{in}}{E_{in}} > \frac{C_{out}}{E_{out}}\right]
-\cdot
+\text{LR}(Z) =
 \left(\frac{C_{in}}{E_{in}}\right)^{\!C_{in}}
 \left(\frac{C_{out}}{E_{out}}\right)^{\!C_{out}}
+\Big/
+\left(\frac{C}{E}\right)^{\!C},
+\qquad
+\text{LLR}(Z) = \log \text{LR}(Z),
 $$
 
 onde $C_{in}$ e $E_{in}$ são, respectivamente, os casos observados e
 esperados **dentro** da janela, e $C_{out}$ e $E_{out}$ os correspondentes
-**fora** da janela. A janela com o maior LR é o **cluster mais provável**;
-seu p-valor é obtido por comparação com a distribuição empírica de máximos
-LR sob $n_{sim}$ permutações de Monte Carlo (sob a hipótese nula de
-distribuição uniforme de casos proporcionalmente à população).
+**fora** da janela; $C$ e $E$ são os totais. A janela com o maior LLR é o
+**cluster mais provável**; seu p-valor é obtido por simulação Monte Carlo
+(replicações de casos sob a hipótese nula, proporcionais à população em
+risco; não são permutações do desfecho) e comparação com a distribuição
+empírica dos máximos LLR.
 
-A função `sus_mod_spatial_scan()` delega o cálculo a
-`SpatialEpi::kulldorff()`, que exige coordenadas geográficas
-(longitude/latitude, WGS 84). Por isso, os centroides dos polígonos são
-reprojetados para EPSG:4326 internamente antes do cálculo.
+> **Modelo nulo em `sus_mod_spatial_scan()`.** A função delega o cálculo a
+> `SpatialEpi::kulldorff()`, que exige coordenadas geográficas
+> (longitude/latitude, WGS 84); por isso os centroides dos polígonos são
+> reprojetados para EPSG:4326 internamente. Quando `expected = NULL` (padrão
+> da função), o `SpatialEpi` usa o modelo **binomial/multinomial** com o total
+> de casos fixo e esperados proporcionais à população (não Poisson); ao
+> fornecer uma coluna `expected`, usa o modelo **Poisson**. O `alpha` controla
+> quais clusters *secundários* são retidos; o p-valor do cluster mais provável
+> é sempre calculado.
 
 ---
 
@@ -237,12 +257,18 @@ Para esta etapa utilizamos:
 
 | Objeto | Arquivo | Conteúdo |
 |--------|---------|----------|
-| `rmsp_sf` | `dados/caso_espacial.rds` | sf da RMSP com `n_obitos` e `pop` por município |
-| `mod_weights` | `dados/mod_weights.rds` | Pesos Queen construídos neste tutorial |
+| `rmsp_sf` | `dados/caso_espacial.rds` | `climasus_df` com geometria (`geom`, `sfc`) e série mensal por município (`date`, `code_muni`, `n_obitos`, `name_muni`) |
+| `mod_weights` | `dados/mod_weights.rds` | Pesos Queen construídos neste tutorial (39 municípios da RMSP) |
 
-Se `caso_espacial.rds` estiver ausente ou incompleto, o script de geração
-sintetiza um painel mínimo realista da RMSP com 39 municípios, preservando
-gradientes espaciais plausíveis para fins didáticos.
+O arquivo `caso_espacial.rds` presente no repositório didático tem apenas
+**5 municípios** e não traz as colunas `pop` e `temp_med`. O script
+`scripts/modelagem_06_espacial.R` agrega os óbitos por município e, quando há
+menos de 10 municípios, sintetiza um painel mínimo realista da RMSP com
+**39 municípios** (população, temperatura média e geometria em grade), que é o
+que corresponde aos artefatos pré-renderizados — inclusive `mod_weights.rds`.
+Ao aplicar as funções aos seus próprios dados, garanta que a ordem das linhas
+do `sf` seja a mesma usada para construir `W` (por exemplo, ordenando por
+`code_muni` antes de `sus_mod_spatial_weights()`).
 
 > **Código IBGE de municípios.** O climasus4r usa o **código IBGE de 7 dígitos**
 > como identificador único de municípios (e.g. `3550308` para São Paulo-SP). Os
@@ -266,34 +292,40 @@ salva os artefatos.
 library(climasus4r)
 library(dplyr)
 
-# Dados espaciais da RMSP (gerados por scripts/modelagem_06_espacial.R)
+# Dados espaciais (gerados por scripts/modelagem_06_espacial.R)
 # Caminhos relativos à raiz do pacote (não à pasta vignettes-pt/).
-rmsp_sf <- if (file.exists("vignettes-pt/dados/caso_espacial.rds")) {
-  obj <- readRDS("vignettes-pt/dados/caso_espacial.rds")
-  # Converter para sf e agregar por município (média do período)
-  if (requireNamespace("sf", quietly = TRUE) &&
-      "geom" %in% names(obj) &&
-      inherits(obj[["geom"]], "sfc")) {
-    sf_obj <- sf::st_as_sf(obj)
-    dplyr::group_by(sf_obj, code_muni) |>
-      dplyr::summarise(
-        n_obitos  = mean(n_obitos, na.rm = TRUE),
-        name_muni = dplyr::first(name_muni),
-        pop       = mean(pop, na.rm = TRUE),
-        temp_med  = mean(temp_med, na.rm = TRUE),
-        .groups   = "drop"
-      )
-  } else {
-    message("Objeto sf não encontrado; verifique caso_espacial.rds.")
-    NULL
-  }
+obj <- if (file.exists("vignettes-pt/dados/caso_espacial.rds")) {
+  readRDS("vignettes-pt/dados/caso_espacial.rds")
 } else {
-  message("Execute scripts/modelagem_06_espacial.R para gerar os dados.")
   NULL
 }
 
+# Converter para sf e agregar por município (média do período)
+rmsp_sf <- if (!is.null(obj) &&
+               requireNamespace("sf", quietly = TRUE) &&
+               "geom" %in% names(obj) &&
+               inherits(obj[["geom"]], "sfc")) {
+  sf_obj <- sf::st_as_sf(obj)
+  dplyr::group_by(sf_obj, code_muni) |>
+    dplyr::summarise(
+      n_obitos  = mean(n_obitos, na.rm = TRUE),
+      name_muni = dplyr::first(name_muni),
+      .groups   = "drop"
+    )
+} else {
+  message("Objeto sf não encontrado; verifique caso_espacial.rds.")
+  NULL
+}
+
+# No script, se nrow(rmsp_sf) < 10 (o arquivo didático atual tem 5 municípios),
+# sintetiza-se um painel RMSP de 39 municípios com pop, temp_med e geometria
+# (ela é a base de mod_weights.rds). Para aplicar com dados reais, junte aqui
+# população e temperatura e ordene por code_muni antes de construir W:
+# rmsp_sf <- rmsp_sf[order(rmsp_sf$code_muni), ]
+
 # Calcular taxa de mortalidade por 100 mil habitantes
-if (!is.null(rmsp_sf) && !"taxa_obitos" %in% names(rmsp_sf)) {
+if (!is.null(rmsp_sf) && all(c("n_obitos", "pop") %in% names(rmsp_sf)) &&
+    !"taxa_obitos" %in% names(rmsp_sf)) {
   rmsp_sf$taxa_obitos <- rmsp_sf$n_obitos / rmsp_sf$pop * 1e5
 }
 ```
@@ -327,14 +359,15 @@ mod_weights <- sus_mod_spatial_weights(
 print(mod_weights)
 
 # Salvar para reuso em tutoriais subsequentes (Tutorial 07 — Bayes Espacial)
-save_tbl(mod_weights, "mod_weights")
+saveRDS(mod_weights, file.path("vignettes-pt", "dados", "mod_weights.rds"))
 ```
 
 ## Passo 2 — Autocorrelação espacial global + LISA
 
 ```{r moran}
 # Dados tabulares sem geometria (sus_mod_spatial_moran aceita data.frame ou
-# climasus_df; a coluna code_muni deve estar presente)
+# climasus_df; a coluna code_muni deve estar presente). A ordem das linhas
+# deve ser a mesma de W: ordene por code_muni antes de construir os pesos.
 df_tabular <- sf::st_drop_geometry(rmsp_sf)
 
 # A taxa já foi calculada no passo de carregamento; verificar e recalcular
@@ -343,6 +376,7 @@ if (!"taxa_obitos" %in% names(df_tabular)) {
   df_tabular$taxa_obitos <- df_tabular$n_obitos / df_tabular$pop * 1e5
 }
 
+set.seed(42)  # reprodutibilidade do p-valor Monte Carlo global
 moran_resultado <- sus_mod_spatial_moran(
   df           = df_tabular,
   outcome      = "taxa_obitos",  # coluna numérica de desfecho (arg: "outcome")
@@ -350,12 +384,22 @@ moran_resultado <- sus_mod_spatial_moran(
   municipalities = NULL,         # NULL: usa todas as linhas na ordem de W
   permutations = 999L,
   alpha        = 0.05,
-  adjust_p     = "fdr",          # correção FDR (Benjamini-Hochberg)
+  adjust_p     = "fdr",          # correção FDR (Benjamini-Hochberg) nos LISA
   lang         = "pt",
   verbose      = TRUE
 )
 print(moran_resultado)
 ```
+
+> **Leitura dos testes.** O p-valor global (`$global$p_value`, analítico;
+> `$global$p_simulated`, permutação Monte Carlo) avalia a autocorrelação
+> global; os p-valores locais vêm de permutação condicional
+> (`spdep::localmoran_perm()`, semente interna fixa) e são corrigidos por
+> `adjust_p` antes da classificação HH/LL/HL/LH/NS. Os 999/9999 sorteios
+> limitam a resolução do p-valor (mínimo ≈ 1/(n_sim + 1)); a correção FDR
+> controla o erro tipo I apenas heuristicamente, pois os testes locais são
+> espacialmente dependentes. Interprete significância estatística junto com
+> magnitudes e plausibilidade epidemiológica, não como prova de causalidade.
 
 ```{r plot-moran-mapa}
 # Mapa LISA de clusters (HH/LL/HL/LH/NS)
@@ -421,6 +465,18 @@ reg_sar$impacts
 # capturou a autocorrelação espacial adequadamente
 reg_sar$moran_residuals
 ```
+
+> **Interpretação dos impactos.** Em SAR/SDM/SAC, o coeficiente $\beta$ não é
+> o efeito marginal: o multiplicador $(I-\rho W)^{-1}$ reparte o choque entre a
+> própria unidade (impacto direto) e as demais (indireto). No SDM, $\theta$
+> (termo $WX$) permite que covariáveis dos vizinhos afetem o desfecho; a
+> decomposição direto/indireto é obrigatória (LeSage & Pace, 2009). No SEM não
+> há multiplicador do desfecho, por isso `$impacts` é `NULL` e os
+> coeficientes têm interpretação semelhante à de um modelo de regressão com
+> erro correlacionado. O `spatialreg::impacts()` usa R = 200 simulações para
+> a distribuição de referência; aumente R para maior precisão dos intervalos.
+> Compare modelos com o mesmo $W$, mesmos dados e mesma variável dependente;
+> o AIC não é comparável entre diferentes matrizes de vizinhança.
 
 ```{r reg-sem}
 # Modelo SEM (Spatial Error) — lambda: erro espacialmente autocorrelacionado
@@ -493,7 +549,7 @@ scan_resultado <- sus_mod_spatial_scan(
   cases          = "cases",
   population     = "population",
   municipalities = rmsp_sf,
-  expected       = NULL,      # NULL → Poisson simples (taxa global × pop_i)
+  expected       = NULL,      # NULL → modelo binomial/multinomial (ver nota acima)
   max_pop_frac   = 0.5,       # janela máxima contém ≤ 50% da pop. total
   n_simulations  = 999L,      # para publicação use 9999L
   alpha          = 0.05,
@@ -502,11 +558,15 @@ scan_resultado <- sus_mod_spatial_scan(
 )
 print(scan_resultado)
 
-# Cluster mais provável: location_ids, RR, log_lik, p_value
+# Cluster mais provável: location_ids, observed, expected, RR (SMR = obs/esp),
+# log_lik (log da razão de verossimilhança), p_value
 scan_resultado$most_likely_cluster
 
 # Clusters secundários (lista de listas, mesma estrutura)
 scan_resultado$secondary_clusters
+
+# Casos aqui são a média mensal de óbitos por município (cross-section);
+# para contagens anuais/período, agregue antes de chamar a varredura.
 ```
 
 ```{r plot-scan-rr}
@@ -565,14 +625,21 @@ $style      — estilo de normalização usado
 $call       — chamada original
 ```
 
-> **Dica prática.** Para dados do IBGE com CRS geográfico (SIRGAS2000 /
-> EPSG:4674), use `snap = 1e-3` (padrão). Para polígonos em CRS projetado
-> (metros), ajuste `snap` para 1–100 m. Municípios sem vizinhos (ilhas,
-> e.g. Fernando de Noronha) não causam erro com `zero_policy = TRUE`, mas
-> resultam em lag espacial `NA` — verifique `$island_ids`. Use
+> **Dica prática.** Ordene `municipalities` por `code_muni` **antes** de
+> construir os pesos: a ordem das linhas define a ordem das unidades de `W`,
+> e as demais funções casam os dados por posição (ou ordenam os dados por
+> `code_muni` internamente). Para dados do IBGE com CRS geográfico
+> (SIRGAS2000 / EPSG:4674), use `snap = 1e-3` (padrão). Para polígonos em CRS
+> projetado (metros), ajuste `snap` para 1–100 m. Municípios sem vizinhos
+> (ilhas, e.g. Fernando de Noronha) não causam erro com `zero_policy = TRUE`,
+> mas resultam em lag espacial `NA` — verifique `$island_ids`. Use
 > `style = "B"` (binário) somente quando quiser ponderar pela presença de
 > vizinhança sem normalizar pelo número de vizinhos (e.g. em modelos
-> Bayesianos do tipo ICAR).
+> Bayesianos do tipo ICAR); `style = "S"` aplica a codificação
+> estabilizadora de variância de Tiefelsdorf et al. (1999). Teste a sensibilidade dos resultados a
+> `queen = TRUE/FALSE` e a outras vizinhanças (ex.: k vizinhos mais próximos
+> ou distância), pois mudanças na matriz $W$ podem alterar I de Moran,
+> clusters LISA e coeficientes espaciais.
 
 ---
 
@@ -704,7 +771,7 @@ com inferência por Monte Carlo.
 | `cases` | — | Nome da coluna de contagem de casos (inteiros ≥ 0) |
 | `population` | — | Nome da coluna de população em risco |
 | `municipalities` | — | `sf` com polígonos e `code_muni` |
-| `expected` | `NULL` | Nome da coluna de esperados (NULL: taxa global × pop_i) |
+| `expected` | `NULL` | Nome da coluna de esperados; `NULL` usa o modelo binomial/multinomial do `SpatialEpi` (esperados proporcionais à população); se fornecido, modelo Poisson |
 | `max_pop_frac` | `0.5` | Fração máxima da pop. total em uma única janela |
 | `n_simulations` | `999L` | Simulações Monte Carlo (use `9999L` para publicação) |
 | `alpha` | `0.05` | Nível de significância para clusters secundários |
@@ -715,12 +782,14 @@ com inferência por Monte Carlo.
 
 ```
 $most_likely_cluster — lista: location_ids (code_muni), observed, expected,
-                       RR (razão de verossimilhança de excesso), log_lik, p_value
+                       RR (razão observado/esperado = SMR no cluster),
+                       log_lik (log da razão de verossimilhança), p_value
 $secondary_clusters  — lista de listas com a mesma estrutura
 $n_clusters          — total de clusters significativos (incluindo o mais provável)
 $data                — tibble: code_muni, cases, population, expected, in_mlc
-$meta                — parâmetros: cases_col, population_col, max_pop_frac,
-                       n_simulations, alpha, n_municipalities, call_time
+$meta                — parâmetros: cases_col, population_col, expected_col,
+                       max_pop_frac, n_simulations, alpha, n_municipalities,
+                       call_time
 $call                — chamada original
 ```
 
@@ -729,7 +798,9 @@ $call                — chamada original
 > pois `SpatialEpi::kulldorff()` requer coordenadas em longitude/latitude.
 > O objeto `municipalities` pode estar em qualquer CRS — a reprojeção é
 > feita internamente. A janela de varredura é circular no espaço geográfico
-> (lat/lon), não no espaço projetado.
+> (lat/lon), não no espaço projetado. O teste é condicional ao conjunto de
+> municípios e ao recorte geográfico; clusters podem refletir população,
+> acesso a serviços ou subnotificação, e não apenas o risco biológico.
 
 ---
 
@@ -742,8 +813,8 @@ Kulldorff com codificação de RR contínuo ou categórica.
 
 | `show_rr` | Codificação | Escala |
 |-----------|-------------|--------|
-| `TRUE` (padrão) | Risco Relativo do cluster (contínuo) | Gradiente divergente (navy–branco–vermelho, centro em RR = 1) |
-| `FALSE` | Rótulo do cluster (categórico) | Cores discretas por cluster |
+| `TRUE` (padrão) | Risco Relativo do cluster (contínuo) | Gradiente divergente em escala logarítmica, centrado em RR = 1 (navy–branco–vermelho), limitado aos percentis 1–99 |
+| `FALSE` | Rótulo do cluster (categórico) | Cores discretas por cluster (mais provável, até nove secundários e fundo) |
 
 **Retorno:** objeto `ggplot`.
 
@@ -812,6 +883,31 @@ fig_ou_nota(
 )
 ```
 
+## Limitações da etapa espacial
+
+- **Unidade de análise e viés ecológico.** O desfecho é uma taxa média
+  municipal no período; populações internas heterogêneas (bairros, setores
+  censitários) são tratadas como homogêneas. Inferências sobre indivíduos a
+  partir dessas associações incorrem em falácia ecológica, e os resultados
+  dependem da escala e dos limites das unidades (MAUP).
+- **Corte transversal vs. painel.** Agregar 2014–2019 em uma média por
+  município descarta a variação temporal; não permite separar efeitos de
+  longo prazo, sazonalidade ou confundidores que variam no tempo.
+- **Vizinhança e confundimento espacial.** Queen com `snap = 1e-3` é uma
+  escolha pragmática para polígonos do IBGE; os resultados devem ser testados
+  com Rook e outras especificações. Regressão espacial (SAR/SEM/SDM/SAC)
+  controla autocorrelação, mas não corrige confundimento espacial não medido
+  nem garante identificação causal de spillovers.
+- **Poder estatístico.** Com 39 municípios e covariáveis agregadas, os
+  modelos têm pouco poder e as comparações por AIC são frágeis; com `n < 30`
+  o próprio pacote alerta sobre a instabilidade de Moran/LISA.
+- **Scan de Kulldorff.** O cluster mais provável maximiza a estatística em
+  muitas janelas candidatas, e o p-valor Monte Carlo depende de
+  `n_simulations` (999 é o mínimo prático; 9999 é preferível). A escolha de
+  casos, população, `max_pop_frac` e `expected` altera os clusters; o método
+  não ajusta covariáveis e janelas circulares podem não corresponder a
+  corredores urbanos ou hidrográficos.
+
 ## Tabela 2 — Coeficientes do modelo SAR
 
 ```{r tbl-sar, eval=TRUE, echo=FALSE}
@@ -854,12 +950,18 @@ tbl_ou_nota(
 
 ## Figura 4 — Mapa de Risco Relativo (Kulldorff, RR contínuo)
 
-O mapa a seguir exibe o RR de cada município pertencente a um cluster
-significativo detectado pelo scan de Kulldorff. Municípios em vermelho
-intenso pertencem ao cluster com maior excesso de risco. Municípios sem
-cor (cinza claro) fazem parte do fundo — não pertencem a nenhum cluster.
+> **Disponibilidade do artefato.** As figuras do scan
+> (`figuras/modmoran_scan_rr.png` e `figuras/modmoran_scan_cat.png`) **não
+> estão presentes** na pasta `figuras/` deste repositório; o script
+> `scripts/modelagem_06_espacial.R` só as gera quando o pacote `SpatialEpi`
+> está instalado. Se o arquivo estiver ausente, a guarda `fig_ou_nota()`
+> exibe uma nota de artefato indisponível (sem imagem) em vez de quebrar o
+> knit. Quando gerada, a figura exibe o RR de cada município pertencente a um
+> cluster significativo: municípios em vermelho intenso pertencem ao cluster
+> com maior excesso de risco e municípios em cinza claro ficam fora de
+> qualquer cluster.
 
-```{r fig-scan-rr, eval=TRUE, echo=FALSE, fig.cap="**Figura 4.** Mapa de Risco Relativo (RR) do cluster mais provável detectado pelo scan circular de Kulldorff (999 simulações). Bordas espessas indicam municípios em cluster significativo (α = 5%)."}
+```{r fig-scan-rr, eval=TRUE, echo=FALSE, fig.cap="**Figura 4.** Mapa de Risco Relativo (RR) do cluster mais provável detectado pelo scan circular de Kulldorff (999 simulações). Bordas espessas indicam municípios em cluster significativo (α = 5%). Requer `SpatialEpi` para geração; se o PNG não existir, exibe-se nota."}
 fig_ou_nota(
   "figuras/modmoran_scan_rr.png",
   .nota_gerar
@@ -870,9 +972,10 @@ fig_ou_nota(
 
 A versão categórica distingue visualmente o **cluster mais provável** dos
 **clusters secundários** e do fundo, facilitando a comunicação com gestores
-de saúde que precisam identificar regiões prioritárias de intervenção.
+de saúde que precisam identificar regiões prioritárias de intervenção. O
+mesmo aviso de disponibilidade se aplica a esta figura.
 
-```{r fig-scan-cat, eval=TRUE, echo=FALSE, fig.cap="**Figura 5.** Mapa categórico de clusters espaciais (scan de Kulldorff). Vermelho = cluster mais provável; outras cores = clusters secundários; cinza = fundo (sem cluster)."}
+```{r fig-scan-cat, eval=TRUE, echo=FALSE, fig.cap="**Figura 5.** Mapa categórico de clusters espaciais (scan de Kulldorff). Vermelho = cluster mais provável; outras cores = clusters secundários; cinza = fundo (sem cluster). Requer `SpatialEpi` para geração; se o PNG não existir, exibe-se nota."}
 fig_ou_nota(
   "figuras/modmoran_scan_cat.png",
   .nota_gerar

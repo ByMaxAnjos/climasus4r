@@ -18,7 +18,7 @@
 # -- NSE variable declarations -------------------------------------------------
 utils::globalVariables(c(
   "code_muni", "time_idx", "rr_mean", "rr_lower95", "rr_upper95",
-  "sigma_log", "log_rr_mean", "n_exceed", "time_period"
+  "sigma_log", "n_exceed", "time_period"
 ))
 
 # -- Local i18n ----------------------------------------------------------------
@@ -55,9 +55,9 @@ utils::globalVariables(c(
   ),
 
   done = list(
-    pt = "Conclu\u00eddo. {n_cells} c\u00e9lulas avaliadas | {n_thresh} limiares | {pct_exceed}% das c\u00e9lulas excedem RR > 1 (P > 0.80)",
-    en = "Done. {n_cells} cells evaluated | {n_thresh} thresholds | {pct_exceed}% of cells exceed RR > 1 (P > 0.80)",
-    es = "Listo. {n_cells} celdas evaluadas | {n_thresh} umbrales | {pct_exceed}% de celdas superan RR > 1 (P > 0.80)"
+    pt = "Conclu\u00eddo. {n_cells} c\u00e9lulas avaliadas | {n_thresh} limiares | {pct_exceed}% das c\u00e9lulas excedem RR > {threshold} (P > 0.80)",
+    en = "Done. {n_cells} cells evaluated | {n_thresh} thresholds | {pct_exceed}% of cells exceed RR > {threshold} (P > 0.80)",
+    es = "Listo. {n_cells} celdas evaluadas | {n_thresh} umbrales | {pct_exceed}% de celdas superan RR > {threshold} (P > 0.80)"
   ),
 
   err_not_spacetime = list(
@@ -100,6 +100,24 @@ utils::globalVariables(c(
     pt = "{.field $rr} cont\u00e9m {.field time_idx} mas agrega\u00e7\u00e3o por {.val {period}} requer um formato de data v\u00e1lido (YYYY-MM-DD ou YYYY-MM).",
     en = "{.field $rr} contains {.field time_idx} but aggregation by {.val {period}} requires a valid date format (YYYY-MM-DD or YYYY-MM).",
     es = "{.field $rr} contiene {.field time_idx} pero la agregaci\u00f3n por {.val {period}} requiere un formato de fecha v\u00e1lido (YYYY-MM-DD o YYYY-MM)."
+  ),
+
+  err_time_finer = list(
+    pt = "O modelo foi ajustado com dados anuais: n\u00e3o \u00e9 poss\u00edvel agregar por {.val month}.",
+    en = "The model was fitted on yearly data: it cannot be aggregated by {.val month}.",
+    es = "El modelo se ajust\u00f3 con datos anuales: no se puede agregar por {.val month}."
+  ),
+
+  warn_rr_scale = list(
+    pt = "O ajuste n\u00e3o usou contagens esperadas como offset (total observado / total do offset = {ratio}): os limiares s\u00e3o comparados com uma taxa ou contagem, n\u00e3o com um risco relativo.",
+    en = "The fit did not use expected counts as offset (total observed / total offset = {ratio}): thresholds are compared with a rate or count, not a relative risk.",
+    es = "El ajuste no us\u00f3 conteos esperados como offset (total observado / total del offset = {ratio}): los umbrales se comparan con una tasa o conteo, no con un riesgo relativo."
+  ),
+
+  warn_no_geometry = list(
+    pt = "{n} munic\u00edpio(s) sem geometria em {.arg municipalities}. Verifique se os c\u00f3digos t\u00eam o mesmo n\u00famero de d\u00edgitos.",
+    en = "{n} municipality(ies) without geometry in {.arg municipalities}. Check that the codes have the same number of digits.",
+    es = "{n} municipio(s) sin geometr\u00eda en {.arg municipalities}. Verifique que los c\u00f3digos tengan el mismo n\u00famero de d\u00edgitos."
   ),
 
   warn_na_rr = list(
@@ -147,39 +165,41 @@ utils::globalVariables(c(
 #' a municipality in a given week, whereas the raw posterior mean alone may
 #' understate uncertainty.
 #'
-#' @section Approximation method:
+#' @section Computation:
 #'
-#' Exact computation requires access to the full MCMC sample or INLA posterior
-#' marginals. When only the posterior mean and 95% credible interval are
-#' stored (as in the `$rr` slot), exceedance probabilities are approximated
-#' via a **log-normal approximation**:
+#' For individual cells, \eqn{P(RR > t)} is read from the posterior quantiles of
+#' \eqn{\log(RR)} that [sus_mod_spacetime_bayes()] stores in `$rr_quantiles` (19
+#' probabilities from 0.001 to 0.999), interpolating on the probit scale. No
+#' normality is assumed.
+#'
+#' With `aggregate_time`, or for fitted objects without `$rr_quantiles`,
+#' \eqn{\log(RR)} is approximated by a normal distribution taken from the 95%
+#' credible limits:
 #'
 #' \deqn{
+#'   m = \frac{\log(\text{RR}_{\text{lower95}}) +
+#'             \log(\text{RR}_{\text{upper95}})}{2}, \qquad
 #'   \sigma_{\log} = \frac{\log(\text{RR}_{\text{upper95}}) -
 #'                         \log(\text{RR}_{\text{lower95}})}{2 \times 1.96}
 #' }
 #'
-#' \deqn{
-#'   P(RR > t) \approx \Phi\!\left(
-#'     \frac{\log(\text{RR}_{\text{mean}}) - \log(t)}{\sigma_{\log}}
-#'   \right)
-#' }
+#' \deqn{P(RR > t) \approx \Phi\!\left(\frac{m - \log(t)}{\sigma_{\log}}\right)}
 #'
-#' where \eqn{\Phi} is the standard normal CDF. This is equivalent to assuming
-#' that \eqn{\log(RR)} is approximately normally distributed in the posterior,
-#' which is a standard approximation for count-data hierarchical models
-#' (Richardson et al., 2004).
+#' where \eqn{\Phi} is the standard normal CDF. The `$method` slot says which of
+#' the two was used.
 #'
-#' For exact computation when the full posterior is available, use
-#' `INLA::inla.pmarginal()` on the fitted INLA marginals directly.
+#' The threshold refers to a relative risk only if the model was fitted with
+#' expected counts as `offset`; otherwise a warning is issued.
 #'
 #' @section Temporal aggregation:
 #'
-#' When `aggregate_time` is `"year"` or `"month"`, the function averages
-#' \eqn{\log(RR_{\text{mean}})} and \eqn{\sigma_{\log}} across cells within
-#' each municipality \eqn{\times} time period, then recomputes exceedance
-#' probabilities for the aggregated values. This is appropriate for
-#' surveillance summaries but not for causal inference.
+#' When `aggregate_time` is `"year"` or `"month"`, the quantity evaluated is the
+#' geometric mean of the RR over the periods of each municipality x time period
+#' (not the RR of the summed counts). Its standard deviation depends on the
+#' posterior correlation between periods, which is not stored: the function
+#' averages \eqn{\sigma_{\log}}, which is the value under perfect correlation and
+#' therefore an upper bound. Probabilities are pulled towards 0.5, so
+#' exceedances are under-reported rather than over-reported.
 #'
 #' @param fit A `climasus_spacetime_bayes` object produced by
 #'   [sus_mod_spacetime_bayes()]. Must contain a `$rr` data frame with
@@ -192,7 +212,8 @@ utils::globalVariables(c(
 #'   per threshold (decimal point replaced by `_`, and `1.0` prints as `1`,
 #'   so the defaults give `p_gt_1`, `p_gt_1_5`, `p_gt_2`).
 #' @param aggregate_time Character scalar or `NULL`. `"year"` or `"month"`
-#'   averages \eqn{\log(RR)} and \eqn{\sigma_{\log}} within municipality x
+#'   (`"month"` needs monthly or weekly data; ISO weeks are assigned by their
+#'   Thursday) averages \eqn{\log(RR)} and \eqn{\sigma_{\log}} within municipality x
 #'   period before computing exceedances (output column `time_period`,
 #'   formatted `"YYYY"` or `"YYYY-MM"`). Any other string errors. `time_idx`
 #'   must be parseable as a date (`"YYYY-MM-DD"` or `"YYYY-MM"`) or, for
@@ -214,13 +235,16 @@ utils::globalVariables(c(
 #'
 #'   \describe{
 #'     \item{`$exceedance`}{`data.frame` with columns `code_muni`,
-#'       `time_idx` (or `time_period` if aggregated), `rr_mean`, and one
+#'       `time_idx` (or `time_period` if aggregated), `rr_mean` (geometric mean
+#'       over the periods if aggregated), and one
 #'       `p_gt_*` column per threshold (see `thresholds`). When
 #'       `municipalities` is given, geometry is attached.}
 #'     \item{`$thresholds`}{Numeric vector of thresholds used.}
 #'     \item{`$n_exceed`}{`data.frame` with columns `threshold` and
 #'       `n_cells_exceed` counting how many cells have
-#'       \eqn{P(RR > t) > 0.80}.}
+#'       \eqn{P(RR > t) > 0.80}, the cut-off Richardson et al. (2004) discuss
+#'       for \eqn{t = 1}.}
+#'     \item{`$method`}{`"quantiles"` or `"normal"`; see **Computation**.}
 #'     \item{`$call`}{The matched call.}
 #'   }
 #'
@@ -245,7 +269,8 @@ utils::globalVariables(c(
 #' library(climasus4r)
 #'
 #' # Fit a spatiotemporal Bayesian model (requires climasus_spacetime_bayes)
-#' # fit <- sus_mod_spacetime_bayes(df = agg, outcome = "deaths", ...)
+#' # fit <- sus_mod_spacetime_bayes(df = agg, outcome = "deaths",
+#' #                                offset = "expected", ...)
 #'
 #' # Compute exceedance probabilities for RR thresholds 1.0, 1.5, and 2.0
 #' exc <- sus_mod_spacetime_exceedance(
@@ -315,6 +340,12 @@ sus_mod_spacetime_exceedance <- function(
     aggregate_time <- match.arg(aggregate_time, c("year", "month"))
   }
 
+  # rates or raw counts stored in $rr cannot be read against an RR threshold
+  ratio <- fit[["model_spec"]][["obs_offset_ratio"]]
+  if (!is.null(ratio) && !isTRUE(ratio > 0.2 && ratio < 5)) {
+    cli::cli_warn(.excl("warn_rr_scale", lang, ratio = signif(ratio, 3)))
+  }
+
   # validate municipalities (sf)
   if (!is.null(municipalities)) {
     if (!inherits(municipalities, "sf")) {
@@ -335,6 +366,14 @@ sus_mod_spacetime_exceedance <- function(
   }
   rr_df <- rr_df[!bad_rows, , drop = FALSE]
 
+  # Centre and spread of log(RR). The centre is the midpoint of the log limits:
+  # rr_mean is E[RR], whose log lies above the centre by about sigma^2 / 2.
+  z95 <- stats::qnorm(0.975)
+  rr_df$log_rr_centre <- (log(rr_df$rr_upper95) + log(rr_df$rr_lower95)) / 2
+  rr_df$sigma_log     <- pmax(
+    (log(rr_df$rr_upper95) - log(rr_df$rr_lower95)) / (2 * z95), 0
+  )
+
   # ── 3. optional temporal aggregation ─────────────────────────────────────────
   if (!is.null(aggregate_time)) {
     if (verbose) {
@@ -347,6 +386,7 @@ sus_mod_spacetime_exceedance <- function(
         tv <- rr_df$time_idx
         keys <- fit[["time_keys"]]
         unit <- fit[["time_unit"]] %||% "numeric"
+        if (aggregate_time == "month" && unit == "year") stop("yearly")
         if (is.numeric(tv) && !is.null(keys) && unit != "numeric" &&
             all(tv %in% seq_along(keys))) {
           # bayes object: time_idx 1..T -> calendar key (YYYY, YYYYMM, YYYYWW)
@@ -356,12 +396,15 @@ sus_mod_spacetime_exceedance <- function(
           } else if (unit == "month") {
             as.Date(sprintf("%d-%02d-01", k %/% 100L, k %% 100L))
           } else {
-            as.Date(sprintf("%d-01-01", k %/% 100L)) + 7 * (k %% 100L)
+            # ISO week: its Thursday decides the year (and month) it belongs to
+            jan4 <- as.Date(sprintf("%d-01-04", k %/% 100L))
+            jan4 - as.integer(format(jan4, "%u")) + 4L + 7L * (k %% 100L - 1L)
           }
         } else if (is.numeric(tv)) {
           # no calendar info: accept only values that look like years
           if (!is.null(keys) && unit == "numeric") tv <- keys[as.integer(tv)]
-          if (any(is.na(tv) | tv < 1000)) stop("not years")
+          if (any(is.na(tv) | tv < 1000 | tv > 9999)) stop("not years")
+          if (aggregate_time == "month") stop("yearly")
           as.Date(paste0(as.integer(tv), "-01-01"))
         } else {
           tv_chr <- as.character(tv)
@@ -376,10 +419,15 @@ sus_mod_spacetime_exceedance <- function(
           parsed
         }
       },
-      error = function(e) NULL
+      error = function(e) {
+        if (identical(conditionMessage(e), "yearly")) "yearly" else NULL
+      }
     )
 
-    if (is.null(time_vec) || all(is.na(time_vec))) {
+    if (identical(time_vec, "yearly")) {
+      cli::cli_abort(.excl("err_time_finer", lang))
+    }
+    if (is.null(time_vec) || anyNA(time_vec)) {
       cli::cli_abort(.excl("err_no_time_col", lang, period = aggregate_time))
     }
 
@@ -391,13 +439,7 @@ sus_mod_spacetime_exceedance <- function(
       rr_df$time_period <- format(rr_df$time_vec_parsed, "%Y-%m")
     }
 
-    # aggregate: average log-scale RR mean and sigma per (code_muni, time_period)
-    rr_df$log_rr_mean <- log(rr_df$rr_mean)
-    rr_df$sigma_log   <- (log(rr_df$rr_upper95) - log(rr_df$rr_lower95)) /
-                          (2 * 1.96)
-    # clamp sigma to non-negative (handles floating point rr_lower95 > rr_upper95)
-    rr_df$sigma_log[rr_df$sigma_log < 0] <- 0
-
+    # aggregate: average log-scale RR and sigma per (code_muni, time_period)
     agg_list <- split(rr_df, list(rr_df$code_muni, rr_df$time_period),
                       drop = TRUE)
 
@@ -405,8 +447,9 @@ sus_mod_spacetime_exceedance <- function(
       data.frame(
         code_muni   = chunk$code_muni[[1L]],
         time_period = chunk$time_period[[1L]],
-        rr_mean     = exp(mean(chunk$log_rr_mean, na.rm = TRUE)),
-        sigma_log   = mean(chunk$sigma_log,       na.rm = TRUE),
+        rr_mean     = exp(mean(log(chunk$rr_mean))),
+        log_rr_centre = mean(chunk$log_rr_centre),
+        sigma_log   = mean(chunk$sigma_log),
         stringsAsFactors = FALSE
       )
     })
@@ -417,11 +460,7 @@ sus_mod_spacetime_exceedance <- function(
 
   } else {
     # no temporal aggregation — compute sigma_log per row
-    work_df <- rr_df[, c("code_muni", "time_idx", "rr_mean",
-                          "rr_lower95", "rr_upper95"), drop = FALSE]
-    work_df$sigma_log <- (log(work_df$rr_upper95) - log(work_df$rr_lower95)) /
-                          (2 * 1.96)
-    work_df$sigma_log[work_df$sigma_log < 0] <- 0
+    work_df  <- rr_df
     time_col <- "time_idx"
   }
 
@@ -444,24 +483,36 @@ sus_mod_spacetime_exceedance <- function(
   # column names: p_gt_1_0, p_gt_1_5, p_gt_2_0, etc.
   thresh_col_names <- paste0("p_gt_", gsub("\\.", "_", as.character(thresholds)))
 
-  log_rr_mean_vec <- log(work_df$rr_mean)
-  sigma_vec       <- work_df$sigma_log
+  sigma_vec <- work_df$sigma_log
+
+  # Per-cell exceedances use the posterior quantiles of log(RR) stored by
+  # sus_mod_spacetime_bayes(); the normal approximation is the fallback
+  # (aggregated periods, or objects without the quantiles).
+  quant <- NULL
+  if (is.null(aggregate_time) && is.data.frame(fit[["rr_quantiles"]])) {
+    qd  <- fit[["rr_quantiles"]]
+    pos <- match(paste(work_df$code_muni, work_df$time_idx),
+                 paste(qd$code_muni, qd$time_idx))
+    if (!anyNA(pos)) {
+      quant <- as.matrix(qd[pos, paste0("q", .st_quantile_probs), drop = FALSE])
+    }
+  }
 
   p_matrix <- matrix(NA_real_, nrow = n_cells, ncol = n_thresh)
 
   for (j in seq_len(n_thresh)) {
     log_t <- log(thresholds[j])
-    # P(RR > t) = P(log RR > log t) = 1 - Phi((log_t - log_rr_mean) / sigma)
-    #           = Phi((log_rr_mean - log_t) / sigma)   [upper tail]
-    # When sigma == 0: deterministic — P = 1 if rr_mean > t, else 0
-    p_j <- ifelse(
-      sigma_vec == 0,
-      as.numeric(work_df$rr_mean > thresholds[j]),
-      stats::pnorm(log_t,
-                   mean       = log_rr_mean_vec,
-                   sd         = sigma_vec,
-                   lower.tail = FALSE)
-    )
+    p_j <- if (!is.null(quant)) {
+      .st_tail_prob(quant, log_t)
+    } else {
+      # sigma == 0 is deterministic: 1 if RR > t, else 0
+      ifelse(
+        sigma_vec == 0,
+        as.numeric(work_df$log_rr_centre > log_t),
+        stats::pnorm(log_t, mean = work_df$log_rr_centre, sd = sigma_vec,
+                     lower.tail = FALSE)
+      )
+    }
     p_matrix[, j] <- p_j
   }
 
@@ -503,6 +554,9 @@ sus_mod_spacetime_exceedance <- function(
     # keep only code_muni + geometry from sf object
     muni_sf <- municipalities[, c("code_muni", attr(municipalities, "sf_column")),
                                drop = FALSE]
+    n_miss <- length(setdiff(as.character(exc_df$code_muni),
+                             as.character(muni_sf$code_muni)))
+    if (n_miss > 0L) cli::cli_warn(.excl("warn_no_geometry", lang, n = n_miss))
     exc_df <- sf::st_as_sf(
       merge(exc_df, muni_sf, by = "code_muni", all.x = TRUE)
     )
@@ -524,7 +578,8 @@ sus_mod_spacetime_exceedance <- function(
       .excl("done", lang,
             n_cells    = n_cells,
             n_thresh   = n_thresh,
-            pct_exceed = pct_exceed)
+            pct_exceed = pct_exceed,
+            threshold  = min(thresholds))
     )
   }
 
@@ -534,6 +589,7 @@ sus_mod_spacetime_exceedance <- function(
       exceedance = exc_df,
       thresholds = thresholds,
       n_exceed   = n_exceed_df,
+      method     = if (is.null(quant)) "normal" else "quantiles",
       call       = .call
     ),
     class = c("climasus_spacetime_exceedance", "list")
@@ -572,7 +628,8 @@ print.climasus_spacetime_exceedance <- function(x, n_rows = 10L, ...) {
   cli::cli_dl(c(
     "Cells (muni \u00d7 time)" = as.character(n_cells),
     "Thresholds"             = paste(x$thresholds, collapse = ", "),
-    "Approximation"          = "Log-normal (log-scale normal posterior)"
+    "Computed from"          = if (identical(x$method, "quantiles"))
+      "posterior quantiles of log(RR)" else "normal approximation to log(RR)"
   ))
 
   cli::cli_rule(left = "Exceedance counts [P(RR > t) > 0.80]")

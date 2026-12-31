@@ -21,14 +21,15 @@
 #   Figuras (vignettes-pt/figuras/):
 #     - grid_serie.png            serie diaria de Tmean ERA5-Land (Sao Paulo)
 #     - grid_anomalia.png         anomalia mensal de temperatura (z-score / abs)
-#     - grid_ondas_calor.png      timeline/calendario de ondas de calor detectadas
+#     - grid_ondas_calor.png      eventos de ondas de calor por ano e metodo (trend)
 #     - grid_spi_spei.png         SPI x SPEI multiescala (drought monitor)
 #   Tabelas (vignettes-pt/dados/):
 #     - grid_resumo.rds           resumo da serie ERA5-Land (n obs, periodo, vars)
 #     - grid_eventos_hw.rds       eventos de onda de calor (amostra)
 #
 # ENTRADA : dados/caso_serie.rds        (serie de saude diaria do T4; guarda file.exists)
-# SAIDA   : dados/caso_clima_grade.rds  (saude + clima de grade alinhado, para o T9)
+# SAIDA   : dados/caso_clima_grade.rds  (saude + clima de grade alinhado via
+#           sus_grid_join()/sus_climate_aggregate(), SPI/SPEI e ondas de calor)
 #
 # CASO CONDUTOR (atravessa os 9 tutoriais)
 #   "Temperatura e desfechos de saude em idosos na Regiao Metropolitana de Sao
@@ -60,16 +61,29 @@ CODIGO_SP_7   <- "3550308"   # Sao Paulo, IBGE 7 digitos
 # =============================================================================
 # BLOCO 0 - Carregar a serie de saude encadeada (entrada do T8)
 # =============================================================================
-# O T4/T7 salvam a serie diaria de saude (obitos respiratorios/cardiovasculares
-# de idosos da RMSP). Aqui ela e apenas o "esqueleto" temporal/espacial sobre o
-# qual alinhamos o clima de grade. Se ausente, geramos um esqueleto minimo.
+# O T4 salva uma LISTA com serie_diaria (5 municipios da RMSP), serie_municipio,
+# serie_mensal_faixa e meta. Aqui usamos a serie diaria como "esqueleto"
+# temporal/espacial sobre o qual alinhamos o clima de grade; depois filtramos
+# Sao Paulo porque este tutorial importa ERA5-Land apenas para esse municipio.
+# Se ausente, geramos um esqueleto minimo.
 message(">> Bloco 0: carregando a serie de saude (caso_serie.rds)...")
 
 entrada_path <- file.path("vignettes-pt", "dados", "caso_serie.rds")
 
 if (file.exists(entrada_path)) {
   caso_serie <- readRDS(entrada_path)
-  saude_df   <- dplyr::as_tibble(caso_serie)
+  # O T4 salva uma LISTA: serie_diaria, serie_municipio, serie_mensal_faixa, meta.
+  saude_diaria <- if (is.list(caso_serie) && !is.data.frame(caso_serie)) {
+    if (!is.null(caso_serie$serie_diaria)) caso_serie$serie_diaria else caso_serie[[1]]
+  } else {
+    caso_serie
+  }
+  saude_df <- dplyr::as_tibble(saude_diaria)
+  # Restaura o sus_meta/classe perdidos na serializacao dentro de lista.
+  if (!is.null(attr(saude_diaria, "sus_meta"))) {
+    attr(saude_df, "sus_meta") <- attr(saude_diaria, "sus_meta")
+  }
+  class(saude_df) <- c("climasus_df", setdiff(class(saude_df), "climasus_df"))
   message("   Serie de saude carregada de: ", entrada_path)
 } else {
   message("   AVISO: ", entrada_path, " nao encontrado. ",
@@ -81,6 +95,14 @@ if (file.exists(entrada_path)) {
     code_muni = CODIGO_SP_6,
     obitos    = stats::rpois(length(datas), lambda = 8)
   )
+  attr(saude_df, "sus_meta") <- list(
+    system = "SIM-DO", stage = "aggregate", type = "agg", spatial = FALSE,
+    temporal = list(start = min(datas), end = max(datas), unit = "day"),
+    backend = "tibble",
+    history = "[sintetico] esqueleto minimo diario (T8)",
+    user = list()
+  )
+  class(saude_df) <- c("climasus_df", setdiff(class(saude_df), "climasus_df"))
 }
 
 # Detecta a coluna de data da serie de saude de forma robusta
@@ -381,14 +403,17 @@ if (requireNamespace("slider", quietly = TRUE)) {
   class(mensal) <- c("climasus_df", class(dplyr::tibble()))
 
   # SPI (so precipitacao). Escalas curtas, pois a serie tem so 6 anos (72 meses).
+  # Calibracao explicita no proprio periodo (ilustrativo; OMM recomenda >= 30 anos).
   spi_out <- tryCatch(
     sus_climate_compute_spi(
-      df     = mensal,
-      var    = "rainfall_mm",
-      scales = c(1L, 3L, 6L),
-      min_n  = 24L,
-      lang   = "pt",
-      verbose = TRUE
+      df        = mensal,
+      var       = "rainfall_mm",
+      scales    = c(1L, 3L, 6L),
+      ref_start = as.Date("2014-01-01"),
+      ref_end   = as.Date("2019-12-31"),
+      min_n     = 24L,
+      lang      = "pt",
+      verbose   = TRUE
     ),
     error = function(e) {
       message("   sus_climate_compute_spi() falhou: ", conditionMessage(e)); NULL
@@ -403,6 +428,8 @@ if (requireNamespace("slider", quietly = TRUE)) {
       pet_method = "thornthwaite",
       temp_var   = "tair_dry_bulb_c",
       scales     = c(1L, 3L, 6L),
+      ref_start  = as.Date("2014-01-01"),
+      ref_end    = as.Date("2019-12-31"),
       min_n      = 24L,
       lang       = "pt",
       verbose    = TRUE
@@ -468,21 +495,138 @@ message("   (Requer T, RH, SR, WS horarios; serie ERA5 minima nao os contem.)")
 message(">> Bloco 8: alinhando clima de grade a saude e salvando para o T9...")
 
 saude_clima <- NULL
+saude_clima_lags <- NULL
+saude_clima_janela <- NULL
 if (!is.na(col_data_saude)) {
   saude_tmp <- saude_df
   saude_tmp[["date"]] <- as.Date(saude_tmp[[col_data_saude]])
-  saude_clima <- dplyr::left_join(
-    saude_tmp,
-    era5_df |> dplyr::select(dplyr::any_of(c("date", vars_clim))),
-    by = "date"
+
+  # Garante code_muni de 6 digitos para o join municipal (a serie do T4 traz
+  # codigo_municipio_residencia) e restringe ao municipio de Sao Paulo, pois
+  # era5_sp so contem Sao Paulo. Sem isso, um left_join manual por data
+  # replicaria o clima de SP para os demais municipios da RMSP.
+  if (!"code_muni" %in% names(saude_tmp)) {
+    cand <- intersect(
+      c("codigo_municipio_residencia", "codigo_municipio", "CODMUNRES",
+        "municipality_code"),
+      names(saude_tmp)
+    )[1]
+    if (!is.na(cand)) {
+      saude_tmp$code_muni <- substr(as.character(saude_tmp[[cand]]), 1L, 6L)
+    }
+  }
+  serie_sp <- saude_tmp[substr(as.character(saude_tmp$code_muni), 1L, 6L) ==
+                          CODIGO_SP_6, , drop = FALSE]
+  attr(serie_sp, "sus_meta") <- attr(saude_df, "sus_meta")
+  class(serie_sp) <- c("climasus_df", setdiff(class(serie_sp), "climasus_df"))
+
+  # sus_spatial_join() exige stage >= "stand" e devolve stage "spatial" com
+  # code_muni (o join_col e renomeado). Remove o code_muni auxiliar para evitar
+  # nomes duplicados.
+  serie_para_join <- serie_sp
+  if (all(c("code_muni", "codigo_municipio_residencia") %in% names(serie_para_join))) {
+    serie_para_join$code_muni <- NULL
+  }
+  join_col_saude <- if ("codigo_municipio_residencia" %in% names(serie_para_join)) {
+    "codigo_municipio_residencia"
+  } else {
+    "code_muni"
+  }
+
+  saude_sp_sf <- tryCatch(
+    sus_spatial_join(
+      df        = serie_para_join,
+      level     = "munic",
+      join_col  = join_col_saude,
+      lang      = "pt",
+      use_cache = TRUE,
+      verbose   = FALSE
+    ),
+    error = function(e) {
+      message("   sus_spatial_join() indisponivel: ", conditionMessage(e)); NULL
+    }
   )
+
+  # Juncao principal via pacote: preserva climasus_df e metadados (stage climate).
+  if (!is.null(saude_sp_sf) && inherits(era5_sp, "climasus_df")) {
+    saude_clima <- tryCatch(
+      sus_grid_join(
+        health_data = saude_sp_sf,
+        grid_data   = era5_sp,
+        by          = c("code_muni", "date"),
+        lang        = "pt",
+        verbose     = FALSE
+      ),
+      error = function(e) {
+        message("   sus_grid_join() falhou: ", conditionMessage(e)); NULL
+      }
+    )
+
+    # Defasagens para o DLNM: <var>_lag0 ... <var>_lag7
+    saude_clima_lags <- tryCatch(
+      sus_grid_join(
+        health_data = saude_sp_sf,
+        grid_data   = era5_sp,
+        by          = c("code_muni", "date"),
+        lag_days    = 0:7,
+        lang        = "pt",
+        verbose     = FALSE
+      ),
+      error = function(e) {
+        message("   sus_grid_join(lag_days) falhou: ", conditionMessage(e)); NULL
+      }
+    )
+
+    # Alternativa via sus_climate_aggregate(): grade municipal reconhecida por
+    # code_muni sem station_code; join por code_muni; grade diaria para janelas
+    # e defasagens contadas em dias.
+    saude_clima_janela <- tryCatch(
+      sus_climate_aggregate(
+        health_data       = saude_sp_sf,
+        climate_data      = era5_sp,
+        climate_var       = vars_clim,
+        time_unit         = "day",
+        temporal_strategy = "moving_window",
+        window_days       = 7,
+        min_obs           = 0.7,
+        lang              = "pt",
+        verbose           = FALSE
+      ),
+      error = function(e) {
+        message("   sus_climate_aggregate() falhou: ", conditionMessage(e)); NULL
+      }
+    )
+  } else {
+    # Fallback apenas para renderizar sem sf/geobr: join explicito por
+    # code_muni + date (serie ja filtrada para Sao Paulo), preservando classe
+    # e metadados climasus_df.
+    saude_clima <- dplyr::left_join(
+      dplyr::as_tibble(serie_sp),
+      era5_df |> dplyr::select(dplyr::any_of(c("code_muni", "date", vars_clim))),
+      by = c("code_muni", "date")
+    )
+    system_saude <- attr(saude_df, "sus_meta")$system
+    if (is.null(system_saude)) system_saude <- "SIM-DO"
+    attr(saude_clima, "sus_meta") <- list(
+      system = system_saude,
+      stage = "climate", type = "era5_land", spatial = FALSE,
+      temporal = list(start = min(saude_clima$date), end = max(saude_clima$date),
+                      unit = "day"),
+      backend = "tibble",
+      history = "[fallback] join manual code_muni x date (sem sf/geobr)",
+      user = list()
+    )
+    class(saude_clima) <- c("climasus_df", setdiff(class(saude_clima), "climasus_df"))
+  }
 }
 
 caso_clima_grade <- list(
-  era5_diario   = era5_df,
-  saude_clima   = saude_clima,
-  spi_spei      = spi_spei_df,
-  ondas_calor   = if (!is.null(hw_result)) hw_result$events else NULL,
+  era5_diario        = era5_df,
+  saude_clima        = saude_clima,
+  saude_clima_lags   = saude_clima_lags,
+  saude_clima_janela = saude_clima_janela,
+  spi_spei           = spi_spei_df,
+  ondas_calor        = if (!is.null(hw_result)) hw_result$events else NULL,
   meta = list(
     uf        = "SP",
     code_muni = CODIGO_SP_6,

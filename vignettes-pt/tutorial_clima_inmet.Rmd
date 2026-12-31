@@ -171,8 +171,8 @@ As três funções foram projetadas para operar em sequência. A saída de uma �
 
 | **Etapa** | **Função** | **Entrada** | **Saída** | **Papel no pipeline** |
 |-----------|------------|-------------|-----------|----------------------|
-| 1 — Obtenção | `sus_climate_inmet` | Anos e UFs | `climasus_df` com dados brutos padronizados | Fonte única de verdade dos dados observados |
-| 2 — Imputação | `sus_climate_fill_inmet` | `climasus_df` | `climasus_df` com valores preenchidos e flags `is_imputed_*` | Garante continuidade temporal para análise |
+| 1 — Obtenção | `sus_climate_inmet` | Anos, UFs (e opcionalmente estação, `time_unit`) | `climasus_df` com dados padronizados | Fonte única de verdade dos dados observados |
+| 2 — Imputação | `sus_climate_fill_inmet` | `climasus_df` | `climasus_df` com valores preenchidos e flags `is_imputed_*` (ou lista de avaliação) | Garante continuidade temporal para análise |
 | 3 — Diagnóstico | `sus_climate_plot_fill` | `climasus_df` preenchido ou lista de avaliação | Gráficos ggplot2 ou plotly + tabelas DT | Valida a plausibilidade do preenchimento |
 
 Na prática, o fluxo mais comum é:
@@ -183,10 +183,10 @@ Na prática, o fluxo mais comum é:
 4. **Imputar falhas** com `sus_climate_fill_inmet()` nas variáveis de interesse
 5. **Avaliar a qualidade** da imputação antes de usar os dados em modelos epidemiológicos
 6. **Visualizar o preenchimento** com `sus_climate_plot_fill()` para comunicar o processo
-7. **Integrar com dados de saúde** para análises de associação clima–desfecho
+7. **Integrar com dados de saúde** para análises de associação clima–desfecho (Tutorial 7)
 
 ::: callout-tip
-**💡 Dica:** O objeto retornado por `sus_climate_inmet()` tem classe `climasus_df`, uma subclasse de `tibble`. Ele carrega metadados do processo de importação acessíveis via `sus_meta(df)`. Esses metadados registram versão do pacote, timestamp, estados importados, estatísticas de controle de qualidade e o histórico das etapas de processamento.
+**💡 Dica:** O objeto retornado por `sus_climate_inmet()` tem classe `climasus_df`, uma subclasse de `tibble`. Ele carrega metadados do processo de importação acessíveis via `sus_meta(df)`. Esses metadados registram o estágio (`"climate"`), o tipo (`"inmet"`), os anos e UFs importados, códigos de estação solicitados, número de estações e observações, intervalo temporal e histórico das etapas.
 :::
 
 ---
@@ -195,33 +195,36 @@ Na prática, o fluxo mais comum é:
 
 ## O que a função faz
 
-A função `sus_climate_inmet()` encapsula um pipeline completo de seis etapas que transforma arquivos CSV brutos do INMET em um objeto analítico padronizado, pronto para uso imediato:
+A função `sus_climate_inmet()` encapsula um pipeline de processamento que transforma arquivos CSV brutos do INMET em um objeto analítico padronizado:
 
-1. **Download automático** — busca os arquivos anuais diretamente dos servidores do INMET com retry automático e backoff exponencial em caso de falha de conexão
-2. **Parsing** — lê e interpreta o formato CSV específico do INMET, que inclui um cabeçalho de metadados antes dos dados tabulares
-3. **Padronização** — renomeia as colunas para nomes canônicos independentes do ano (os nomes brutos do INMET variam entre versões)
-4. **Controle de qualidade físico** — valores fora de intervalos fisicamente possíveis são convertidos para `NA` e registrados nas estatísticas de QC
-5. **Sistema de cache em dois níveis** — memória de sessão e disco (formato Parquet comprimido) para evitar downloads repetidos
-6. **Processamento paralelo** — entre anos e dentro de cada ano, entre arquivos CSV
+1. **Download automático** — busca os arquivos anuais (ZIP) diretamente dos servidores do INMET, com retry e backoff exponencial e troca de método (`httr2`, `httr`, `curl`, `wget`) em caso de falha
+2. **Parsing** — lê o formato CSV do INMET, que inclui um cabeçalho com metadados da estação (região, UF, nome, código, latitude, longitude, altitude) antes dos dados tabulares
+3. **Padronização** — renomeia as colunas para nomes canônicos independentes do ano (os nomes brutos do INMET variam entre versões), normaliza vírgula decimal para ponto e converte as strings para UTF-8
+4. **Controle de qualidade físico** — valores fisicamente impossíveis ou internamente inconsistentes são convertidos para `NA` (ou zero, nos casos de chuva/vento/radiação negativos)
+5. **Cache em disco** — ZIP anual e conjunto Parquet particionado por ano (`inmet_parquet/ano=AAAA`) em `cache_dir`, com o território nacional completo (os filtros de UF/estação são aplicados na leitura)
+6. **Processamento paralelo** — entre anos e, dentro de cada ano, entre arquivos CSV
+7. **Agregação opcional** — com `time_unit`, resume a série para dia, semana, semana epidemiológica, mês, trimestre, estação, ano ou múltiplos como `"5 days"`
 
-O resultado é um `climasus_df` com timestamps em UTC, decimais normalizados (vírgula → ponto) e todas as strings em UTF-8. A temporalidade é sempre horária; para agregar em escalas diária, semanal ou mensal, use `sus_climate_aggregate()`.
+O resultado é um `climasus_df` com decimais normalizados e timestamp `date` em `POSIXct` com atributo de fuso `"UTC"`. **Atenção:** a função lê a hora constante do arquivo INMET (hora relógio local da estação) e a marca como `"UTC"` sem deslocamento de fuso. Para alinhar com dados de saúde diários, use a data como registrada (`as.Date(date)`), sem aplicar `lubridate::with_tz()`. A temporalidade padrão é horária; para agregar em outras escalas na própria importação use `time_unit`, ou use `sus_climate_aggregate()` (Tutorial 7) para alinhar ao desfecho.
 
 ## Parâmetros Principais
 
 | **Parâmetro** | **Tipo** | **Padrão** | **Quando ajustar** |
 |---------------|----------|------------|-------------------|
-| `years` | Numérico ou vetor | Últimos 2 anos | Sempre que precisar de um período específico. Use `2020:2024` para séries históricas. |
-| `uf` | Character ou vetor | `NULL` (todos os 27 estados) | Filtre por estado para reduzir volume. Ex: `c("AM", "PA")` para a Amazônia Legal. |
-| `use_cache` | Lógico | `TRUE` | Mantenha `TRUE` em produção. Use `FALSE` apenas se suspeitar que o cache está desatualizado. |
+| `years` | Numérico ou vetor | Últimos 2 anos (anterior e atual) | Sempre que precisar de um período específico. Use `2020:2024` para séries históricas; `c(2020, 2024)` seleciona só esses dois anos. |
+| `uf` | Character ou vetor | `NULL` (todas as 27 UFs) | Filtre por estado para reduzir volume. Ex.: `c("AM", "PA")` para a Amazônia Legal. `"all"` não é aceito: use `NULL`. |
+| `station_code` | Character ou vetor | `NULL` (todas da UF) | Restringe a estações específicas (ex.: `"A701"`). O filtro é aplicado após o download, então não reduz o volume baixado. |
+| `use_cache` | Lógico | `TRUE` | Mantenha `TRUE` em produção. Use `FALSE` para ignorar o Parquet e reprocessar os arquivos; para forçar novo download, apague `cache_dir`. |
 | `cache_dir` | Character | `~/.climasus4r_cache/climate` | Altere se precisar de um diretório compartilhado em servidor ou cluster. |
-| `parallel` | Lógico | `TRUE` | Mantenha `TRUE` para importações grandes. Use `FALSE` para depuração de erros. |
-| `workers` | Inteiro | `4` | Aumente em servidores com muitos núcleos. Automaticamente limitado a cores disponíveis − 1. |
+| `parallel` | Lógico | `FALSE` | Use `TRUE` para importações grandes. Mantenha `FALSE` para depuração de erros. |
+| `workers` | Inteiro | `2` | Aumente em servidores com muitos núcleos. O valor é limitado de forma automática ao número de núcleos disponíveis − 1 (respeitando políticas locais de CPU). |
 | `lang` | Character | `"pt"` | Mude para `"en"` ou `"es"` conforme o idioma do projeto. |
 | `verbose` | Lógico | `TRUE` | Use `TRUE` durante o desenvolvimento para acompanhar progresso. `FALSE` em produção automatizada. |
+| `time_unit` | Character ou `NULL` | `NULL` (horário) | Agrega por estação e período: `"day"`, `"week"`, `"epiweek"`, `"month"`, `"quarter"`, `"season"`, `"year"`, `"5 days"` etc. Chuva e radiação são somadas; máximas/índices de calor recebem o máximo; mínimas/índices de frio recebem o mínimo; o restante recebe a média. Períodos datados pelo primeiro dia. |
 
 ## Variáveis Retornadas
 
-Além das colunas de identificação da estação (`station_code`, `station_name`, `region`, `UF`, `latitude`, `longitude`, `altitude`) e da coluna de data/hora (`date` em POSIXct UTC), o objeto contém as 17 variáveis meteorológicas padronizadas:
+Além das colunas de identificação da estação (`station_code`, `station_name`, `region`, `UF`, `latitude`, `longitude`, `altitude`), do ano (`year`) e da coluna de data/hora (`date`, `POSIXct`), o objeto contém as 17 variáveis meteorológicas padronizadas:
 
 | **Nome canônico** | **Descrição** | **Unidade** | **Relevância para saúde** |
 |-------------------|---------------|-------------|---------------------------|
@@ -231,23 +234,29 @@ Além das colunas de identificação da estação (`station_code`, `station_name
 | `rh_mean_porc` | Umidade relativa média | % | Conforto térmico, transmissão de doenças respiratórias |
 | `rh_max_porc` | Umidade relativa máxima | % | Condições favoráveis a vetores e fungos |
 | `rh_min_porc` | Umidade relativa mínima | % | Ressecamento de mucosas, doenças respiratórias |
-| `rainfall_mm` | Precipitação acumulada | mm | Doenças transmitidas por vetores (dengue, malária), leptospirose |
+| `rainfall_mm` | Precipitação acumulada na hora | mm | Doenças transmitidas por vetores (dengue, malária), leptospirose |
 | `patm_mb` | Pressão atmosférica média | mb | Conforto respiratório em altitude, doenças cardiovasculares |
+| `patm_max_mb` | Pressão atmosférica máxima | mb | Extremos de pressão |
+| `patm_min_mb` | Pressão atmosférica mínima | mb | Extremos de pressão |
 | `sr_kj_m2` | Radiação solar global | kJ/m² | Índice UV, fotodegradação de poluentes, saúde ocular |
-| `ws_2_m_s` | Velocidade do vento a 2m | m/s | Dispersão de poluentes, conforto térmico |
+| `ws_2_m_s` | Velocidade do vento a 2 m | m/s | Dispersão de poluentes, conforto térmico |
 | `ws_gust_m_s` | Rajada máxima de vento | m/s | Riscos estruturais, dispersão de aerossóis |
-| `wd_degrees` | Direção do vento | graus | Transporte de poluentes e alérgenos |
+| `wd_degrees` | Direção do vento | graus (0–360) | Transporte de poluentes e alérgenos |
 | `dew_tmean_c` | Ponto de orvalho médio | °C | Indicador integrado de calor e umidade |
+| `dew_tmax_c` | Ponto de orvalho máximo | °C | Umidade absoluta em picos de calor |
+| `dew_tmin_c` | Ponto de orvalho mínimo | °C | Umidade absoluta em mínimas |
 
 ## Controle de Qualidade Automático
 
-Antes de retornar os dados, a função aplica três camadas de verificação física:
+Antes de retornar os dados, a função aplica verificações físicas:
 
-- **Validação de intervalos físicos** — valores impossíveis são convertidos para `NA`. Por exemplo, temperatura < −90 °C ou > 60 °C, umidade < 0 % ou > 100 %, pressão fora de 700–1100 mb
-- **Consistência ponto de orvalho** — o ponto de orvalho observado é comparado ao calculado pela fórmula de Magnus a partir de temperatura e umidade relativa. Divergências > 3 °C são marcadas como `NA`
-- **Radiação solar noturna** — valores positivos entre 18h e 6h (horário local) são zerados por inconsistência física
+- **Validação de intervalos físicos** — temperatura e ponto de orvalho entre −90 °C e 60 °C; umidade entre 0 % e 100 %; pressão entre 700 mb e 1100 mb; precipitação acima de 500 mm/h convertida para `NA` (valores negativos viram 0); radiação entre 0 e 40 000 kJ/m² (negativos viram 0); velocidade do vento/rajada entre 0 e 100 m/s (negativos viram 0); direção do vento entre 0° e 360°
+- **Consistência interna** — `Tmin ≤ Tmean ≤ Tmax`, `Td ≤ T`, `RHmin ≤ RHmean ≤ RHmax` e `Pmin ≤ Pmean ≤ Pmax`; os extremos inconsistentes são convertidos para `NA`
+- **Consistência de ponto de orvalho** — o ponto de orvalho médio observado é comparado ao calculado pela fórmula de Magnus a partir de temperatura e umidade relativa; divergências > 3 °C são marcadas como `NA`
+- **Sensores estáticos** — sequências repetidas suspeitas (> 24 h no `tair_dry_bulb_c`, > 48 h no `rh_mean_porc`, > 72 h no `patm_mb`) são convertidas para `NA`
+- **Lacunas temporais** — intervalos > 6 h são contados para diagnóstico
 
-As estatísticas de QC ficam armazenadas no atributo de metadados do objeto e podem ser inspecionadas com `sus_meta(df, "qc_stats")`.
+A radiação solar **não** é zerada à noite em `sus_climate_inmet()`; o tratamento de radiação noturna em `sr_kj_m2` (hora entre 18 h e 6 h) ocorre em `sus_climate_fill_inmet()` quando se imputa essa variável. As estatísticas de CQ não são gravadas em `sus_meta()` e não há coluna de flag de CQ: o efeito é a conversão de valores suspeitos para `NA`.
 
 ::: callout-warning
 **⚠️ Atenção:** Os dados do INMET são **brutos** e podem conter erros de sensor, falhas de transmissão e valores suspeitos que passam nos limites físicos. O controle de qualidade da função captura os casos mais evidentes, mas não substitui uma inspeção visual e estatística do pesquisador.
@@ -255,14 +264,15 @@ As estatísticas de QC ficam armazenadas no atributo de metadados do objeto e po
 
 ## Sistema de Cache
 
-A primeira execução de `sus_climate_inmet()` para um dado conjunto de anos e UFs pode demorar alguns minutos, dependendo da conexão e do volume de dados. Nas execuções seguintes, o cache de disco em formato Apache Parquet (com compressão Zstandard) reduz drasticamente o tempo de carregamento. O cache de memória elimina a leitura de disco quando a mesma consulta é repetida dentro da mesma sessão R.
+A primeira execução de `sus_climate_inmet()` para um dado conjunto de anos pode demorar alguns minutos, dependendo da conexão e do volume de dados. O cache é **em disco**: o ZIP anual fica em `cache_dir/inmet_AAAA.zip` e o conjunto processado, em `cache_dir/inmet_parquet/ano=AAAA` (Apache Parquet, particionado por ano). O pacote `arrow` é necessário para a camada Parquet; a leitura usa filtro dentro do Arrow antes de coletar para a memória. Não há cache separado em memória de sessão.
 
-- Para limpar o cache de disco: `unlink("~/.climasus4r_cache/climate", recursive = TRUE)`
+- Para limpar o cache: `unlink("~/.climasus4r_cache/climate", recursive = TRUE)`
 - Para inspecionar o diretório de cache: `list.files("~/.climasus4r_cache/climate", recursive = TRUE)`
+- Para forçar novo download: apague o ZIP/Parquet correspondente ou `cache_dir`
 
 ## Exemplo Aplicado — Pesquisa no Amazonas
 
-Cenário: uma pesquisadora de epidemiologia da Universidade Federal de Rondônia precisa de dados horários de temperatura, umidade e precipitação para estudar a relação entre extremos climáticos e internações por causas respiratórias em municípios do estado. Ela precisa dos dados de 2024 a 2025.
+Cenário: uma pesquisadora de epidemiologia precisa de dados horários de temperatura, umidade e precipitação para estudar a relação entre extremos climáticos e internações por causas respiratórias em municípios do estado do Amazonas. Ela precisa dos dados de 2024.
 
 ```{r}
 # ── Instalação (apenas uma vez) ─────────────────────────────────────────────
@@ -272,38 +282,43 @@ Cenário: uma pesquisadora de epidemiologia da Universidade Federal de Rondônia
 library(climasus4r)
 library(dplyr)
 
-# ── Download: estações do Amazonas, 2022–2024 ────────────────────────────────
-
-df_ro <- sus_climate_inmet(
+# ── Download: estações do Amazonas, 2024 ─────────────────────────────────────
+df_am <- sus_climate_inmet(
   years = 2024,
   uf = "AM",
   parallel = FALSE,
   workers = 2,
-  lang =  "pt",
+  lang = "pt",
   verbose = TRUE
 )
 
 # ── Inspecionar a estrutura ──────────────────────────────────────────────────
-glimpse(df_ro)
+glimpse(df_am)
 
 # ── Estações disponíveis ────────────────────────────────────────────────────
-df_ro |>
+df_am |>
   distinct(station_code, station_name, latitude, longitude, altitude)
 
 # ── Cobertura temporal ──────────────────────────────────────────────────────
-range(df_ro$date, na.rm = TRUE)
+range(df_am$date, na.rm = TRUE)
 
 # ── Proporção de dados faltantes por variável ───────────────────────────────
-df_ro |>
-  summarise(across(tair_dry_bulb_c:sr_kj_m2,
-                   ~ mean(is.na(.x)) * 100,
+df_am |>
+  summarise(across(c(tair_dry_bulb_c, tair_max_c, tair_min_c,
+                     rh_mean_porc, rainfall_mm, sr_kj_m2),
+                   ~ round(mean(is.na(.x)) * 100, 1),
                    .names = "pct_na_{.col}"))
 
 # ── Metadados do processo ───────────────────────────────────────────────────
-sus_meta(df_ro)
+sus_meta(df_am)
+
+# ── Alternativa: já importar agregado ao dia ────────────────────────────────
+df_am_diario <- sus_climate_inmet(
+  years = 2024, uf = "AM", time_unit = "day"
+)
 ```
 
-A saída de `glimpse(df_ro)` mostrará as colunas padronizadas, o tipo `POSIXct` para `date` e os valores numéricos já com ponto decimal. Os metadados revelarão quantas linhas foram corrigidas pelo QC e o tempo de processamento.
+A saída de `glimpse(df_am)` mostrará as colunas padronizadas, o tipo `POSIXct` para `date` e os valores numéricos com ponto decimal. Os metadados (`sus_meta(df_am)`) registram anos, UFs, códigos de estação, número de estações e observações, início/fim, histórico e o tipo (`inmet`); **não** incluem contagem de linhas corrigidas pelo CQ.
 
 ---
 
@@ -311,7 +326,7 @@ A saída de `glimpse(df_ro)` mostrará as colunas padronizadas, o tipo `POSIXct`
 
 ## Por que preencher falhas?
 
-Séries temporais meteorológicas horárias raramente são completas. Falhas de sensor, problemas de transmissão de dados, manutenção de equipamentos e eventos extremos resultam em períodos de `NA` que podem comprometer análises epidemiológicas. Um modelo de regressão que associa temperatura a internações, por exemplo, simplesmente descarta as observações com datas faltantes — o que pode introduzir viés sazonal se as falhas forem mais frequentes em certos períodos do ano.
+Séries temporais meteorológicas horárias raramente são completas. Falhas de sensor, problemas de transmissão de dados, manutenção de equipamentos e eventos extremos resultam em períodos de `NA` que podem comprometer análises epidemiológicas. Um modelo de regressão que associa temperatura a internações, por exemplo, pode descartar observações com datas faltantes — o que pode introduzir viés sazonal se as falhas forem mais frequentes em certos períodos do ano.
 
 Preencher falhas não significa inventar dados: significa estimar os valores mais prováveis com base no comportamento temporal e nas regularidades da série. Quanto mais bem comportada e regular for a variável (como temperatura), mais confiável tende a ser a imputação. Variáveis muito ruidosas (como precipitação horária) são mais difíceis de imputar com precisão.
 
@@ -319,16 +334,16 @@ Preencher falhas não significa inventar dados: significa estimar os valores mai
 
 A função `sus_climate_fill_inmet()` treina um modelo XGBoost independente para cada combinação de estação e variável. Isso significa que o modelo para a estação A101 predizendo temperatura não é o mesmo que o modelo para a estação A119 — cada estação tem seu próprio padrão microclimático e seu próprio histórico de falhas.
 
-Para cada estação e variável, o modelo recebe como preditores um conjunto rico de features criadas automaticamente a partir da série temporal:
+Para cada estação e variável, o modelo recebe como preditores um conjunto de features criadas automaticamente a partir da série temporal:
 
-- **Features temporais** — hora do dia, dia do mês, mês do ano, ano, e transformações cíclicas via seno e cosseno (para capturar periodicidade diária e sazonal)
-- **Features de lag** — valores defasados em 1, 2, 3, 6, 12, 24, 48, 72 e 168 horas (este último captura o padrão semanal)
-- **Estatísticas de janela deslizante** — média e desvio padrão em janelas de 3, 6, 12, 24, 48 e 72 horas
+- **Features temporais** — hora, dia, mês, ano, dia do ano, dia da semana, trimestre, semana do ano, indicadores de fim de semana/período do dia e transformações cíclicas via seno e cosseno (para capturar periodicidade diária e sazonal)
+- **Features de defasagem** — valores defasados no passado e no futuro em 1, 2, 3, 12, 24 e 168 horas (o último captura o padrão semanal), além de defasagens de mesma hora de ontem e da semana anterior (`_same_hour_yesterday`, `_same_hour_last_week`) e diferenças em relação à defasagem 1
+- **Estatísticas de janela deslizante** — média e desvio-padrão em janelas de 3, 6, 12 e 24 horas (alinhadas à direita, incluindo o instante atual)
 
-Essa engenharia de features automática é o que permite ao XGBoost capturar o ciclo diário de temperatura, o padrão de chuvas após frentes frias e a autocorrelação de curto prazo na velocidade do vento, sem que o usuário precise especificar nada.
+Os preditores são derivados da **própria variável-alvo** e do calendário: outras variáveis meteorológicas presentes no objeto não entram no modelo. Transformações específicas são aplicadas internamente (`log1p` para chuva, `sqrt` para vento e radiação solar); umidade e direção do vento são arredondadas para inteiros após a imputação. Essa engenharia de features permite ao XGBoost capturar o ciclo diário de temperatura, o padrão de chuvas após frentes frias e a autocorrelação de curto prazo, sem que o usuário precise especificar nada.
 
 ::: callout-note
-**📌 Nota:** A função é projetada **exclusivamente** para dados importados por `sus_climate_inmet()`. Ela conhece os nomes das 17 variáveis meteorológicas do INMET e usa esse conhecimento para treinamento e validação. Não use com dados de outras fontes sem adaptação prévia.
+**📌 Nota:** A função é projetada **exclusivamente** para dados importados por `sus_climate_inmet()`. Ela conhece os nomes das 17 variáveis meteorológicas do INMET e usa esse conhecimento para treinamento e validação. Nomes numéricos fora desse conjunto podem ser imputados se citados explicitamente em `target_var` (com aviso), mas não use com dados de outras redes sem renomear as colunas.
 :::
 
 ## Modo de Produção e Modo de Avaliação
@@ -337,36 +352,43 @@ A função opera em dois modos distintos, controlados pelo argumento `run_evalua
 
 | **Modo** | **run_evaluation** | **O que faz** | **Saída** |
 |----------|-------------------|---------------|-----------|
-| Produção | `FALSE` (padrão) | Imputa os NAs reais da série. | `climasus_df` com falhas imputadas. Adiciona uma coluna `is_imputed_<var>` indicando quais valores foram preenchidos. |
-| Avaliação | `TRUE` | Cria artificialmente gaps em dados conhecidos (MCAR), imputa, compara com os valores verdadeiros e calcula métricas por estação. | Lista nomeada com `$data` e `$metrics` por variável. |
+| Produção | `FALSE` (padrão) | Imputa os NAs reais da série nas estações elegíveis. | `climasus_df` com falhas imputadas. Adiciona uma coluna `is_imputed_<var>` indicando quais valores foram preenchidos. |
+| Avaliação | `TRUE` | Cria artificialmente gaps em dados conhecidos (MCAR), imputa, compara com os valores verdadeiros e calcula métricas por estação. | Lista nomeada por variável, cada elemento com `$data` e `$metrics`. |
 
-O modo de avaliação é uma forma honesta de responder à pergunta: *"quão bem o modelo teria se saído se eu não soubesse os valores reais?"*. Ele simula o pior caso — falhas completamente aleatórias (MCAR) — e usa as métricas resultantes como garantia de qualidade antes de usar os valores imputados em análises.
+O modo de avaliação é uma forma honesta de responder à pergunta: *"quão bem o modelo teria se saído se eu não soubesse os valores reais?"*. Ele simula falhas completamente aleatórias (MCAR) — um cenário favorável, porque falhas reais costumam ser autocorrelacionadas — e usa as métricas resultantes como garantia de qualidade antes de usar os valores imputados em análises.
+
+::: callout-warning
+**⚠️ Regra de qualidade e lacunas:** `quality_threshold` (padrão `0.4`) é aplicado **por variável e por estação**. No modo produção, estações com proporção de faltantes acima do limiar **não são descartadas**: elas permanecem no objeto, apenas não são imputadas naquela variável e mantêm suas lacunas (`NA`), com `is_imputed_<var> = FALSE`. No modo avaliação, apenas as estações elegíveis entram no cálculo e variáveis sem nenhuma estação elegível são omitidas da lista. Para compensar a permanência de estações com muitas lacunas, `sus_climate_aggregate()` só casa estações com **≤ 40% de faltantes** na variável climática usada (no caso de temperatura, as colunas `tair_*`).
+:::
 
 ## Parâmetros Principais
 
 | **Parâmetro** | **Padrão** | **Descrição** |
 |---------------|------------|---------------|
 | `df` | — | O objeto `climasus_df` retornado por `sus_climate_inmet()`. Obrigatório. |
-| `target_var` | — | Variável(is) a imputar. Ex: `"tair_dry_bulb_c"`, `c("tair_dry_bulb_c", "ws_2_m_s")` ou `"all"` para todas. |
-| `quality_threshold` | `0.4` (40%) | Proporção máxima de NAs por estação. Estações mais esparsas são excluídas do modelo. |
+| `target_var` | — | Variável(is) a imputar. Ex.: `"tair_dry_bulb_c"`, `c("tair_dry_bulb_c", "ws_2_m_s")` ou `"all"` para as 17 variáveis canônicas presentes. Obrigatório. |
+| `datetime_col` / `station_col` | `NULL` | Nomes das colunas de data e estação; autodetectados quando `NULL`. |
+| `quality_threshold` | `0.4` (40%) | Proporção máxima de NAs na variável, por estação, para que a estação seja imputada naquela variável. Acima disso, a estação é mantida com lacunas (produção) ou fica fora da avaliação. |
 | `run_evaluation` | `FALSE` | `TRUE` ativa o modo de avaliação com métricas de desempenho. |
-| `gap_percentage` | `0.2` (20%) | Proporção de dados removidos artificialmente no modo de avaliação. |
+| `gap_percentage` | `0.2` (20%) | Proporção de observações removidas artificialmente no modo de avaliação. |
 | `keep_features` | `FALSE` | `TRUE` retém as features de engenharia no tibble final (útil para depuração). |
-| `parallel` | `TRUE` | Processa estações em paralelo com furrr. |
-| `workers` | `NULL` (auto) | Número de workers paralelos. `NULL` usa cores disponíveis − 1. |
-| `lang` | `"pt"` | Idioma das mensagens de progresso. |
+| `parallel` | `FALSE` | `TRUE` processa estações em paralelo com furrr/future (multisession). |
+| `workers` | `NULL` (auto) | Número de workers paralelos. `NULL` usa `availableCores() - 1`. |
+| `verbose` | `TRUE` | Exibe progresso e avisos. |
+| `lang` | `"pt"` | Idioma das mensagens de progresso (`"pt"`, `"en"`, `"es"`). |
 
 ## Interpretando as Métricas de Desempenho
 
-No modo de avaliação, a função retorna um tibble de métricas por estação. Entender o que cada métrica significa é fundamental para julgar se o preenchimento é adequado para o uso pretendido:
+No modo de avaliação, cada variável retorna um tibble de métricas por estação (`avaliacao$var$metrics`), com as colunas `station_id`, `rmse`, `mae`, `r_squared`, `smape`, `slope_bias`, `n_obs`, `gap_percentage` e `gap_mechanism`. Entender o que cada métrica significa é fundamental para julgar se o preenchimento é adequado para o uso pretendido:
 
 | **Métrica** | **Interpretação** | **O que esperar** |
 |-------------|-------------------|-------------------|
-| RMSE | Erro quadrático médio na mesma unidade da variável. Penaliza erros grandes mais do que o MAE. | Temperatura: < 1,5 °C costuma ser aceitável. Precipitação: valores maiores são esperados. |
-| MAE | Erro absoluto médio. Mais interpretável que RMSE: é literalmente 'em média, erre X unidades'. | Temperatura: < 0,8 °C é bom. Vento: depende da variabilidade local. |
-| R² | Proporção da variância da variável explicada pelo modelo. Varia de 0 a 1. | Temperatura: > 0,85 é excelente. Precipitação e vento: 0,5 já pode ser aceitável. |
-| sMAPE | Erro percentual simétrico. Útil para comparar variáveis em escalas diferentes. | < 20% é bom para a maioria das variáveis meteorológicas. |
-| slope_bias | Coeficiente angular da regressão predito ~ observado. Valor ideal: 1,0. | < 0,9 indica subestimação sistemática. > 1,1 indica superestimação. |
+| RMSE | Raiz do erro quadrático médio, na mesma unidade da variável. Penaliza erros grandes mais do que o MAE. | Temperatura: < 1,5 °C costuma ser aceitável. Precipitação: valores maiores são esperados. |
+| MAE | Erro absoluto médio. Mais interpretável que RMSE: é literalmente "em média, erre X unidades". | Temperatura: < 0,8 °C é bom. Vento: depende da variabilidade local. |
+| R² | Coeficiente de determinação: 1 = perfeito, 0 = equivalente à média, negativo = pior que a média. | Temperatura: > 0,85 é excelente. Precipitação e vento: 0,5 já pode ser aceitável. |
+| sMAPE | Erro percentual absoluto médio simétrico (0–200%; menor é melhor). Útil para comparar variáveis em escalas diferentes. | < 20% é bom para a maioria das variáveis meteorológicas. |
+| slope_bias | Inclinação da regressão de predito em função do observado. Valor ideal: 1,0. | < 0,9 indica atenuação da amplitude (subestima extremos altos e superestima baixos); > 1,1 indica o oposto. |
+| `n_obs` | Número de observações artificiais efetivamente comparadas (após remoção de NAs e de outliers com escore z > 3). | Deve ser grande; amostras pequenas tornam as métricas instáveis. |
 
 ::: callout-warning
 **⚠️ Atenção:** Métricas ruins (R² < 0,5, sMAPE > 60%) para uma estação específica não necessariamente invalidam todo o conjunto de dados. Avalie estação por estação e considere excluir da análise aquelas com desempenho inaceitável, especialmente se a proporção de dados imputados for alta.
@@ -379,7 +401,7 @@ Continuando o cenário do Amazonas: após inspecionar os dados, a pesquisadora i
 ```{r, eval=FALSE}
 # ── Passo 1: avaliar a qualidade da imputação antes de aplicar ───────────────
 avaliacao <- sus_climate_fill_inmet(
-  df = df_ro,
+  df = df_am,
   target_var = c("tair_dry_bulb_c", "ws_2_m_s"),
   run_evaluation = TRUE,
   gap_percentage = 0.20,  # simula 20% de falhas aleatórias
@@ -395,15 +417,14 @@ print(avaliacao$tair_dry_bulb_c$metrics)
 print(avaliacao$ws_2_m_s$metrics)
 
 # ── Passo 2: aplicar a imputação em produção (após validar as métricas) ──────
-df_ro_filled <- sus_climate_fill_inmet(
-  df = df_ro,
+df_am_filled <- sus_climate_fill_inmet(
+  df = df_am,
   quality_threshold = 0.7,
   target_var = c("tair_dry_bulb_c", "ws_2_m_s"),
   parallel = TRUE,
   workers = 4,
   lang = "pt"
 )
-
 ```
 
 ---
@@ -413,6 +434,20 @@ df_ro_filled <- sus_climate_fill_inmet(
 A imputação de dados nunca deve ser aceita cegamente. Mesmo com boas métricas estatísticas, padrões visuais podem revelar problemas que os números não capturam: um modelo que imputa valores plausíveis em magnitude mas sem o ciclo diário correto, ou que produz valores constantes em blocos longos de falha.
 
 A função `sus_climate_plot_fill()` oferece ferramentas visuais para inspecionar e comunicar a qualidade do preenchimento. Ela detecta automaticamente se recebeu dados de produção ou resultados de avaliação e adapta o gráfico adequadamente.
+
+## Parâmetros
+
+| **Parâmetro** | **Padrão** | **Descrição** |
+|---------------|------------|---------------|
+| `df_filled` | — | Obrigatório. `climasus_df` preenchido (produção) ou lista retornada por `sus_climate_fill_inmet(run_evaluation = TRUE)`. |
+| `df_original` | `NULL` | Obrigatório no modo produção: objeto `climasus_df` em `stage = "climate"` e `type = "inmet"` (saída bruta de `sus_climate_inmet()`). Ignorado no modo avaliação. |
+| `target_var` | — | Obrigatório. Variável(is) a visualizar; com várias, os painéis são empilhados em uma figura combinada (ou subplots plotly). No modo avaliação, os nomes precisam existir na lista. |
+| `interactive` | `FALSE` | `FALSE` retorna `ggplot2`; `TRUE` retorna `plotly` (requer o pacote `plotly`). |
+| `output_type` | `"plot"` | `"plot"`, `"table"`, `"metrics"` ou `"all"` (lista nomeada com `plot`, `table`, `metrics` e `data`). |
+| `save_plot` | `NULL` | Caminho para salvar: `.png` no estático (12 × 5 pol., 150 dpi) ou `.html` no interativo (requer `htmlwidgets`). |
+| `lang` | `"en"` (primeiro do vetor) | Idioma de mensagens e rótulos: `"en"`, `"pt"`, `"es"`. |
+| `color_palette` | `"npg"` | Paleta `ggsci` (sem o prefixo `pal_`); 28 opções. |
+| `verbose` | `FALSE` | Imprime diagnóstico. |
 
 ## Dois Modos de Visualização
 
@@ -427,11 +462,11 @@ A função integra o pacote `ggsci` e oferece 28 paletas profissionais. A escolh
 
 | **Categoria** | **Paletas disponíveis** | **Recomendação de uso** |
 |---------------|------------------------|-------------------------|
-| Revistas científicas | `npg`, `aaas`, `nejm`, `lancet`, `jama`, `bmj`, `jco`, `frontiers`, `gsea` | Para artigos científicos. `npg` (Nature) e `aaas` (Science) são os padrões mais reconhecidos. |
+| Revistas científicas | `npg`, `aaas`, `nejm`, `lancet`, `jama`, `bmj`, `jco`, `frontiers`, `gsea` | Para artigos científicos. `npg` (Nature) e `aaas` (Science) são as mais reconhecidas. |
 | Profissional/acadêmica | `uchicago`, `primer`, `atlassian`, `observable` | Para relatórios institucionais e apresentações. |
 | Especializada | `d3`, `igv`, `cosmic`, `locuszoom`, `ucscgb` | Para contextos técnicos específicos. |
 | Design moderno | `bs5`, `material`, `tw3` | Para dashboards interativos e comunicação ao público geral. |
-| Criativa | `startrek`, `tron`, `futurama`, `simpsons`, `rickandmorty`, `flatui` | Para visualizações informais ou apresentações descontraídas. |
+| Criativa | `startrek`, `tron`, `futurama`, `rickandmorty`, `simpsons`, `flatui` | Para visualizações informais ou apresentações descontraídas. |
 
 ## Interpretando os Gráficos
 
@@ -458,8 +493,8 @@ A função integra o pacote `ggsci` e oferece 28 paletas profissionais. A escolh
 # ── Modo de série temporal: produção ────────────────────────────────────────
 # ggplot2 estático — todas as estações em painéis separados
 p_static <- sus_climate_plot_fill(
-  df_filled = df_ro_filled,
-  df_original = df_ro,
+  df_filled = df_am_filled,
+  df_original = df_am,
   target_var = "tair_dry_bulb_c",
   interactive = FALSE,  # ggplot2
   color_palette = "npg",
@@ -468,20 +503,11 @@ p_static <- sus_climate_plot_fill(
 )
 
 p_static
-```
 
-
-```{r, include = FALSE, eval=FALSE}
-knitr::include_graphics("https://github.com/ByMaxAnjos/climasus4r/blob/master/inst/figures/figura_amaz.png?raw=true")
-```
-
-
-
-```{r, eval = FALSE}
 # plotly interativo — zoom e hover habilitados, subplots por estação
 p_interactive <- sus_climate_plot_fill(
-  df_filled = df_ro_filled,
-  df_original = df_ro,
+  df_filled = df_am_filled,
+  df_original = df_am,
   target_var = "tair_dry_bulb_c",
   interactive = TRUE,  # plotly
   color_palette = "lancet",
@@ -490,21 +516,11 @@ p_interactive <- sus_climate_plot_fill(
 )
 
 p_interactive
-```
 
-
-```{r, include=FALSE, eval=FALSE}
-knitr::include_graphics("https://github.com/ByMaxAnjos/climasus4r/blob/master/inst/figures/figura_amaz.png?raw=true")
-```
-
-
-
-
-```{r}
 # Salvar o gráfico estático em arquivo
 sus_climate_plot_fill(
-  df_filled = df_ro_filled,
-  df_original = df_ro,
+  df_filled = df_am_filled,
+  df_original = df_am,
   target_var = "tair_dry_bulb_c",
   interactive = FALSE,
   save_plot = "temperatura_imputacao_AM.png",
@@ -522,140 +538,14 @@ sus_climate_plot_fill(
 
 # ── Múltiplas variáveis simultaneamente ──────────────────────────────────────
 sus_climate_plot_fill(
-  df_filled = df_ro_filled,
-  df_original = df_ro,
+  df_filled = df_am_filled,
+  df_original = df_am,
   target_var = c("tair_dry_bulb_c", "ws_2_m_s"),
   interactive = TRUE,
   color_palette = "jco",
   lang = "pt"
 )
 ```
-
-
-
-
-
-```{r}
-# ── Modo de série temporal: produção ────────────────────────────────────────
-# ggplot2 estático — todas as estações em painéis separados
-p_static <- sus_climate_plot_fill(
-  df_filled = df_ro_filled,
-  df_original = df_ro,
-  target_var = "tair_dry_bulb_c",
-  interactive = FALSE,  # ggplot2
-  color_palette = "npg",
-  lang = "pt",
-  output_type = "plot"
-)
-
-p_static
-
-# plotly interativo — zoom e hover habilitados, subplots por estação
-p_interactive <- sus_climate_plot_fill(
-  df_filled = df_ro_filled,
-  df_original = df_ro,
-  target_var = "tair_dry_bulb_c",
-  interactive = TRUE,  # plotly
-  color_palette = "lancet",
-  lang = "pt",
-  output_type = "plot"
-)
-
-p_interactive
-
-# Salvar o gráfico estático em arquivo
-sus_climate_plot_fill(
-  df_filled = df_ro_filled,
-  df_original = df_ro,
-  target_var = "tair_dry_bulb_c",
-  interactive = FALSE,
-  save_plot = "temperatura_imputacao_AM.png",
-  lang = "pt"
-)
-
-# ── Modo de avaliação: dashboard diagnóstico ─────────────────────────────────
-sus_climate_plot_fill(
-  df_filled = avaliacao,  # lista retornada por sus_climate_fill_inmet(..., run_evaluation = TRUE)
-  target_var = "tair_dry_bulb_c",
-  interactive = FALSE,
-  color_palette = "aaas",
-  lang = "pt"
-)
-
-# ── Múltiplas variáveis simultaneamente ──────────────────────────────────────
-sus_climate_plot_fill(
-  df_filled = df_ro_filled,
-  df_original = df_ro,
-  target_var = c("tair_dry_bulb_c", "ws_2_m_s"),
-  interactive = TRUE,
-  color_palette = "jco",
-  lang = "pt"
-)
-```
-
-
-
-
-
-```{r}
-# ── Modo de série temporal: produção ────────────────────────────────────────
-# ggplot2 estático — todas as estações em painéis separados
-p_static <- sus_climate_plot_fill(
-  df_filled = df_ro_filled,
-  df_original = df_ro,
-  target_var = "tair_dry_bulb_c",
-  interactive = FALSE,  # ggplot2
-  color_palette = "npg",
-  lang = "pt",
-  output_type = "plot"
-)
-
-p_static
-
-# plotly interativo — zoom e hover habilitados, subplots por estação
-p_interactive <- sus_climate_plot_fill(
-  df_filled = df_ro_filled,
-  df_original = df_ro,
-  target_var = "tair_dry_bulb_c",
-  interactive = TRUE,  # plotly
-  color_palette = "lancet",
-  lang = "pt",
-  output_type = "plot"
-)
-
-p_interactive
-
-# Salvar o gráfico estático em arquivo
-sus_climate_plot_fill(
-  df_filled = df_ro_filled,
-  df_original = df_ro,
-  target_var = "tair_dry_bulb_c",
-  interactive = FALSE,
-  save_plot = "temperatura_imputacao_AM.png",
-  lang = "pt"
-)
-
-# ── Modo de avaliação: dashboard diagnóstico ─────────────────────────────────
-sus_climate_plot_fill(
-  df_filled = avaliacao,  # lista retornada por sus_climate_fill_inmet(..., run_evaluation = TRUE)
-  target_var = "tair_dry_bulb_c",
-  interactive = FALSE,
-  color_palette = "aaas",
-  lang = "pt"
-)
-
-# ── Múltiplas variáveis simultaneamente ──────────────────────────────────────
-sus_climate_plot_fill(
-  df_filled = df_ro_filled,
-  df_original = df_ro,
-  target_var = c("tair_dry_bulb_c", "ws_2_m_s"),
-  interactive = TRUE,
-  color_palette = "jco",
-  lang = "pt"
-)
-```
-
-
 
 ---
 
@@ -663,7 +553,7 @@ sus_climate_plot_fill(
 
 O código abaixo demonstra o fluxo de trabalho completo em um único script reprodutível, usando o cenário de pesquisa sobre clima e saúde respiratória no estado do Pará.
 
-```{r}
+```{r, eval=FALSE}
 # =============================================================================
 # Pipeline climasus4r — Pará 2023
 # Objetivo: preparar dados climáticos para estudo clima-saúde respiratória
@@ -705,7 +595,7 @@ eval_pa <- sus_climate_fill_inmet(
 
 # Checar R² e RMSE para temperatura
 eval_pa$tair_dry_bulb_c$metrics |>
-  select(station_id, rmse, mae, r_squared, smape) |>
+  select(station_id, n_obs, rmse, mae, r_squared, smape, slope_bias) |>
   arrange(r_squared)
 
 # ── ETAPA 3: Aplicar imputação em produção ───────────────────────────────────
@@ -751,7 +641,7 @@ sus_meta(df_pa_filled)
 | Saída principal | `climasus_df` padronizado | `climasus_df` com `is_imputed_*` ou lista de métricas | Gráfico ggplot2/plotly + tabela DT |
 | Modelo interno | Pipeline de download, parsing, QC e cache | XGBoost com engenharia de features automática | Sem modelo; apenas visualização |
 | Paralelismo | Entre anos e entre CSVs | Entre estações (furrr) | Não se aplica |
-| Modos de operação | Único | Produção e avaliação | Série temporal e dashboard |
+| Modos de operação | Único (com `time_unit` opcional) | Produção e avaliação | Série temporal e dashboard |
 | Dependência de outra função | Nenhuma | Requer saída de `sus_climate_inmet` | Requer saída de `sus_climate_fill_inmet` |
 | Formato da saída | `climasus_df` (subclasse de tibble) | `climasus_df` ou lista nomeada | Objeto ggplot2, plotly ou lista com plot + table + metrics |
 
@@ -763,15 +653,16 @@ sus_meta(df_pa_filled)
 
 - **Sempre avalie antes de imputar** — execute `sus_climate_fill_inmet()` com `run_evaluation = TRUE` antes de usar os dados em produção. Não assuma que um bom R² médio se aplica a todas as estações
 - **Inspecione visualmente cada variável crítica** — use `sus_climate_plot_fill()` para pelo menos uma estação representativa de cada região ou cluster geográfico
-- **Documente a proporção imputada** — sempre registre quantos dados foram imputados (`pct_imputed` na tabela de métricas) e inclua essa informação nos métodos do estudo
+- **Documente a proporção imputada** — registre quantos dados foram imputados. No modo produção, peça `output_type = "metrics"` (ou `"all"`) para obter `n_imputed` e `pct_imputed` por estação; no modo avaliação, reporte `n_obs` e `gap_percentage`
 - **Use cache consistentemente** — o parâmetro `use_cache = TRUE` é padrão por uma razão: downloads repetidos sobrecarregam os servidores do INMET e são desnecessários
 - **Mantenha o df_original** — guarde sempre o objeto bruto retornado por `sus_climate_inmet()`. Ele é necessário para `sus_climate_plot_fill()` e serve como referência de auditoria
-- **Considere o quality_threshold** — o padrão de 40% de NAs é uma regra equilibrada. Para análises onde a qualidade dos dados é crítica, considere `quality_threshold = 0.3`
+- **Considere o quality_threshold** — o padrão de 40% de NAs é uma regra equilibrada. Estações acima do limiar não são imputadas naquela variável e permanecem com lacunas; lembre que `sus_climate_aggregate()` só casa estações com ≤ 40% de faltantes na variável climática
+- **Não use o preenchimento para esconder lacunas estruturais** — se uma estação tem falhas longas e sistemáticas (ex.: meses inteiros), avalie descartá-la em vez de aceitar a imputação
 
 ## Erros Comuns
 
 - **Usar dados de outras fontes sem adaptação** — `sus_climate_fill_inmet()` foi construída para os nomes de colunas do INMET. Usar com dados de outras redes meteorológicas sem renomear as colunas causará erros ou resultados incorretos
-- **Ignorar o fuso horário** — os dados retornados por `sus_climate_inmet()` estão em UTC. Se combinar com dados de saúde em horário local brasileiro (BRT = UTC−3), é necessário converter com `lubridate::with_tz(df$date, "America/Manaus")` ou equivalente para cada fuso
+- **Ignorar o rótulo de fuso** — os dados retornados por `sus_climate_inmet()` têm `date` como `POSIXct` marcado `"UTC"`, mas a hora é a hora relógio do arquivo INMET (horário local da estação), sem conversão. **Não** aplique `lubridate::with_tz()` aos dados brutos: isso deslocaria as horas em 3–4 h. Para uso diário, derive `as.Date(date)` diretamente
 - **Confiar em métricas agregadas** — um R² de 0,90 no conjunto de todas as estações pode esconder estações individuais com R² de 0,50. Sempre avalie por estação
 - **Imputar precipitação sem cautela** — precipitação horária é uma variável muito irregular (muitos zeros, eventos extremos raros). Valores imputados para chuva devem ser usados com mais cautela do que temperatura ou umidade
 - **Não verificar os flags is_imputed_*** — após a imputação, sempre filtre por `is_imputed_tair_dry_bulb_c == TRUE` para inspecionar os valores imputados. Nunca assuma que todos os valores na série são observados
@@ -792,7 +683,7 @@ Não há uma resposta universal, mas uma referência prática: abaixo de 10% de 
 
 ### O modelo de uma estação ficou ruim. O que fazer?
 
-Primeiro, verifique a proporção de dados faltantes nessa estação. Se estiver próxima ou acima do `quality_threshold`, o modelo treinou com poucos dados e a baixa qualidade é esperada. Você tem três opções: (1) excluir essa estação da análise; (2) aumentar o `quality_threshold` para incluí-la, aceitando a incerteza; (3) usar uma interpolação espacial a partir de estações vizinhas.
+Primeiro, verifique a proporção de dados faltantes nessa estação. Se estiver próxima ou acima do `quality_threshold`, ela não foi imputada nessa variável (no modo produção, permanece com lacunas). Você tem três opções: (1) excluir essa estação da análise; (2) aumentar o `quality_threshold` para que ela seja imputada, aceitando a incerteza — mas note que, se a variável for temperatura do ar, `sus_climate_aggregate()` ainda exige ≤ 40% de faltantes; ou (3) usar uma interpolação espacial a partir de estações vizinhas ou dados em grade.
 
 ### Por que dois gaps próximos aparecem como pontos separados no gráfico?
 
@@ -816,7 +707,7 @@ Não. Boas práticas de pesquisa exigem que a proporção de dados imputados e o
 
 ### A função funciona com dados de outras fontes (CEMADEN, INPA, WMO)?
 
-A função `sus_climate_fill_inmet()` foi projetada para os 17 nomes de variáveis canônicos do INMET. Dados de outras fontes precisam ter as colunas renomeadas para os mesmos nomes antes do uso.
+A função `sus_climate_fill_inmet()` foi projetada para os 17 nomes de variáveis canônicos do INMET. Dados de outras fontes precisam ter as colunas renomeadas para os mesmos nomes antes do uso; mesmo assim, o modelo pressupõe a estrutura horária e as relações físicas do conjunto INMET, então valide com cautela.
 
 ---
 
@@ -826,9 +717,18 @@ O pipeline formado por `sus_climate_inmet()`, `sus_climate_fill_inmet()` e `sus_
 
 As principais forças do pipeline são a padronização automática das variáveis, o controle de qualidade físico embutido, a modelagem independente por estação que respeita microclimas locais, e a visualização que distingue claramente dados observados de dados imputados.
 
-As principais limitações a ter em mente são: a função foi projetada para o INMET e não é imediatamente portável para outras redes; a imputação de precipitação é intrinsecamente mais incerta do que temperatura; e falhas concentradas em períodos específicos (como eventos extremos) são mais difíceis de imputar do que falhas aleatórias.
+As principais limitações a ter em mente são: a função foi projetada para o INMET e não é imediatamente portável para outras redes; a imputação de precipitação é intrinsecamente mais incerta do que temperatura; falhas concentradas em períodos específicos (como eventos extremos) são mais difíceis de imputar do que falhas aleatórias; e o modelo usa apenas preditores temporais da própria variável, sem covariáveis meteorológicas de outras variáveis.
 
 A recomendação final é: **sempre avalie antes de imputar, sempre inspecione visualmente os resultados, e sempre documente o que foi imputado.** Dados climáticos de alta qualidade são um pré-requisito para análises de saúde ambiental confiáveis. O pipeline do climasus4r foi construído para ajudar nesse caminho.
+
+---
+
+# Navegação
+
+- [Voltar ao hub de tutoriais](tutorials.html)
+- **Tutorial anterior:** [Tutorial 6 — Vínculo Socioeconômico (Censo)](06-socioeconomico.html)
+- **Próximo na trilha climática:** [Tutorial 7 — Integração Climática por Estações](07-clima-estacoes.html)
+- **Índices bioclimáticos:** [Índices Bioclimáticos para Saúde Pública](climate_indicators.html)
 
 ---
 
@@ -839,14 +739,3 @@ A recomendação final é: **sempre avalie antes de imputar, sempre inspecione v
 - [Pacote climasus4r no GitHub](https://github.com/ByMaxAnjos/climasus4r)
 - [Documentação do XGBoost](https://xgboost.readthedocs.io/)
 - [Pacote ggsci — paletas de cores científicas](https://nanx.me/ggsci/)
-
-
-
-```{=html}
-<a href='https://github.com/ByMaxAnjos/climasus4r/issues/new' class="github-feedback-btn">
-  <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
-    <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z"/>
-  </svg>
-  Abrir issue no GitHub
-</a>
-```

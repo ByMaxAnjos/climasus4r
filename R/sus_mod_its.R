@@ -3,9 +3,8 @@
 # Interrupted Time Series (ITS) Analysis for Climate-Health Interventions
 #
 # Theory:
-#   Segmented Poisson regression: Bernal et al. (2017, BMJ);
-#   Penfold & Zhang (2013, Gen Hosp Psychiatry);
-#   Hutcheon et al. (2009, BMC Med Res Methodol)
+#   Segmented Poisson regression: Lopez Bernal et al. (2017, Int J Epidemiol);
+#   Penfold & Zhang (2013, Acad Pediatr)
 # Input : climasus_df at stage "aggregate" or "climate", or plain data.frame
 #         with date and outcome count columns.
 # Output: climasus_its object (model, effects table, counterfactual, segments)
@@ -64,6 +63,21 @@ utils::globalVariables(c(
     en = "{.arg interruption_dates} must contain at least one date.",
     es = "{.arg interruption_dates} debe contener al menos una fecha."
   ),
+  err_bad_int = list(
+    pt = "{.arg interruption_dates} cont\u00e9m valor que n\u00e3o \u00e9 uma data v\u00e1lida (use AAAA-MM-DD).",
+    en = "{.arg interruption_dates} contains a value that is not a valid date (use YYYY-MM-DD).",
+    es = "{.arg interruption_dates} contiene un valor que no es una fecha v\u00e1lida (use AAAA-MM-DD)."
+  ),
+  warn_autocorr = list(
+    pt = "[METODOLOGIA] Autocorrela\u00e7\u00e3o residual (Ljung-Box p = {p}). Os intervalos e valores-p sup\u00f5em dias independentes e ficam estreitos demais; interprete com cautela.",
+    en = "[METODOLOGIA] Residual autocorrelation (Ljung-Box p = {p}). Intervals and p-values assume independent days and are too narrow; interpret with caution.",
+    es = "[METODOLOGIA] Autocorrelaci\u00f3n residual (Ljung-Box p = {p}). Los intervalos y valores p suponen d\u00edas independientes y quedan demasiado estrechos; interprete con cautela."
+  ),
+  warn_gaps = list(
+    pt = "[METODOLOGIA] {n} dia(s) sem dados na s\u00e9rie. Se forem dias sem nenhum caso, inclua-os com contagem 0: sem eles o resultado fica enviesado.",
+    en = "[METODOLOGIA] {n} day(s) without data in the series. If they are days with no cases, add them with a count of 0: without them the result is biased.",
+    es = "[METODOLOGIA] {n} d\u00eda(s) sin datos en la serie. Si son d\u00edas sin casos, incl\u00fayalos con conteo 0: sin ellos el resultado queda sesgado."
+  ),
   err_int_outside = list(
     pt = "Todas as datas de intervencao devem estar dentro do intervalo de dados ({d_min} a {d_max}).",
     en = "All interruption dates must be within the data range ({d_min} to {d_max}).",
@@ -92,7 +106,10 @@ utils::globalVariables(c(
   entry <- .its_labels[[key]]
   if (is.null(entry)) return(key)
   msg <- entry[[lang]] %||% entry[["pt"]]
-  if (...length() > 0L) msg <- glue::glue(msg, .envir = rlang::env(...))
+  # Plain substitution: glue() cannot parse messages that carry cli markup ({.val ...})
+  args <- list(...)
+  for (nm in names(args))
+    msg <- gsub(paste0("{", nm, "}"), as.character(args[[nm]]), msg, fixed = TRUE)
   msg
 }
 
@@ -117,36 +134,49 @@ utils::globalVariables(c(
 #' \deqn{\log(E[Y_t]) = \beta_0 + \beta_1 t
 #'   + \sum_{j=1}^{K}\left[\beta_{2j}\, D_j(t)
 #'                        + \beta_{2j+1}\, S_j(t)\right]
-#'   + \sum_{k=1}^{H}\left[\gamma_k \sin\!\left(\tfrac{2\pi k\, t}{365.25}\right)
-#'                        + \delta_k \cos\!\left(\tfrac{2\pi k\, t}{365.25}\right)\right]
+#'   + \sum_{k=1}^{H}\left[\gamma_k \sin\!\left(\tfrac{2\pi k\, d_t}{365.25}\right)
+#'                        + \delta_k \cos\!\left(\tfrac{2\pi k\, d_t}{365.25}\right)\right]
 #'   + \mathbf{z}_t^\top \boldsymbol{\eta}}
 #'
-#' where \eqn{D_j(t) = \mathbf{1}(t \ge T_j)} is the step indicator and
+#' where \eqn{t} is the number of days since the start, \eqn{d_t} the day of the
+#' year, \eqn{D_j(t) = \mathbf{1}(t \ge T_j)} is the step indicator and
 #' \eqn{S_j(t) = \max(0,\, t - T_j)} is the slope-change ("hockey stick")
 #' basis. The immediate rate ratio at interruption \eqn{j} is
 #' \eqn{RR_j = e^{\beta_{2j}}}; the sustained trend shift is
 #' \eqn{e^{\beta_{2j+1}}} per day (or \eqn{e^{365.25\,\beta_{2j+1}}} per year).
+#' With several interruptions, each effect is the change relative to the segment
+#' just before it, not to the pre-interruption period.
+#'
+#' Days are assumed independent given the model. No correction for
+#' autocorrelation is applied: when a Ljung-Box test on the residuals (10 lags)
+#' finds it, a message is shown and the intervals and p-values are too narrow.
 #'
 #' @section Counterfactual:
 #'
 #' The counterfactual is the model prediction with all \eqn{D_j} and \eqn{S_j}
 #' set to zero — i.e., the pre-interruption baseline trend projected forward
-#' through the study period. The difference `observed - counterfactual` is the
-#' estimated total attributable change.
+#' through the study period. The column `prevented` is
+#' `counterfactual - observed`: positive when there were fewer cases than
+#' expected, negative when there were more. `cf_lo` and `cf_hi` cover the
+#' uncertainty of the fitted trend, not the daily random variation.
 #'
 #' @param data A `climasus_df`, tibble or `data.frame` with one row per day
 #'   (single series; rows are not aggregated, so aggregate multi-city data first
 #'   with [sus_data_aggregate()]). Needs a date column and a numeric count
 #'   column. The pipeline stage is not checked. Other classes error. Rows with
-#'   `NA` date or outcome are dropped.
+#'   `NA` date, outcome or covariate are dropped. Days without cases must be
+#'   present with a count of 0; days without data raise a message.
 #' @param outcome_col Character scalar. Name of the daily outcome count column.
-#'   Default `"n_obitos"`. Errors if absent.
+#'   Default `"n_obitos"`; when the argument is omitted and that column is
+#'   absent, the first known count column is used. A given name that is absent
+#'   errors.
 #' @param date_col Character scalar. Name of the date column (coerced with
 #'   `as.Date()`). Default `"date"`. Errors if absent.
 #' @param interruption_dates Required. One or more dates, as `Date` or ISO
 #'   character: scalar (`"2020-03-17"`, `as.Date("2020-03-17")`) or vector
 #'   (`c("2020-03-17", "2021-01-18")`) for several interruptions (sorted
-#'   internally; each adds its own level and slope terms). Every date must lie
+#'   internally, repeated dates count once; each adds its own level and slope
+#'   terms). An invalid date errors. Every date must lie
 #'   strictly inside the data range (after the first and before the last
 #'   day), otherwise the call errors; a warning is issued if fewer than 90 days
 #'   precede the first interruption.
@@ -180,11 +210,13 @@ utils::globalVariables(c(
 #'       each post-interruption interval): `segment`, `start_date`, `end_date`,
 #'       `n_days`, `mean_observed`, `mean_predicted`, `mean_counterfactual`.}
 #'     \item{`$data`}{The analysis dataset with all model covariates.}
-#'     \item{`$meta`}{Analysis parameters and diagnostics.}
+#'     \item{`$meta`}{Analysis parameters and diagnostics, including
+#'       `disp_ratio` (Pearson dispersion, whichever the `family`) and
+#'       `autocorr_pval` (Ljung-Box p-value of the residuals).}
 #'   }
 #'
 #' @references
-#' Bernal, J.L., Cummins, S., & Gasparrini, A. (2017). Interrupted time
+#' Lopez Bernal, J., Cummins, S., & Gasparrini, A. (2017). Interrupted time
 #' series regression for the evaluation of public health interventions: a
 #' tutorial. *International Journal of Epidemiology*, 46(1), 348-355.
 #' \doi{10.1093/ije/dyw098}
@@ -265,7 +297,7 @@ sus_mod_its <- function(
   if (!date_col %in% names(df))
     cli::cli_abort(.itsl("err_no_date", lang, date_col = date_col))
 
-  outcome_col <- .resolve_outcome_col(df, outcome_col)
+  if (missing(outcome_col)) outcome_col <- .resolve_outcome_col(df, outcome_col, verbose)
   if (!outcome_col %in% names(df)) {
     avail <- paste(names(df), collapse = ", ")
     cli::cli_abort(.itsl("err_no_outcome", lang,
@@ -284,7 +316,9 @@ sus_mod_its <- function(
   if (missing(interruption_dates) || length(interruption_dates) == 0L)
     cli::cli_abort(.itsl("err_no_interruptions", lang))
 
-  int_dates <- sort(as.Date(interruption_dates))
+  int_dates <- tryCatch(as.Date(interruption_dates), error = function(e) as.Date(NA))
+  if (anyNA(int_dates)) cli::cli_abort(.itsl("err_bad_int", lang))
+  int_dates <- sort(unique(int_dates))
   n_int     <- length(int_dates)
 
   # 6. Prepare base data frame (date + outcome + covariates)
@@ -300,7 +334,7 @@ sus_mod_its <- function(
       outcome_val = as.numeric(outcome_val)
     ) |>
     dplyr::arrange(date) |>
-    tidyr::drop_na(date, outcome_val)
+    tidyr::drop_na()
 
   d_min <- min(df2$date)
   d_max <- max(df2$date)
@@ -314,7 +348,9 @@ sus_mod_its <- function(
   if (n_pre < 90L)
     cli::cli_alert_warning(.itsl("warn_short_pre", lang, n = n_pre))
 
-  n_obs <- nrow(df2)
+  n_obs  <- nrow(df2)
+  n_gaps <- as.numeric(d_max - d_min) + 1 - length(unique(df2$date))
+  if (n_gaps > 0) cli::cli_alert_warning(.itsl("warn_gaps", lang, n = n_gaps))
   if (verbose)
     cli::cli_alert_info(.itsl("step_build", lang, n_obs = n_obs, n_int = n_int))
 
@@ -346,10 +382,12 @@ sus_mod_its <- function(
   seg_tbl <- .its_segment_summary(df_model, model, cf_tbl, int_dates)
 
   # 12. Diagnostics
-  disp_ratio <- tryCatch({
-    sm <- summary(model)
-    if (!is.null(sm$dispersion)) round(sm$dispersion, 3) else NA_real_
-  }, error = function(e) NA_real_)
+  # (summary(glm)$dispersion is 1 by definition for "poisson", so it is computed)
+  res <- stats::residuals(model, "pearson")
+  disp_ratio <- round(sum(res^2) / stats::df.residual(model), 3)
+  autocorr_pval <- stats::Box.test(res, lag = min(10L, n_obs - 1L), type = "Ljung-Box")$p.value
+  if (isTRUE(autocorr_pval < 0.05))
+    cli::cli_alert_warning(.itsl("warn_autocorr", lang, p = format.pval(autocorr_pval, digits = 2, eps = 1e-3)))
 
   # 13. Report
   if (verbose && nrow(effects) > 0L) {
@@ -383,6 +421,7 @@ sus_mod_its <- function(
         n_obs              = n_obs,
         n_pre              = n_pre,
         disp_ratio         = disp_ratio,
+        autocorr_pval      = autocorr_pval,
         call_time          = Sys.time()
       )
     ),
@@ -583,6 +622,8 @@ print.climasus_its <- function(x, ...) {
   cli::cli_text("{.strong Interruptions}  : {m$n_interruptions}")
   if (!is.na(m$disp_ratio))
     cli::cli_text("{.strong Dispersion}     : {m$disp_ratio}")
+  if (isTRUE(m$autocorr_pval < 0.05))
+    cli::cli_text("{.strong Autocorrelation}: Ljung-Box p = {format.pval(m$autocorr_pval, digits = 2, eps = 1e-3)} (CI too narrow)")
   cli::cli_rule()
 
   for (i in seq_len(nrow(ef))) {

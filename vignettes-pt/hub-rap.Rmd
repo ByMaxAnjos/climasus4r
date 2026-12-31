@@ -1,5 +1,5 @@
 ---
-title: "Pipelines Reprodutiveis (sus_rap_*)"
+title: "Pipelines Reprodutíveis (sus_rap_*)"
 output:
   html_document:
     toc: false
@@ -170,14 +170,14 @@ output:
 ```{=html}
 <p><a href="https://bymaxanjos.github.io/climasus4r/pt/articles/tutorials.html">← Voltar para Tutoriais</a></p>
 
-<p class="section-intro">Crie, compartilhe e reexecute analises de saude-clima como Reproducible Analytical Pipelines (RAPs). Os tutoriais abaixo cobrem exportacao de pipelines, integracao com o targets e ferramentas de compartilhamento — do script reprodutivel ao scaffolding completo de projeto com renv, Quarto e GitHub Actions.</p>
+<p class="section-intro">Crie, compartilhe e reexecute análises de saúde-clima como Reproducible Analytical Pipelines (RAPs). Os tutoriais abaixo cobrem exportação de pipelines, integração com o <code>targets</code> e ferramentas de compartilhamento — do script reproduzível ao scaffolding completo de projeto com renv, Quarto e GitHub Actions.</p>
 
 <table>
-<thead><tr><th>RAP</th><th>Titulo</th><th>Funcoes Principais</th></tr></thead>
+<thead><tr><th>RAP</th><th>Título</th><th>Funções Principais</th></tr></thead>
 <tbody>
-<tr><td>1</td><td>Exportar e Executar RAPs</td><td>sus_rap_export(), sus_rap_read(), sus_rap_run()</td></tr>
+<tr><td>1</td><td>Exportar e Executar RAPs</td><td>sus_rap_export(), sus_rap_read(), sus_rap_inspect(), sus_rap_run(), sus_rap_update()</td></tr>
 <tr><td>2</td><td>Pipelines com targets</td><td>sus_rap_targets(), sus_rap_make()</td></tr>
-<tr><td>3</td><td>Compartilhar e Scaffolding</td><td>sus_rap_template()</td></tr>
+<tr><td>3</td><td>Compartilhar e Scaffolding</td><td>sus_rap_recipe(), sus_rap_from_recipe(), sus_rap_gui(), sus_rap_template()</td></tr>
 </tbody>
 </table>
 
@@ -191,7 +191,7 @@ output:
       <span class="card-badge is-rap">RAP 1</span>
     </div>
     <h3 class="card-title">Exportar e Executar RAPs</h3>
-    <p class="card-description">Converta qualquer pipeline climasus4r em artefato reprodutivel (script, RMarkdown, Quarto ou funcao). Leia de volta, inspecione, reexecute com novos parametros e atualize o arquivo em disco. Cobre sus_rap_export(), sus_rap_read(), sus_rap_run().</p>
+    <p class="card-description">Converta qualquer pipeline climasus4r em artefato reproduzível (script, RMarkdown, Quarto ou função). Leia de volta, inspecione, reexecute com novos parâmetros e atualize o arquivo em disco. Cobre sus_rap_export(), sus_rap_read(), sus_rap_inspect(), sus_rap_run() e sus_rap_update().</p>
     <a href="https://bymaxanjos.github.io/climasus4r/pt/articles/rap-01-exportar-executar.html" class="card-cta-button">Ver Tutorial →</a>
   </div>
 
@@ -203,7 +203,7 @@ output:
       <span class="card-badge is-rap">RAP 2</span>
     </div>
     <h3 class="card-title">Pipelines com <code>targets</code></h3>
-    <p class="card-description">Gere um _targets.R com cache inteligente e paralelismo dinamico por UF, ano ou produto cartesiano. Execute e monitore via sus_rap_targets() e sus_rap_make(). Ideal para analises multi-estado.</p>
+    <p class="card-description">Gere um _targets.R com cache inteligente e paralelismo dinâmico por UF, ano ou produto cartesiano. Execute e monitore via sus_rap_targets() e sus_rap_make(). Ideal para análises multiestaduais.</p>
     <a href="https://bymaxanjos.github.io/climasus4r/pt/articles/rap-02-targets.html" class="card-cta-button">Ver Tutorial →</a>
   </div>
 
@@ -215,7 +215,7 @@ output:
       <span class="card-badge is-rap">RAP 3</span>
     </div>
     <h3 class="card-title">Compartilhar e Scaffolding</h3>
-    <p class="card-description">Exporte uma receita YAML compacta, importe pipelines de colegas, use a GUI Shiny para editar sem codigo e crie projetos completos com renv + targets + Quarto em uma linha com sus_rap_template().</p>
+    <p class="card-description">Exporte uma receita YAML compacta (sus_rap_recipe()), importe pipelines de colegas (sus_rap_from_recipe()), use a GUI Shiny (sus_rap_gui()) ou o addin do RStudio (sus_rap_addin_export()) para editar sem código e crie projetos completos com renv + targets + Quarto em uma linha com sus_rap_template().</p>
     <a href="https://bymaxanjos.github.io/climasus4r/pt/articles/rap-03-compartilhar.html" class="card-cta-button">Ver Tutorial →</a>
   </div>
 

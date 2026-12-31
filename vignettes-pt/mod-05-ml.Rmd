@@ -90,25 +90,28 @@ socioespaciais — usando `sus_mod_ml()` —, e de **visualizar os resultados**
 `sus_mod_plot_ml()`.
 
 O `sus_mod_ml()` **complementa**, sem substituir, a família DLNM/meta-análise
-do `climasus4r`: o DLNM estima a **relação causal** não-linear e defasada entre
-temperatura e saúde; o XGBoost foca na **acurácia preditiva** em um espaço de
+do `climasus4r`: o DLNM modela a **relação exposição–resposta** não linear e
+defasada entre temperatura e saúde em um arcabouço inferencial com pressupostos
+causais explícitos; o XGBoost foca na **acurácia preditiva** em um espaço de
 features mais amplo, simultâneo (clima + calendário + socioeconômico) e sem
-suposições paramétricas sobre a forma funcional.
+suposições paramétricas sobre a forma funcional. Importância preditiva e
+associação não constituem, por si sós, evidência causal.
 
 # Contexto científico
 
 ## Gradient Boosting para dados de contagem em saúde
 
-O **Gradient Boosting** (Friedman, 2001) é uma técnica de aprendizado de
-máquina que constrói modelos aditivos de forma iterativa: cada árvore de decisão
+O **Gradient Boosting** (Friedman, 2001; Hastie et al., 2009) é uma técnica de
+aprendizado de máquina que constrói modelos aditivos de forma iterativa: cada árvore de decisão
 nova corrige os erros das anteriores, minimizando uma função de perda. O
 **XGBoost** (Chen & Guestrin, 2016) é a implementação regularizada mais
 utilizada na prática, com paralelismo eficiente e controle de overfitting por
 regularização L1/L2 e subsampling.
 
 Para desfechos de **contagem** (óbitos, internações, casos), o objetivo
-`"count:poisson"` minimiza a **deviância de Poisson**, equivalente a um modelo
-log-linear:
+`"count:poisson"` minimiza a **deviância de Poisson** (a menos de uma constante
+que não depende de $\hat{y}_i$, e da normalização pelo número de observações
+usada na métrica interna do XGBoost), equivalente a um modelo log-linear:
 
 $$
 \ell(\theta) = -\sum_{i=1}^{n} \left[ y_i \log(\hat{y}_i) - \hat{y}_i \right]
@@ -117,18 +120,27 @@ $$
 onde $\hat{y}_i = \exp\!\left(\sum_{k=1}^{K} f_k(\mathbf{x}_i)\right)$ é a
 predição do ensemble de $K$ árvores e $f_k$ é a $k$-ésima árvore com pesos
 regularizados. A predição final está na escala de **contagens** (lambda de
-Poisson).
+Poisson). Note que valores observados $y_i$ não entram como preditores: o
+modelo aprende apenas o mapeamento das features para a contagem esperada.
 
 O número ótimo de árvores ($K^*$) é determinado por **validação cruzada com
-early stopping**: o treinamento para quando a métrica de validação não melhora
-por `early_stopping` rodadas consecutivas, prevenindo overfitting. Seja
-$\mathcal{L}^{(t)}_\text{cv}$ a métrica no fold de validação na rodada $t$:
+early stopping**: o treinamento para quando a métrica de validação (média
+entre os folds, no caso de `xgb.cv()`) não melhora por `early_stopping`
+rodadas consecutivas, prevenindo overfitting. Seja
+$\mathcal{L}^{(t)}_\text{cv}$ a métrica média de validação na rodada $t$:
 
 $$
 K^* = \arg\min_{t \in \{1,\ldots,T\}} \mathcal{L}^{(t)}_\text{cv}
 \quad \text{com parada se } \mathcal{L}^{(t+r)}_\text{cv} \geq
 \mathcal{L}^{(t)}_\text{cv} \;\forall\, r \leq \texttt{early\_stopping}
 $$
+
+Em `sus_mod_ml()`, `best_nrounds` é o índice do mínimo da métrica de teste no
+log do `xgb.cv()` (truncado pelo early stopping); o modelo final é reajustado
+no conjunto completo com esse número de rodadas. Como o mesmo conjunto de folds
+é usado para escolher `best_nrounds` e calcular as predições OOF, as métricas
+OOF têm leve otimismo; para uma estimativa estritamente honesta do erro de
+generalização, use validação aninhada (seleção de `nrounds` em fold interno).
 
 ## Validação cruzada agrupada por município
 
@@ -139,8 +151,16 @@ superestima a capacidade de generalização para **novos** municípios. O
 `sus_mod_ml()` resolve isso com **validação cruzada agrupada** (`id_col`): cada
 grupo (município) fica inteiramente em um único fold, garantindo que o modelo
 seja validado em municípios que não viu durante o treino. O resultado são
-**previsões fora da amostra** (OOF — Out-of-Fold) verdadeiramente
-generalizáveis.
+**previsões fora da amostra** (OOF — Out-of-Fold) para municípios não vistos.
+
+> **Atenção ao vazamento temporal.** A CV agrupada por município controla
+> apenas o vazamento *espacial* (entre municípios). Como todos os anos de um
+> município em validação podem estar presentes no treino de outros municípios,
+> a CV ainda permite que o modelo use informação de anos futuros para prever
+> anos passados de outros municípios. Para previsão de séries temporais
+> (por exemplo, prever 2019 a partir de 2014–2018), use validação por blocos
+> temporais *dentro* de cada município (time-series split) ou uma combinação de
+> grupos e tempo; `id_col` não faz isso automaticamente.
 
 ## Importância de variáveis: Gain
 
@@ -148,7 +168,7 @@ O XGBoost calcula três métricas de importância por feature:
 
 | Métrica | Interpretação |
 |---------|---------------|
-| **Gain** | Redução média da perda por divisão que usa esta variável. Principal métrica de relevância preditiva. |
+| **Gain** | Redução média (normalizada) da perda por divisão que usa esta variável no conjunto de treino. Principal métrica de relevância preditiva; não é teste de significância nem medida de efeito causal. |
 | **Cover** | Número médio de observações afetadas por divisões desta variável. Indica abrangência. |
 | **Frequency** | Proporção de todas as divisões que usam esta variável. Indica frequência de uso. |
 
@@ -164,14 +184,19 @@ O XGBoost calcula três métricas de importância por feature:
 
 | Entrada | Arquivo | Papel |
 |---------|---------|-------|
-| Série diária de saúde | `dados/caso_serie.rds` | Desfecho (`n_obitos`) e identificador de município |
-| Dados climáticos (estação INMET) | `dados/caso_clima_estacao.rds` | Features climáticas (`tair_c`, `rh_pct`, `pressao_hpa`) por município e dia |
-| Dados socioeconômicos | `dados/caso_socio.rds` | Features adicionais (IDHM, Gini) por município |
+| Série diária de saúde | `dados/caso_serie.rds` | Lista com `$serie_diaria` (`date`, `codigo_municipio_residencia`, `n_obitos`) e demais séries agregadas; dados de saúde originados do DATASUS (Ministério da Saúde, Brasil) |
+| Dados climáticos (estação INMET) | `dados/caso_clima_estacao.rds` | Features climáticas (`tair_c`, `rh_pct`, `pressao_hpa`) por município e dia — **ausente no repositório atual**; quando ausente, o script gera features climáticas sintéticas (veja abaixo) |
+| Dados socioeconômicos | `dados/caso_socio.rds` | `climasus_df` com variáveis censitárias por município (`pop_total`, `pop_elderly`, saneamento etc.); o script vincula `gini`/`idhm` apenas se essas colunas existirem |
 
-Se qualquer arquivo de entrada estiver ausente, o script gera automaticamente
-uma série **sintética mínima realista** (12 municípios, 6 anos, sinal
-temperatura–saúde em curva-V) com aviso explícito, para que o pipeline
-complete mesmo sem a cadeia completa.
+Se `caso_serie.rds` estiver ausente, o script gera automaticamente uma série
+**sintética mínima realista** (12 municípios, 6 anos, sinal temperatura–saúde
+em curva-V) com aviso explícito. Se as colunas climáticas não forem
+encontradas em `caso_serie.rds` nem em `caso_clima_estacao.rds`, o script
+adiciona features climáticas sintéticas correlacionadas com o calendário
+(apenas para demonstração) e emite aviso. **No estado atual do repositório,
+`caso_clima_estacao.rds` não existe e as figuras pré-renderizadas usam essas
+features sintéticas**: os padrões de importância não devem ser interpretados
+como associação temperatura–saúde real.
 
 **Features construídas pelo script:**
 
@@ -180,10 +205,10 @@ complete mesmo sem a cadeia completa.
 | `tair_c` | Climática | Temperatura média do ar (°C) |
 | `rh_pct` | Climática | Umidade relativa (%) |
 | `pressao_hpa` | Climática | Pressão atmosférica (hPa) |
-| `tair_c_sq` | Climática (derivada) | Temperatura ao quadrado (efeito não-linear) |
-| `tair_c_7d` | Climática (lag) | Média móvel de 7 dias da temperatura |
-| `tair_c_14d` | Climática (lag) | Média móvel de 14 dias da temperatura |
-| `dia_do_ano` | Calendário | Dia juliano (1–365) |
+| `tair_c_sq` | Climática (derivada) | Temperatura ao quadrado — para árvores é redundante, pois divisões em `tair_c` já capturam não linearidade monotônica |
+| `tair_c_7d` | Climática (lag) | Média móvel de 7 dias da temperatura, calculada **dentro de cada município** e ordenada por data |
+| `tair_c_14d` | Climática (lag) | Média móvel de 14 dias da temperatura, calculada **dentro de cada município** e ordenada por data |
+| `dia_do_ano` | Calendário | Dia juliano (1–366) |
 | `dia_semana` | Calendário | Dia da semana (1=seg, 7=dom) |
 | `mes` | Calendário | Mês (1–12) |
 | `ano` | Calendário | Ano (2014–2019) |
@@ -191,6 +216,7 @@ complete mesmo sem a cadeia completa.
 | `inverno` | Binário sazonal | 1 se junho–agosto, 0 caso contrário |
 | `verao` | Binário sazonal | 1 se dezembro–fevereiro, 0 caso contrário |
 | `fim_semana` | Binário | 1 se sábado ou domingo |
+| `idhm`, `gini` | Socioeconômico (opcional) | Vinculados apenas se presentes em `caso_socio.rds` |
 
 # Pipeline completo
 
@@ -217,22 +243,55 @@ caso_serie <- if (file.exists(path_serie)) readRDS(path_serie)  else NULL
 caso_clima <- if (file.exists(path_clima)) readRDS(path_clima)  else NULL
 caso_socio <- if (file.exists(path_socio)) readRDS(path_socio)  else NULL
 
-# Se caso_serie ou caso_clima ausentes, o script gera dados sintéticos
-# realistas (12 municípios × 6 anos) com sinal temperatura-saúde em curva-V.
+# caso_serie.rds é uma lista com $serie_diaria; extrair a série diária
+serie_diaria <- if (is.data.frame(caso_serie)) caso_serie else caso_serie$serie_diaria
+
+# Se caso_serie estiver ausente, o script gera dados sintéticos realistas
+# (12 municípios × 6 anos) com sinal temperatura-saúde em curva-V.
 ```
 
 ## Preparar o data.frame de features
 
 O `sus_mod_ml()` aceita qualquer `data.frame` (incluindo `climasus_df`). Aqui
 construímos as features climáticas e de calendário, e opcionalmente vinculamos
-features socioeconômicas por município.
+features socioeconômicas por município. As médias móveis são calculadas **por
+município** (ordenando por data); caso contrário, a janela de 7/14 dias cruzaria
+a fronteira entre municípios e misturaria suas séries.
 
 ```{r preparar-features}
-# Engenharia de features de calendário
-df_model <- caso_serie |>
+# Base: desfecho + identificador de município
+df_features <- serie_diaria |>
+  dplyr::transmute(
+    date       = as.Date(date),
+    municipio  = as.character(codigo_municipio_residencia),
+    n_obitos   = as.numeric(n_obitos)
+  )
+
+# Features climáticas: do arquivo de estações, se disponível; caso contrário,
+# o script adiciona features sintéticas (apenas demonstração).
+if (!is.null(caso_clima)) {
+  df_features <- dplyr::left_join(
+    df_features,
+    dplyr::select(caso_clima, date, municipio, tair_c, rh_pct, pressao_hpa),
+    by = c("date", "municipio")
+  )
+} else {
+  # fallback ilustrativo (o script emite aviso explícito)
+  doy <- as.integer(format(df_features$date, "%j"))
+  df_features$tair_c      <- 19 - 6 * cos(2 * pi * (doy - 30) / 365) +
+    stats::rnorm(nrow(df_features), 0, 1.2)
+  df_features$rh_pct      <- pmax(30, 70 - 0.5 * df_features$tair_c +
+    stats::rnorm(nrow(df_features), 0, 3))
+  df_features$pressao_hpa <- 920 + stats::rnorm(nrow(df_features), 0, 2)
+}
+
+# Engenharia de features de calendário e médias móveis POR MUNICÍPIO
+df_model <- df_features |>
+  dplyr::arrange(municipio, date) |>
+  dplyr::group_by(municipio) |>
   dplyr::mutate(
     dia_do_ano   = as.integer(format(date, "%j")),
-    dia_semana   = as.integer(format(date, "%u")),
+    dia_semana   = as.integer(format(date, "%u")),   # 1=seg, 7=dom
     mes          = as.integer(format(date, "%m")),
     ano          = as.integer(format(date, "%Y")),
     tendencia    = as.integer(date - min(date)),
@@ -243,16 +302,22 @@ df_model <- caso_serie |>
     tair_c_7d    = as.numeric(stats::filter(tair_c, rep(1/7,  7), sides = 1)),
     tair_c_14d   = as.numeric(stats::filter(tair_c, rep(1/14, 14), sides = 1))
   ) |>
+  dplyr::ungroup() |>
   dplyr::filter(!is.na(tair_c_14d)) |>
   dplyr::select(-date)               # remove coluna Date (não numérica)
 
-# Opcional: vincular features socioeconômicas
-if (!is.null(caso_socio)) {
+# Opcional: vincular features socioeconômicas por município, se presentes
+if (!is.null(caso_socio) && "gini" %in% names(caso_socio)) {
   df_model <- dplyr::left_join(df_model, caso_socio,
                                by = "municipio",
                                relationship = "many-to-one")
 }
 ```
+
+> **Nota sobre janelas móveis:** `stats::filter(..., sides = 1)` usa as
+> observações anteriores na ordem das linhas. O `arrange(municipio, date)` é
+> essencial; séries com dias faltantes tornam a janela uma média das últimas
+> 7/14 *observações*, não necessariamente dos últimos 7/14 dias.
 
 ## Ajustar o modelo XGBoost com `sus_mod_ml()`
 
@@ -348,7 +413,7 @@ out_imp$table   # tibble: Feature, Gain, Cover, Frequency
 Treina um modelo XGBoost de Gradient Boosting para prever um desfecho de saúde
 (contagem, taxa ou binário) a partir de features numéricas. Incorpora validação
 cruzada agrupada com early stopping para determinar o número ótimo de árvores
-e retorna predições out-of-fold para diagnóstico imparcial.
+e retorna predições out-of-fold para diagnóstico.
 
 **Argumentos principais:**
 
@@ -369,12 +434,13 @@ e retorna predições out-of-fold para diagnóstico imparcial.
 | `early_stopping` | `50L` | Parar se a métrica CV não melhorar por N rodadas consecutivas |
 | `seed` | `42L` | Semente aleatória para reprodutibilidade |
 | `lang` | `"pt"` | Idioma das mensagens: `"pt"`, `"en"`, `"es"` |
+| `verbose` | `TRUE` | Exibe mensagens de progresso |
 
 **Retorno — objeto `climasus_ml` (lista nomeada):**
 
 | Componente | Conteúdo |
 |------------|----------|
-| `$predictions` | Tibble: `observed`, `fitted`, `cv_predicted`, `residual`, (e `id_col` se fornecido) |
+| `$predictions` | Tibble: `observed`, `fitted` (predição in-sample do modelo final), `cv_predicted` (predição OOF), `residual` = `observed − cv_predicted`, (e `id_col` se fornecido) |
 | `$importance` | Tibble ordenado por `Gain`: `Feature`, `Gain`, `Cover`, `Frequency` |
 | `$performance` | Lista: `RMSE_train`, `MAE_train`, `R2_train`, `RMSE_cv`, `MAE_cv`, `R2_cv`, `Pearson_cv`, `best_nrounds` |
 | `$model` | Objeto `xgb.Booster` final treinado no conjunto completo com `best_nrounds` |
@@ -402,17 +468,21 @@ Produz três tipos de gráfico diagnóstico a partir de um objeto `climasus_ml`.
 | `interactive` | `FALSE` | `TRUE` converte para widget `plotly` interativo |
 | `base_size` | `12` | Tamanho base da fonte ggplot2 |
 | `save_plot` | `NULL` | Caminho para salvar o gráfico (PNG/HTML) |
-| `lang` | `"pt"` | Idioma dos rótulos: `"pt"`, `"en"`, `"es"` |
+| `lang` | `c("pt", "en", "es")` | Idioma dos rótulos (padrão `"pt"`; valor vem de `match.arg`) |
+| `verbose` | `FALSE` | Exibe mensagens de progresso |
 
 **Tipos de gráfico (`type`):**
 
 | `type` | O que mostra | Componente de `$` usado |
 |--------|-------------|-------------------------|
-| `"importance"` | Barras horizontais por feature, ordenadas por Gain (maior = mais preditivo) | `$importance` |
+| `"importance"` | Barras horizontais por feature, ordenadas por Gain (maior = mais preditivo no treino) | `$importance` |
 | `"fit"` | Dispersão observado × predito CV (OOF), com linha de identidade e anotações de R² e RMSE | `$predictions` |
 | `"cv_log"` | Curva de métrica de treinamento e de validação cruzada por rodada, com marcador na melhor rodada | `$cv_log` |
-| `"prediction"` | Série temporal dos valores preditos (OOF) sobrepostos aos observados ao longo do tempo | `$predictions` |
-| `"residuals"` | Distribuição e padrão temporal dos resíduos (observado − predito); detecta heteroscedasticidade e padrões sazonais remanescentes | `$predictions` |
+
+> A função implementa **apenas esses três tipos**. Séries de predição e
+> resíduos ao longo do tempo não são um `type` de `sus_mod_plot_ml()`; para
+> isso, use `tidy(ml_fit)` (ou `ml_fit$predictions`) e construa o gráfico com
+> `ggplot2`, ou avalie o ajuste pelos gráficos `"fit"` e `"cv_log"`.
 
 **Retorno:** `ggplot` (padrão), tibble dos dados plotados (`output_type = "table"`),
 ou lista nomeada com os dois (`output_type = "all"`).
@@ -461,7 +531,13 @@ $$
 
 As métricas de CV (sufixo `_cv`) são calculadas sobre as **predições
 out-of-fold**: cada observação é predita pelo modelo que **não a viu** no
-treino, fornecendo uma estimativa não viesada do erro de generalização.
+treino, fornecendo uma estimativa do erro de generalização para municípios não
+vistos — sujeita, contudo, à ressalva de seleção de `best_nrounds` nos mesmos
+folds e ao vazamento temporal apontado acima. Para desfechos de contagem
+muito assimétricos, RMSE e MAE na escala de contagem podem ser dominados por
+municípios grandes; complemente com erro na escala logarítmica ou deviância de
+Poisson, e compare sempre com um modelo de referência (por exemplo, média
+histórica por município/dia da semana).
 
 # Resultados ilustrados
 
@@ -470,10 +546,12 @@ fig_ou_nota("figuras/modml_importance.png", .nota_gerar)
 ```
 
 **Figura 1.** Importância das variáveis (Gain) — top 15 features. O Gain
-mede a redução média da perda de Poisson por divisão que utiliza cada variável.
-Features de temperatura (incluindo médias móveis e transformações não-lineares)
-e de calendário (sazonalidade, tendência) costumam liderar. O gráfico é
-produzido por `sus_mod_plot_ml(type = "importance")`.
+mede a redução média (normalizada) da perda por divisão que utiliza cada
+variável no treino. Quando há dados climáticos reais, features de temperatura
+(incluindo médias móveis) e de calendário (sazonalidade, tendência) costumam
+liderar; no artefato atual, gerado com features climáticas sintéticas, a ordem
+reflete esse fallback didático. O gráfico é produzido por
+`sus_mod_plot_ml(type = "importance")`.
 
 ```{r fig-fit, eval=TRUE, echo=FALSE}
 fig_ou_nota("figuras/modml_fit.png", .nota_gerar)
@@ -490,19 +568,23 @@ fig_ou_nota("figuras/modml_cv_log.png", .nota_gerar)
 ```
 
 **Figura 3.** Curva de convergência da validação cruzada. A linha de treino
-(cinza) decresce monotonamente; a linha de validação (azul) atinge o mínimo na
-melhor rodada (linha vertical tracejada), após o qual o early stopping interrompe
-o treinamento. A diferença entre as curvas quantifica o overfitting. Produzido
-por `sus_mod_plot_ml(type = "cv_log")`.
+(cinza) decresce monotonamente; a linha de validação (azul, média entre os
+folds) atinge o mínimo na melhor rodada (linha vertical tracejada), e o early
+stopping encerra o log após `early_stopping` rodadas sem melhora; o modelo
+final é reajustado com `best_nrounds`. A diferença entre as curvas é um
+indicador de overfitting (mas não uma estimativa independente de erro).
+Produzido por `sus_mod_plot_ml(type = "cv_log")`.
 
 ```{r fig-features-ts, eval=TRUE, echo=FALSE}
 fig_ou_nota("figuras/modml_features_ts.png", .nota_gerar)
 ```
 
 **Figura 4.** Série temporal da feature mais importante e dos óbitos diários
-(ambos padronizados em z-score) para o ano de 2017. A covariação visual
-ilustra por que a variável climática lidera a importância preditiva: quando
-a temperatura cai (inverno paulistano), os óbitos respiratórios sobem.
+(ambos padronizados em z-score) para o ano de 2017. A covariação visual é
+descritiva e mostra o padrão sazonal compartilhado; ela **não** estabelece
+causalidade nem comprova que a variável climática lidera a importância
+preditiva (a importância vem do Gain no conjunto de treino e, no artefato
+atual, as features climáticas são sintéticas).
 
 ```{r fig-performance, eval=TRUE, echo=FALSE}
 fig_ou_nota("figuras/modml_performance.png", .nota_gerar)
@@ -531,25 +613,41 @@ tbl_ou_nota("dados/modml_importance_tbl.rds", .nota_gerar,
 
 - Relações não-lineares complexas entre features e desfecho (sem necessidade de
   especificar a forma funcional)
-- Interações de alta ordem (ex.: efeito do calor amplificado em fim de semana)
-- Grande número de features simultâneas sem seleção prévia manual
+- Interações entre features (por exemplo, efeito do calor amplificado em fim
+  de semana), limitadas na prática pela profundidade das árvores e pelo tamanho
+  da amostra
+- Grande número de features simultâneas sem seleção prévia manual — mas com
+  features correlacionadas, a importância é diluída e a interpretação fica menos
+  estável
 
 **O que o XGBoost não faz (diferença crítica em relação ao DLNM):**
 
 - **Não modela defasagem distribuída:** o efeito da temperatura do dia $t-k$ deve
   ser incluído como feature explícita (ex.: `tair_c_7d`, `tair_c_14d`). O DLNM
-  modelao lag de forma contínua.
+  (Gasparrini et al., 2010) modela o lag de forma contínua.
 - **Não fornece intervalos de confiança** para as predições individuais por padrão.
   Para quantificar incerteza, use simulação bootstrap ou conformal prediction.
 - **Não é interpretável como risco relativo** diretamente: os valores preditos são
-  contagens (lambda de Poisson), não RRs. Para estimativas causais de RR, use
-  `sus_mod_dlnm()`.
+  contagens (lambda de Poisson), não RRs. Para estimativas de associação/efeito
+  com incerteza e interpretação epidemiológica, use `sus_mod_dlnm()`.
+- **Não extrapola fora do intervalo de treino:** árvores produzem previsões
+  constantes além dos valores mínimos/máximos observados de cada feature.
+  Assim, cenários com temperatura, `ano` ou `tendencia` fora do período
+  2014–2019 (inclusive o exemplo de previsão individual) são apenas
+  interpolações locais e não devem ser lidos como projeções futuras.
+- **Feature redundante:** `tair_c_sq` não acrescenta informação a um modelo de
+  árvores, pois `tair_c^2` é transformação monotônica de `tair_c`; a não
+  linearidade já é aprendida pelas divisões. Ela é mantida aqui apenas por
+  compatibilidade com o script que gerou os artefatos.
 
-**Vazamento de dados temporal:** em séries temporais, uma validação cruzada
-aleatória pode violar a ordem temporal (treinar com o futuro para prever o passado).
+**Vazamento de dados temporal:** em séries temporais de saúde ambiental
+(Bhaskaran et al., 2013), uma validação cruzada aleatória pode violar a ordem
+temporal (treinar com o futuro para prever o passado).
 Para estudos com dependência temporal forte, considere CV por blocos temporais
 (time-series split). O `id_col` do `sus_mod_ml()` controla o vazamento
-*espacial* (por município), não o temporal.
+*espacial* (por município), não o temporal. Além disso, features derivadas de
+médias móveis devem ser calculadas por município e sempre com janela para trás
+(`sides = 1`), para não vazar informação de dias futuros.
 
 # Referências
 

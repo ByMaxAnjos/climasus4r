@@ -9,7 +9,7 @@ sus_mod_casecrossover(
   outcome_col = "n_obitos",
   exposure_col,
   covariates = NULL,
-  stratum = "month",
+  stratum = "month_dow",
   lag = 0L,
   method = "conditional_poisson",
   family = "quasipoisson",
@@ -24,12 +24,16 @@ sus_mod_casecrossover(
 or one row per day and municipality (\code{code_muni}). With several
 municipalities, lags are taken within each one and each is compared only
 with itself, in the same month. Must contain a column named exactly \code{date},
-the outcome column and the exposure column. Lags are taken by row position,
-so the series must have no missing days. Other classes error.}
+the outcome column and the exposure column. Lags are taken by calendar
+date: a day whose lagged exposure is absent is dropped. Days without cases
+must be present with a count of 0; missing days raise a message. Other
+classes error.}
 
 \item{outcome_col}{Character scalar. Name of the daily outcome count
 column (e.g. \code{"n_obitos"}, \code{"n_internacoes"}). Default \code{"n_obitos"}.
-Errors if absent or if it has no value > 0.}
+When the argument is omitted and there is no \code{"n_obitos"}, the first known
+count column is used. A given name that is absent errors, and so does a
+column with no value > 0.}
 
 \item{exposure_col}{Character scalar. Name of the exposure column. Required
 (no default, no auto-detection, unlike \code{\link[=sus_mod_dlnm]{sus_mod_dlnm()}}); errors if
@@ -44,10 +48,13 @@ not in \code{data}. Rows with \code{NA} in any used column are dropped.}
 
 \item{stratum}{Character scalar. Defines the matching strata:
 \itemize{
-\item \code{"month"} (default): calendar year-month (e.g. \code{"2021-07"}).
-\item \code{"week"}: ISO year-week (e.g. \code{"2021-W27"}).
-\item the name of any column in \code{data}: its values are used as stratum IDs
-(e.g. \code{"month_dow"} for month x day-of-week strata).
+\item \code{"month_dow"} (default): same year, month and day of the week.
+\item \code{"month"}: calendar year-month (e.g. \code{"2021-07"}). Days of the week are
+mixed: with a weekly pattern in the outcome the estimate can be biased.
+It was the default up to version 1.0.1.
+\item \code{"week"}: ISO year-week (e.g. \code{"2021-W27"}). Also mixes weekdays.
+\item the name of any column in \code{data}: its values are used as stratum IDs. Keep
+the year in them, otherwise years are pooled.
 }
 
 A value that is neither keyword nor column errors. A warning is issued
@@ -61,8 +68,8 @@ listed lags (moving average, e.g. \code{0:6} = lag 0-6). A vector is a set,
 not a range: \code{c(0, 6)} averages only lags 0 and 6.
 }
 
-The first \code{max(lag)} days become \code{NA} and are dropped. Negative values
-error. Values are coerced with \code{as.integer()}.}
+The first \code{max(lag)} days become \code{NA} and are dropped. Negative or missing
+values error. Repeated values count once.}
 
 \item{method}{Character scalar. Fitting method:
 \itemize{
@@ -78,8 +85,8 @@ about the binarisation is always issued.
 Other values error.}
 
 \item{family}{Character scalar. GLM family for \code{"conditional_poisson"}:
-\code{"quasipoisson"} (default; handles overdispersion) or \code{"poisson"}. Any
-other value silently falls back to quasi-Poisson. Ignored for \code{"clogit"}.}
+\code{"quasipoisson"} (default; handles overdispersion) or \code{"poisson"}. Other
+values error. Ignored for \code{"clogit"}.}
 
 \item{alpha}{Numeric scalar in (0, 1). Significance level; CI use
 \code{qnorm(1 - alpha / 2)} on the log scale. Default \code{0.05} (95\% CI).}
@@ -101,8 +108,10 @@ of exposure, \code{or_lo}, \code{or_hi}, \code{p_value}.}
 \item{\verb{$data}}{The analysis dataset after lag creation and NA removal:
 columns \code{date}, \code{outcome_val}, \code{exposure_val}, \code{stratum_id}, and
 any covariates.}
-\item{\verb{$diagnostics}}{List: \code{n_obs}, \code{n_cases}, \code{n_strata},
-\code{disp_ratio} (for \code{"conditional_poisson"}), \code{method}, \code{family}.}
+\item{\verb{$diagnostics}}{List: \code{n_obs}, \code{n_cases} (number of days with at
+least one case, not the number of cases), \code{n_strata}, \code{disp_ratio}
+(Pearson dispersion, for \code{"conditional_poisson"}, whichever the
+\code{family}), \code{method}, \code{family}.}
 \item{\verb{$meta}}{List of analysis parameters: \code{outcome_col},
 \code{exposure_col}, \code{covariates}, \code{stratum}, \code{lag}, \code{method},
 \code{family}, \code{alpha}, \code{call_time}.}
@@ -110,9 +119,10 @@ any covariates.}
 }
 \description{
 Fits a time-stratified case-crossover model to quantify the association
-between a climate exposure and a daily health outcome. Each time stratum
-(month or week) acts as its own control, removing long-term trends and
-seasonal confounding by design. Two fitting methods are supported:
+between a climate exposure and a daily health outcome. Days are compared only
+with other days of the same stratum: by default the same weekday of the same
+month and year, the usual time-stratified design (Levy et al., 2001), which
+removes long-term trends, seasonality and weekly patterns by design. Two fitting methods are supported:
 \code{"conditional_poisson"} (GLM with stratum fixed effects, default) for
 aggregate count data, and \code{"clogit"} (conditional logistic regression) for
 binary outcomes or rare events.
@@ -120,21 +130,27 @@ binary outcomes or rare events.
 \section{Statistical framework}{
 
 
-\strong{\code{"conditional_poisson"} method} (Whitaker et al., 2006):
+\strong{\code{"conditional_poisson"} method} (Armstrong et al., 2014):
 
 \deqn{\log(E[Y_t]) = \alpha_s + \beta X_t + \mathbf{z}_t^\top \boldsymbol{\gamma}}
 
 where \eqn{\alpha_s} is a stratum-specific intercept (absorbed as
 \code{factor(stratum_id)} in the GLM), \eqn{X_t} is the (possibly lagged or
 averaged) exposure on day \eqn{t}, and \eqn{\mathbf{z}_t} are optional
-time-varying covariates. The rate ratio is \eqn{RR = e^\beta}.
+time-varying covariates. The rate ratio is \eqn{RR = e^\beta}. With the same
+strata this is the estimate of a case-crossover analysis in which every case
+is one matched set. Strata without cases carry no information and are left
+out of the fit. Confidence intervals allow for overdispersion
+(\code{"quasipoisson"}) but not for autocorrelation left in the residuals.
 
 \strong{\code{"clogit"} method} (Maclure, 1991; Levy et al., 2001):
 
 Uses \code{survival::clogit()} with the binary indicator
-\eqn{D_t = \mathbf{1}(Y_t > 0)} as the outcome. Each case day is matched
-to all other days within the same stratum as controls. This method is most
-appropriate for rare events (low daily counts) and binary outcomes.
+\eqn{D_t = \mathbf{1}(Y_t > 0)} as the outcome and the exact conditional
+likelihood. Days with cases are compared with days without cases in the same
+stratum; a day with several cases counts once. The odds ratio approximates
+the rate ratio only when days with cases are rare; otherwise use
+\code{"conditional_poisson"}.
 }
 
 \section{Lag specification}{
@@ -158,7 +174,7 @@ cc <- sus_mod_casecrossover(
   df_daily,
   outcome_col  = "n_obitos",
   exposure_col = "tair_dry_bulb_c",
-  stratum      = "month",
+  stratum      = "month_dow",
   lag          = 0L,
   lang         = "pt"
 )
@@ -184,6 +200,7 @@ Epidemiology}, 133(2), 144-153. \doi{10.1093/oxfordjournals.aje.a115853}
 Levy, D., Lumley, T., Sheppard, L., Kaufman, J., & Checkoway, H. (2001).
 Referent selection in case-crossover analyses of acute health effects of
 air pollution. \emph{Epidemiology}, 12(2), 186-192.
+\doi{10.1097/00001648-200103000-00010}
 
 Whitaker, H.J., Farrington, C.P., Spiessens, B., & Musonda, P. (2006).
 Tutorial in biostatistics: the self-controlled case series method.

@@ -2,8 +2,8 @@ cff-version: 1.2.0
 message: "If you use this software, please cite it as below."
 type: software
 title: "climasus4r: Integrated Analysis Toolkit for Health, Climate, and Environmental Data in Brazil"
-version: 1.0.0
-date-released: 2026-08-16
+version: 1.1.0
+date-released: 2026-12-31
 license: MIT
 repository-code: "https://github.com/ByMaxAnjos/climasus4r"
 url: "https://bymaxanjos.r-universe.dev/climasus4r"

@@ -9,7 +9,7 @@
 #     71(2), 319-392. (INLA)
 #   Blangiardo, M., & Cameletti, M. (2015). Spatial and Spatio-temporal
 #     Bayesian Models with R-INLA. Wiley.
-#   Held, L., & Schrdle, B. (2010). Posterior and cross-validatory predictive
+#   Held, L., Schr\u00f6dle, B., & Rue, H. (2010). Posterior and cross-validatory predictive
 #     checks: a comparison of MCMC and INLA. In Statistical Modelling and
 #     Regression Structures (pp. 91-110). Physica-Verlag.
 #
@@ -50,9 +50,9 @@ utils::globalVariables(c(
   ),
 
   step_horizon = list(
-    pt = "Extrapolando {horizon} per\u00edodo(s) \u00e0 frente via RW{rw_order}...",
-    en = "Extrapolating {horizon} period(s) forward via RW{rw_order}...",
-    es = "Extrapolando {horizon} per\u00edodo(s) hacia adelante v\u00eda RW{rw_order}..."
+    pt = "Extrapolando {horizon} per\u00edodo(s) \u00e0 frente via {model}...",
+    en = "Extrapolating {horizon} period(s) forward via {model}...",
+    es = "Extrapolando {horizon} per\u00edodo(s) hacia adelante v\u00eda {model}..."
   ),
 
   step_lp = list(
@@ -74,9 +74,9 @@ utils::globalVariables(c(
   ),
 
   warn_new_muni = list(
-    pt = "{n_new} munic\u00edpio(s) em {.arg newdata} n\u00e3o encontrado(s) no modelo. Efeito espacial definido como NA para: {munis}.",
-    en = "{n_new} municipality(ies) in {.arg newdata} not found in fitted model. Spatial effect set to NA for: {munis}.",
-    es = "{n_new} municipio(s) en {.arg newdata} no encontrado(s) en el modelo. Efecto espacial definido como NA para: {munis}."
+    pt = "{n_new} munic\u00edpio(s) em {.arg newdata} n\u00e3o encontrado(s) no modelo: predi\u00e7\u00e3o NA para {munis}.",
+    en = "{n_new} municipality(ies) in {.arg newdata} not found in fitted model: prediction set to NA for {munis}.",
+    es = "{n_new} municipio(s) en {.arg newdata} no encontrado(s) en el modelo: predicci\u00f3n NA para {munis}."
   ),
 
   warn_covariate_override = list(
@@ -139,6 +139,36 @@ utils::globalVariables(c(
     es = "Covariable(s) {.val {missing_str}} presente(s) en el modelo pero ausente(s) en {.arg newdata}. Provea las columnas o use {.arg covariates_new}."
   ),
 
+  err_unknown_override = list(
+    pt = "{.arg covariates_new} cont\u00e9m vari\u00e1vel(is) que n\u00e3o est\u00e3o no modelo: {vars}. Covari\u00e1veis do modelo: {model_vars}.",
+    en = "{.arg covariates_new} has variable(s) that are not in the model: {vars}. Model covariates: {model_vars}.",
+    es = "{.arg covariates_new} contiene variable(s) que no est\u00e1n en el modelo: {vars}. Covariables del modelo: {model_vars}."
+  ),
+
+  err_override_length = list(
+    pt = "{.arg covariates_new${cov}} deve ter comprimento 1 ou nrow(newdata) = {n} (somente 1 quando {.arg newdata} \u00e9 NULL); tem {len}.",
+    en = "{.arg covariates_new${cov}} must have length 1 or nrow(newdata) = {n} (only 1 when {.arg newdata} is NULL); it has {len}.",
+    es = "{.arg covariates_new${cov}} debe tener longitud 1 o nrow(newdata) = {n} (solo 1 cuando {.arg newdata} es NULL); tiene {len}."
+  ),
+
+  err_no_last_cov = list(
+    pt = "Sem valores futuros para {vars}: o ajuste n\u00e3o os guarda por munic\u00edpio (covari\u00e1vel categ\u00f3rica ou ajuste antigo). Informe {.arg newdata} ou {.arg covariates_new}.",
+    en = "No future values for {vars}: the fit does not store them by municipality (categorical covariate or old fit). Supply {.arg newdata} or {.arg covariates_new}.",
+    es = "Sin valores futuros para {vars}: el ajuste no los guarda por municipio (covariable categ\u00f3rica o ajuste antiguo). Indique {.arg newdata} o {.arg covariates_new}."
+  ),
+
+  warn_na_pred = list(
+    pt = "{n} predi\u00e7\u00e3o(\u00f5es) NA: munic\u00edpio fora do modelo, time_idx inv\u00e1lido ou covari\u00e1vel ausente.",
+    en = "{n} NA prediction(s): municipality outside the model, invalid time_idx or missing covariate.",
+    es = "{n} predicci\u00f3n(es) NA: municipio fuera del modelo, time_idx inv\u00e1lido o covariable ausente."
+  ),
+
+  warn_no_forecast_var = list(
+    pt = "O ajuste n\u00e3o guarda a vari\u00e2ncia do efeito temporal ({.field $forecast}): intervalos futuros definidos como NA. Reajuste com {.fn sus_mod_spacetime_bayes}.",
+    en = "The fit does not store the variance of the temporal effect ({.field $forecast}): future intervals set to NA. Refit with {.fn sus_mod_spacetime_bayes}.",
+    es = "El ajuste no guarda la varianza del efecto temporal ({.field $forecast}): intervalos futuros definidos como NA. Reajuste con {.fn sus_mod_spacetime_bayes}."
+  ),
+
   err_samples_unavailable = list(
     pt = "{.arg return_samples = TRUE} requer o ajuste INLA completo em {.field $inla_fit}, que {.fn sus_mod_spacetime_bayes} n\u00e3o armazena. Use {.code return_samples = FALSE} (intervalos gaussianos) ou anexe manualmente o objeto INLA como {.code fit$inla_fit}.",
     en = "{.arg return_samples = TRUE} requires the full INLA fit in {.field $inla_fit}, which {.fn sus_mod_spacetime_bayes} does not store. Use {.code return_samples = FALSE} (Gaussian intervals) or attach the INLA object manually as {.code fit$inla_fit}.",
@@ -178,32 +208,46 @@ utils::globalVariables(c(
 #' @section Algorithm:
 #'
 #' Because re-running INLA for new data is computationally expensive, this
-#' function uses an **approximate linear-predictor approach**:
+#' function builds the linear predictor from stored posterior summaries:
 #'
-#' 1. Extract posterior mean fixed effects \eqn{\hat{\beta}} and their standard
-#'    deviations \eqn{\sigma_\beta} from `fit$fixed`.
-#' 2. For new covariate matrix \eqn{X_{\text{new}}}, compute the fixed-effect
-#'    contribution: \eqn{\eta^{(f)} = X_{\text{new}} \hat{\beta}}.
-#' 3. Spatial random effect: reuse `fit$spatial_re` for municipalities present
-#'    in the fitted model. For municipalities not in the training data, the
-#'    spatial random effect is set to `NA` with a warning.
-#' 4. Temporal random effect: for in-sample time points, reuse the
-#'    `psi_mean` (or `gamma_mean`) column of `fit$temporal_re`. For future
-#'    periods (`horizon > 0`), extrapolate using the last
-#'    observed increment (RW1: repeat last increment; RW2: project second
-#'    differences) with uncertainty propagation.
-#' 5. Full linear predictor: \eqn{\hat{\eta} = \eta^{(f)} + \phi_i + \gamma_t}.
-#' 6. Variance propagation:
-#'    \deqn{\text{Var}(\hat{\eta}) \approx x^T V_\beta x + \sigma^2_\phi + \sigma^2_\gamma}
-#'    where \eqn{V_\beta = \text{diag}(\sigma_\beta^2)} (diagonal approximation).
-#' 7. Point prediction: \eqn{\hat{\mu} = \exp(\hat{\eta})} (Poisson / NB) or
-#'    \eqn{\hat{\mu} = \hat{\eta}} (Gaussian).
-#' 8. 95% credible interval:
-#'    \eqn{\exp(\hat{\eta} \pm 1.96 \sqrt{\text{Var}(\hat{\eta})})}.
+#' 1. Point value: \eqn{\hat{\eta} = x^{\top}\hat{\beta} + \hat{\phi}_i +
+#'    \hat{\psi}_t + \hat{\delta}_{it}}, from posterior means. The interaction
+#'    enters only if the model has one.
+#' 2. Municipalities not in the fitted model get `NA`, with a warning.
+#' 3. Periods after the last fitted one: `"rw1"` keeps the last level; `"rw2"`
+#'    continues the last increment; `"ar1"` decays to zero as \eqn{\rho^h};
+#'    `"iid_time"` returns to zero. Interactions of type II and IV keep their
+#'    last value in each municipality; I and III return to zero.
+#' 4. Variance: the joint posterior covariance of intercept, covariates and
+#'    temporal effects is used when the fit stores it, plus the
+#'    variances of \eqn{\phi_i} and \eqn{\delta_{it}} (assumed independent of
+#'    the rest) and, ahead of the sample, the innovation variance of the temporal
+#'    model: \eqn{h\sigma^2} (RW1), \eqn{\sigma^2\sum_{j=1}^{h} j^2} (RW2),
+#'    \eqn{\sigma^2(1-\rho^{2h})} (AR1), \eqn{\sigma^2} (IID).
+#' 5. Result: \eqn{\exp(\hat{\eta})} for Poisson / negative binomial,
+#'    the inverse logit for binomial, \eqn{\hat{\eta}} for Gaussian, with 95%
+#'    limits at \eqn{\hat{\eta} \pm 1.96\,\text{sd}} on the link scale.
 #'
-#' **Important**: this is an approximation. For exact posterior predictive
-#' distributions, re-run [sus_mod_spacetime_bayes()] with the full dataset
-#' including future periods.
+#' **Scale**: the offset is not included. With `offset` in the fit, `pred_mean`
+#' is the relative risk (expected counts) or the rate (population); multiply it
+#' and its limits by the future offset to obtain expected counts. `pred_mean` is
+#' \eqn{\exp(E[\eta])}, close to the posterior median, so it is slightly lower
+#' than `fit$rr$rr_mean`, the posterior mean of \eqn{\exp(\eta)}.
+#'
+#' **Intervals**: they are credible intervals for the risk (the mean), not
+#' predictive intervals for observed counts, which also carry Poisson or
+#' negative binomial variation and are wider.
+#'
+#' For periods and covariates already in the fit, `fit$rr` holds the exact
+#' limits; those given here are somewhat wider.
+#'
+#' **Covariates ahead**: with `horizon`, each covariate keeps its last observed
+#' value. For seasonal climate variables this is rarely adequate; supply
+#' `newdata` with projected values.
+#'
+#' **Important**: this is an approximation. For the exact posterior, re-run
+#' [sus_mod_spacetime_bayes()] with the future periods added to the data and
+#' `NA` in the outcome.
 #'
 #' @section Covariate override (scenario analysis):
 #'
@@ -213,7 +257,7 @@ utils::globalVariables(c(
 #' ```
 #' Overrides are applied to the resolved covariate matrix **after** `newdata`
 #' columns are extracted, so they can reference vectors of length
-#' `nrow(newdata)`.
+#' `nrow(newdata)`. Names that are not covariates of the model error.
 #'
 #' @param fit A `climasus_spacetime_bayes` object from
 #'   [sus_mod_spacetime_bayes()]. Must contain a `$fixed` data frame
@@ -231,15 +275,15 @@ utils::globalVariables(c(
 #'   is supplied (error otherwise); negative or `NA` errors.
 #' @param covariates_new Named list of covariate overrides for scenarios, e.g.
 #'   `list(temp_mean = newdata$temp_mean + 2)`. Each element is a scalar
-#'   (recycled) or a vector of length `nrow(newdata)`; applied after
+#'   (recycled) or, with `newdata`, a vector of length `nrow(newdata)`; applied after
 #'   `newdata` columns are read and may stand in for missing columns.
 #'   Default `NULL` (no overrides).
 #' @param include_ci Logical scalar. `TRUE` (default) adds 95% approximate
-#'   credible limits (`pred_lower95`, `pred_upper95`) using a diagonal
-#'   variance propagation of `fit$fixed`, `fit$spatial_re` and
-#'   `fit$temporal_re` standard deviations.
+#'   credible limits of the risk (`pred_lower95`, `pred_upper95`); see
+#'   **Algorithm**.
 #' @param return_samples Logical scalar. `TRUE` requests raw INLA posterior
-#'   samples (1000 draws) and adds `$samples`. It requires `fit$inla_fit`,
+#'   samples (1000 draws) of the fitted model, not of `newdata`, and adds
+#'   `$samples`. It requires `fit$inla_fit`,
 #'   which [sus_mod_spacetime_bayes()] does not currently store, so it
 #'   errors for fits from that function. Needs \pkg{INLA}. Default `FALSE`.
 #' @param lang Character scalar. Message language: `"pt"` (default), `"en"`,
@@ -271,7 +315,7 @@ utils::globalVariables(c(
 #' Blangiardo, M., & Cameletti, M. (2015).
 #' \emph{Spatial and Spatio-temporal Bayesian Models with R-INLA}. Wiley.
 #'
-#' Held, L., & Schrödle, B. (2010). Posterior and cross-validatory predictive
+#' Held, L., Schrödle, B., & Rue, H. (2010). Posterior and cross-validatory predictive
 #' checks: a comparison of MCMC and INLA. In \emph{Statistical Modelling and
 #' Regression Structures} (pp. 91-110). Physica-Verlag HD.
 #'
@@ -289,7 +333,8 @@ utils::globalVariables(c(
 #' # Assume `st_fit` is a climasus_spacetime_bayes object
 #' # fitted on monthly data for 2015-2020
 #'
-#' # 1. In-sample predictions for validation
+#' # 1. In-sample values (goodness of fit; not a validation, since the same data
+#' #    were used to fit the model). `training_data` needs `time_idx`.
 #' pred_insample <- sus_mod_spacetime_predict(
 #'   fit     = st_fit,
 #'   newdata = training_data,
@@ -505,21 +550,37 @@ sus_mod_spacetime_predict <- function(
     if (length(covariate_terms) > 0L && !is.null(fit[["data_last_obs"]]) &&
         is.data.frame(fit[["data_last_obs"]])) {
       last_obs <- fit[["data_last_obs"]]
-      keep_cols <- intersect(c("code_muni", covariate_terms), names(last_obs))
-      pred_grid <- merge(
-        pred_grid,
-        last_obs[, keep_cols, drop = FALSE],
-        by    = "code_muni",
-        all.x = TRUE
+      pos <- match(pred_grid[["code_muni"]], last_obs[["code_muni"]])
+      for (cv in intersect(covariate_terms, names(last_obs))) {
+        pred_grid[[cv]] <- last_obs[[cv]][pos]
+      }
+    }
+    no_value <- setdiff(covariate_terms, c(names(pred_grid), names(covariates_new)))
+    if (length(no_value) > 0L) {
+      cli::cli_abort(
+        .prl("err_no_last_cov", lang, vars = paste(no_value, collapse = ", "))
       )
-    } else {
-      for (cv in covariate_terms) pred_grid[[cv]] <- NA_real_
     }
   }
 
   # -- 3. apply covariate overrides ---------------------------------------------
   if (!is.null(covariates_new)) {
+    unknown <- setdiff(names(covariates_new), covariate_terms)
+    if (length(unknown) > 0L || is.null(names(covariates_new))) {
+      cli::cli_abort(
+        .prl("err_unknown_override", lang,
+             vars       = paste(unknown, collapse = ", "),
+             model_vars = paste(covariate_terms, collapse = ", "))
+      )
+    }
     for (cov_nm in names(covariates_new)) {
+      len <- length(covariates_new[[cov_nm]])
+      if (len != 1L && (is.null(newdata) || len != nrow(pred_grid))) {
+        cli::cli_abort(
+          .prl("err_override_length", lang, cov = cov_nm,
+               n = nrow(pred_grid), len = len)
+        )
+      }
       if (verbose) {
         cli::cli_alert_info(.prl("warn_covariate_override", lang, cov = cov_nm))
       }
@@ -532,126 +593,119 @@ sus_mod_spacetime_predict <- function(
   # -- 4. compute approximate linear predictor ----------------------------------
   if (verbose) cli::cli_progress_step(.prl("step_lp", lang))
 
-  # 4a. fixed-effect contribution (sum over covariates)
-  eta_fixed     <- rep(intercept_val, n_pred)
-  eta_var_fixed <- rep(intercept_var, n_pred)
+  # 4a. fixed effects
+  t_vec <- as.integer(pred_grid[["time_idx"]])
+  X     <- matrix(1, n_pred, 1L + length(covariate_terms),
+                  dimnames = list(NULL, c("(Intercept)", covariate_terms)))
+  for (trm in covariate_terms) X[, trm] <- as.numeric(pred_grid[[trm]])
 
-  for (trm in covariate_terms) {
-    if (trm %in% names(pred_grid)) {
-      x_vec         <- as.numeric(pred_grid[[trm]])
-      eta_fixed     <- eta_fixed     + x_vec * beta_mean_vec[[trm]]
-      eta_var_fixed <- eta_var_fixed + (x_vec * beta_sd_vec[[trm]])^2
+  # bayes returns psi_mean/psi_sd; older objects use gamma_mean/gamma_sd
+  psi_mean <- temporal_re[["psi_mean"]] %||% temporal_re[["gamma_mean"]]
+  psi_sd   <- temporal_re[["psi_sd"]] %||% temporal_re[["gamma_sd"]] %||%
+    rep(0, length(psi_mean))
+  psi_t    <- temporal_re[["time_idx"]]
+  has_psi  <- !is.null(psi_mean) && !is.null(psi_t)
+  fc       <- fit[["forecast"]]
+
+  # Joint posterior covariance of intercept, covariates and temporal effects;
+  # diagonal when the fitted object does not carry it.
+  fx    <- colnames(X)
+  psi_n <- if (has_psi) paste0("psi_", psi_t)
+  V     <- fc[["lincomb_cov"]]
+  if (is.null(V) || !all(c(fx, psi_n) %in% rownames(V))) {
+    V <- diag(c(intercept_var, beta_sd_vec[covariate_terms]^2,
+                if (has_psi) psi_sd^2), length(fx) + length(psi_n))
+    dimnames(V) <- list(c(fx, psi_n), c(fx, psi_n))
+  }
+  eta_total     <- drop(X %*% c(intercept_val, beta_mean_vec[covariate_terms]))
+  eta_var_total <- rowSums((X %*% V[fx, fx, drop = FALSE]) * X)
+
+  # 4b. temporal effect: each period is a weighted sum of the fitted effects,
+  # plus innovation variance ahead of the sample
+  t_max  <- if (has_psi) max(psi_t, na.rm = TRUE) else Inf
+  steps  <- pmax(t_vec - t_max, 0)
+  future <- !is.na(steps) & steps > 0
+
+  if (has_psi) {
+    ut      <- unique(t_vec)
+    h       <- pmax(ut - t_max, 0)
+    ahead   <- which(h > 0)
+    model_t <- tolower(temporal_model %||% "rw1")
+    rho     <- fc[["temporal_rho"]] %||% NA_real_
+    s2      <- fc[["temporal_var"]] %||% NA_real_
+
+    w <- outer(ut, psi_t, function(a, b) as.numeric(a == b))
+    w[!(ut %in% psi_t), ] <- NA_real_
+    innov <- rep(0, length(ut))
+    if (length(ahead) > 0L) {
+      ha       <- h[ahead]
+      last     <- match(t_max, psi_t)
+      w[ahead, ] <- 0
+      w[ahead, last] <- switch(model_t, rw2 = 1 + ha, ar1 = rho^ha,
+                               iid_time = 0, 1)
+      if (model_t == "rw2") w[ahead, match(t_max - 1L, psi_t)] <- -ha
+      innov[ahead] <- s2 * switch(
+        model_t,
+        rw2 = ha * (ha + 1) * (2 * ha + 1) / 6,   # sum of squares 1..h
+        ar1 = 1 - rho^(2 * ha),                   # s2 is the marginal variance
+        iid_time = 1,
+        ha
+      )
+      if (verbose) {
+        cli::cli_progress_step(
+          .prl("step_horizon", lang, horizon = max(ha), model = toupper(model_t))
+        )
+      }
+      if (include_ci && anyNA(innov)) {
+        cli::cli_warn(.prl("warn_no_forecast_var", lang))
+      }
     }
+    k <- match(t_vec, ut)
+    eta_total     <- eta_total + drop(w %*% psi_mean)[k]
+    cross         <- w %*% V[psi_n, fx, drop = FALSE]
+    eta_var_total <- eta_var_total + 2 * rowSums(X * cross[k, , drop = FALSE]) +
+      rowSums((w %*% V[psi_n, psi_n, drop = FALSE]) * w)[k] + innov[k]
   }
 
-  # 4b. spatial random effect
-  eta_spatial     <- rep(0, n_pred)
-  eta_var_spatial <- rep(0, n_pred)
-
+  # 4c. spatial effect: NA outside the fitted municipalities
   if (!is.null(spatial_re) && "code_muni" %in% names(spatial_re)) {
-    sp_match      <- match(pred_grid[["code_muni"]], spatial_re[["code_muni"]])
-    new_muni_idx  <- which(is.na(sp_match))
-
-    if (length(new_muni_idx) > 0L && verbose) {
-      new_muni_vals <- unique(pred_grid[["code_muni"]][new_muni_idx])
-      cli::cli_alert_warning(
+    sp_match <- match(pred_grid[["code_muni"]], spatial_re[["code_muni"]])
+    if (anyNA(sp_match)) {
+      new_muni_vals <- unique(pred_grid[["code_muni"]][is.na(sp_match)])
+      cli::cli_warn(
         .prl("warn_new_muni", lang,
              n_new = length(new_muni_vals),
              munis = paste(utils::head(new_muni_vals, 5L), collapse = ", "))
       )
     }
-
-    ok <- !is.na(sp_match)
-    if (any(ok)) {
-      phi_mean_vals          <- spatial_re[["phi_mean"]][sp_match[ok]]
-      eta_spatial[ok]        <- phi_mean_vals
-
-      if ("phi_sd" %in% names(spatial_re)) {
-        phi_sd_vals            <- spatial_re[["phi_sd"]][sp_match[ok]]
-        eta_var_spatial[ok]    <- phi_sd_vals^2
-      }
+    eta_total <- eta_total + spatial_re[["phi_mean"]][sp_match]
+    if ("phi_sd" %in% names(spatial_re)) {
+      eta_var_total <- eta_var_total + spatial_re[["phi_sd"]][sp_match]^2
     }
   }
 
-  # 4c. temporal random effect with RW1/RW2 extrapolation
-  eta_temporal     <- rep(0, n_pred)
-  eta_var_temporal <- rep(0, n_pred)
-
-  # bayes returns psi_mean/psi_sd; older objects use gamma_mean/gamma_sd
-  if (!is.null(temporal_re)) {
-    for (nm in c("mean", "sd")) {
-      if (!paste0("gamma_", nm) %in% names(temporal_re) &&
-          paste0("psi_", nm) %in% names(temporal_re)) {
-        temporal_re[[paste0("gamma_", nm)]] <- temporal_re[[paste0("psi_", nm)]]
-      }
+  # 4d. space-time interaction. Types II and IV are random walks in time and
+  # carry their last value forward; I and III are independent between periods.
+  inter <- fit[["interaction_re"]]
+  if (is.data.frame(inter)) {
+    carry <- isTRUE(fit[["model_spec"]][["interaction_type"]] %in% c("II", "IV"))
+    pos   <- match(paste(pred_grid[["code_muni"]], pmin(t_vec, t_max)),
+                   paste(inter[["code_muni"]], inter[["time_idx"]]))
+    use   <- !future | carry
+    eta_total[use]     <- eta_total[use] + inter[["gamma_mean"]][pos[use]]
+    eta_var_total[use] <- eta_var_total[use] + inter[["gamma_sd"]][pos[use]]^2
+    d_var <- fc[["interaction_var"]]
+    d_var <- d_var[["var"]][match(pred_grid[["code_muni"]], d_var[["code_muni"]])]
+    if (any(future)) {
+      eta_var_total[future] <- eta_var_total[future] +
+        if (is.null(d_var)) NA_real_ else
+          d_var[future] * (if (carry) steps[future] else 1)
     }
   }
 
-  if (!is.null(temporal_re) && "time_idx" %in% names(temporal_re) &&
-      "gamma_mean" %in% names(temporal_re)) {
-    t_vec     <- as.integer(pred_grid[["time_idx"]])
-    t_max_obs <- max(temporal_re[["time_idx"]], na.rm = TRUE)
-
-    in_sample  <- t_vec <= t_max_obs
-    out_sample <- !in_sample
-
-    # In-sample: direct lookup
-    if (any(in_sample)) {
-      t_match_in <- match(t_vec[in_sample], temporal_re[["time_idx"]])
-      valid_in   <- !is.na(t_match_in)
-      if (any(valid_in)) {
-        idx_in     <- which(in_sample)[valid_in]
-        gm_vals    <- temporal_re[["gamma_mean"]][t_match_in[valid_in]]
-        eta_temporal[idx_in] <- gm_vals
-        if ("gamma_sd" %in% names(temporal_re)) {
-          gs_vals                  <- temporal_re[["gamma_sd"]][t_match_in[valid_in]]
-          eta_var_temporal[idx_in] <- gs_vals^2
-        }
-      }
-    }
-
-    # Out-of-sample: RW1/RW2 extrapolation with variance inflation
-    if (any(out_sample)) {
-      n_obs_t    <- nrow(temporal_re)
-      gamma_last <- temporal_re[["gamma_mean"]][n_obs_t]
-      gamma_sd_last <- if ("gamma_sd" %in% names(temporal_re)) {
-        temporal_re[["gamma_sd"]][n_obs_t]
-      } else {
-        0
-      }
-
-      # Detect RW order from fit$temporal_model (e.g. "rw1", "rw2", "RW2")
-      rw_order <- if (!is.null(temporal_model)) {
-        as.integer(gsub("[^0-9]", "", as.character(temporal_model)))
-      } else {
-        1L
-      }
-      if (is.na(rw_order) || !(rw_order %in% c(1L, 2L))) rw_order <- 1L
-
-      # RW2: linear drift from last second difference
-      gamma_drift <- if (rw_order == 2L && n_obs_t >= 2L) {
-        gamma_last - temporal_re[["gamma_mean"]][n_obs_t - 1L]
-      } else {
-        0
-      }
-
-      if (verbose) {
-        cli::cli_progress_step(
-          .prl("step_horizon", lang, horizon = horizon, rw_order = rw_order)
-        )
-      }
-
-      steps_ah <- t_vec[out_sample] - t_max_obs   # steps ahead (>= 1)
-
-      eta_temporal[out_sample]     <- gamma_last + gamma_drift * steps_ah
-      # Variance grows linearly with steps ahead (conservative)
-      eta_var_temporal[out_sample] <- gamma_sd_last^2 * steps_ah
-    }
+  if (anyNA(eta_total)) {
+    cli::cli_warn(.prl("warn_na_pred", lang, n = sum(is.na(eta_total))))
   }
-
-  # 4d. total linear predictor and propagated variance
-  eta_total     <- eta_fixed + eta_spatial + eta_temporal
-  eta_var_total <- eta_var_fixed + eta_var_spatial + eta_var_temporal
 
   # -- 5. credible intervals ----------------------------------------------------
   if (verbose) cli::cli_progress_step(.prl("step_ci", lang))
@@ -662,17 +716,12 @@ sus_mod_spacetime_predict <- function(
     "zeroinflatedpoisson0", "zeroinflatedpoisson1"
   )
 
-  if (use_log_link) {
-    pred_mean_vec <- exp(eta_total)
-    pred_lo_vec   <- exp(eta_total - 1.96 * sqrt(pmax(eta_var_total, 0)))
-    pred_hi_vec   <- exp(eta_total + 1.96 * sqrt(pmax(eta_var_total, 0)))
-  } else {
-    # identity link (Gaussian, etc.)
-    se_vec        <- sqrt(pmax(eta_var_total, 0))
-    pred_mean_vec <- eta_total
-    pred_lo_vec   <- eta_total - 1.96 * se_vec
-    pred_hi_vec   <- eta_total + 1.96 * se_vec
-  }
+  inv_link <- if (use_log_link) exp else
+    if (model_family == "binomial") stats::plogis else identity
+  se_vec        <- sqrt(eta_var_total)
+  pred_mean_vec <- inv_link(eta_total)
+  pred_lo_vec   <- inv_link(eta_total - 1.96 * se_vec)
+  pred_hi_vec   <- inv_link(eta_total + 1.96 * se_vec)
 
   # -- 6. assemble predictions data.frame ---------------------------------------
   out_df <- data.frame(

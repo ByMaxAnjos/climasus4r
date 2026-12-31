@@ -27,7 +27,8 @@ per threshold (decimal point replaced by \verb{_}, and \code{1.0} prints as \cod
 so the defaults give \code{p_gt_1}, \code{p_gt_1_5}, \code{p_gt_2}).}
 
 \item{aggregate_time}{Character scalar or \code{NULL}. \code{"year"} or \code{"month"}
-averages \eqn{\log(RR)} and \eqn{\sigma_{\log}} within municipality x
+(\code{"month"} needs monthly or weekly data; ISO weeks are assigned by their
+Thursday) averages \eqn{\log(RR)} and \eqn{\sigma_{\log}} within municipality x
 period before computing exceedances (output column \code{time_period},
 formatted \code{"YYYY"} or \code{"YYYY-MM"}). Any other string errors. \code{time_idx}
 must be parseable as a date (\code{"YYYY-MM-DD"} or \code{"YYYY-MM"}) or, for
@@ -53,13 +54,16 @@ with the following slots:
 
 \describe{
 \item{\verb{$exceedance}}{\code{data.frame} with columns \code{code_muni},
-\code{time_idx} (or \code{time_period} if aggregated), \code{rr_mean}, and one
+\code{time_idx} (or \code{time_period} if aggregated), \code{rr_mean} (geometric mean
+over the periods if aggregated), and one
 \verb{p_gt_*} column per threshold (see \code{thresholds}). When
 \code{municipalities} is given, geometry is attached.}
 \item{\verb{$thresholds}}{Numeric vector of thresholds used.}
 \item{\verb{$n_exceed}}{\code{data.frame} with columns \code{threshold} and
 \code{n_cells_exceed} counting how many cells have
-\eqn{P(RR > t) > 0.80}.}
+\eqn{P(RR > t) > 0.80}, the cut-off Richardson et al. (2004) discuss
+for \eqn{t = 1}.}
+\item{\verb{$method}}{\code{"quantiles"} or \code{"normal"}; see \strong{Computation}.}
 \item{\verb{$call}}{The matched call.}
 }
 }
@@ -75,42 +79,44 @@ quantities. For example, \eqn{P(RR > 1.5) > 0.80} can trigger an alert for
 a municipality in a given week, whereas the raw posterior mean alone may
 understate uncertainty.
 }
-\section{Approximation method}{
+\section{Computation}{
 
 
-Exact computation requires access to the full MCMC sample or INLA posterior
-marginals. When only the posterior mean and 95\% credible interval are
-stored (as in the \verb{$rr} slot), exceedance probabilities are approximated
-via a \strong{log-normal approximation}:
+For individual cells, \eqn{P(RR > t)} is read from the posterior quantiles of
+\eqn{\log(RR)} that \code{\link[=sus_mod_spacetime_bayes]{sus_mod_spacetime_bayes()}} stores in \verb{$rr_quantiles} (19
+probabilities from 0.001 to 0.999), interpolating on the probit scale. No
+normality is assumed.
+
+With \code{aggregate_time}, or for fitted objects without \verb{$rr_quantiles},
+\eqn{\log(RR)} is approximated by a normal distribution taken from the 95\%
+credible limits:
 
 \deqn{
+  m = \frac{\log(\text{RR}_{\text{lower95}}) +
+            \log(\text{RR}_{\text{upper95}})}{2}, \qquad
   \sigma_{\log} = \frac{\log(\text{RR}_{\text{upper95}}) -
                         \log(\text{RR}_{\text{lower95}})}{2 \times 1.96}
 }
 
-\deqn{
-  P(RR > t) \approx \Phi\!\left(
-    \frac{\log(\text{RR}_{\text{mean}}) - \log(t)}{\sigma_{\log}}
-  \right)
-}
+\deqn{P(RR > t) \approx \Phi\!\left(\frac{m - \log(t)}{\sigma_{\log}}\right)}
 
-where \eqn{\Phi} is the standard normal CDF. This is equivalent to assuming
-that \eqn{\log(RR)} is approximately normally distributed in the posterior,
-which is a standard approximation for count-data hierarchical models
-(Richardson et al., 2004).
+where \eqn{\Phi} is the standard normal CDF. The \verb{$method} slot says which of
+the two was used.
 
-For exact computation when the full posterior is available, use
-\code{INLA::inla.pmarginal()} on the fitted INLA marginals directly.
+The threshold refers to a relative risk only if the model was fitted with
+expected counts as \code{offset}; otherwise a warning is issued.
 }
 
 \section{Temporal aggregation}{
 
 
-When \code{aggregate_time} is \code{"year"} or \code{"month"}, the function averages
-\eqn{\log(RR_{\text{mean}})} and \eqn{\sigma_{\log}} across cells within
-each municipality \eqn{\times} time period, then recomputes exceedance
-probabilities for the aggregated values. This is appropriate for
-surveillance summaries but not for causal inference.
+When \code{aggregate_time} is \code{"year"} or \code{"month"}, the quantity evaluated is the
+geometric mean of the RR over the periods of each municipality x time period
+(not the RR of the summed counts). Its standard deviation depends on the
+posterior correlation between periods, which is not stored: the function
+averages \eqn{\sigma_{\log}}, which is the value under perfect correlation and
+therefore an upper bound. Probabilities are pulled towards 0.5, so
+exceedances are under-reported rather than over-reported.
 }
 
 \examples{
@@ -118,7 +124,8 @@ surveillance summaries but not for causal inference.
 library(climasus4r)
 
 # Fit a spatiotemporal Bayesian model (requires climasus_spacetime_bayes)
-# fit <- sus_mod_spacetime_bayes(df = agg, outcome = "deaths", ...)
+# fit <- sus_mod_spacetime_bayes(df = agg, outcome = "deaths",
+#                                offset = "expected", ...)
 
 # Compute exceedance probabilities for RR thresholds 1.0, 1.5, and 2.0
 exc <- sus_mod_spacetime_exceedance(

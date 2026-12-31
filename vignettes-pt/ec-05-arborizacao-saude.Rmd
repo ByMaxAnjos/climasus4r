@@ -3,7 +3,7 @@ title: "Estudo de Caso 5: Altura do Dossel Urbano (Meta/WRI), PM2.5 e Internaç�
 subtitle: "Pipeline completo SIH-RD + sus_grid_meta_tree() + sus_grid_pollution_ghap() | Setores censitários | Juiz de Fora (MG) | 2019"
 author:
   - name: "Dr. Max Anjos"
-date: "`r format(Sys.Date(), '%d %B, %Y')`"
+date: "`r format(Sys.Date(), '%d/%m/%Y')`"
 output:
   html_document:
     toc: true
@@ -328,43 +328,49 @@ fix <- carrega("ec05_efeitos_fixos")
 
 # Objetivo
 
-Este estudo de caso mostra, de ponta a ponta, como relacionar a **altura do dossel arbóreo** (mapa de 1 m da Meta/WRI) e o **PM2.5** (GHAP) com **internações respiratórias** (SIH-RD) em uma cidade média brasileira, **Juiz de Fora (MG)**, comparando os **setores censitários** entre si. Ao final, você terá: (i) a exposição ambiental por setor com `sus_grid_meta_tree()` e `sus_grid_pollution_ghap()`; (ii) os mapas feitos com `sus_grid_plot()`; (iii) uma tabela saúde–ambiente por setor; e (iv) um modelo espacial bayesiano com `sus_mod_spatial_bayes()`.
+Este estudo de caso mostra, de ponta a ponta, como relacionar a **altura do dossel arbóreo** (mapa de ~1 m da Meta/WRI, reamostrado a 10 m) e o **PM2.5 anual** (GHAP) com **internações respiratórias** (SIH-RD) em uma cidade média brasileira, **Juiz de Fora (MG)**, comparando os **setores censitários** entre si. Ao final, você terá: (i) a exposição ambiental por setor com `sus_grid_meta_tree()` e `sus_grid_pollution_ghap()`; (ii) os mapas feitos com `sus_grid_plot()`; (iii) uma tabela saúde–ambiente por setor; e (iv) um modelo espacial bayesiano com `sus_mod_spatial_bayes()`.
 
-# Contexto Científico
+# Contexto científico
 
 ## Por que árvores e saúde respiratória?
 
 Árvores atuam sobre a saúde por vias distintas (Wolf et al., 2020): **reduzem danos** (sombra e resfriamento do ar, remoção de poluentes), **restauram capacidades** (efeito sobre estresse e saúde mental) e **constroem capacidades** (convívio e atividade física). Para o desfecho respiratório, duas vias são centrais:
 
 1. **Poluição do ar.** A copa deposita e filtra material particulado e gases (Nowak et al., 2014), mas o efeito líquido depende da estrutura urbana e da ventilação, e pode ser pequeno ou até adverso em ruas estreitas.
-2. **Calor.** O dossel reduz a temperatura local. Na Europa, elevar a cobertura arbórea a 30% evitaria milhares de mortes prematuras associadas ao calor em 93 cidades (Iungman et al., 2023). A evidência é majoritariamente de **modelagem**, e as revisões sobre morbidade e mortalidade por calor mostram heterogeneidade alta (Wolf et al., 2020).
+2. **Calor.** O dossel reduz a temperatura local. Na Europa, elevar a cobertura arbórea a 30% evitaria milhares de mortes prematuras associadas ao calor em 93 cidades (Iungman et al., 2023). A evidência é majoritariamente de **modelagem**, e revisões sobre árvores urbanas e saúde mostram heterogeneidade de desenhos e resultados (Wolf et al., 2020).
 
 ## O que é o mapa de altura do dossel (CHMv2)?
 
-O *Canopy Height Map* de 1 m foi estimado por aprendizado profundo a partir de imagens de satélite de 0,5 m treinado com LiDAR aéreo (Tolan et al., 2024). Cada pixel traz a altura da vegetação em metros. As imagens são de 2009–2020 (a maior parte de 2018–2020), e o erro absoluto médio informado em comparações independentes é de cerca de 2,8 m, de modo que o produto descreve bem a **estrutura da copa**, não a altura exata de cada árvore.
+O *Canopy Height Map* v2 (CHMv2) tem resolução nativa de cerca de 1,2 m e foi estimado por aprendizado profundo a partir de imagens de satélite de 0,5 m, treinado com LiDAR aéreo (Tolan et al., 2024). Cada pixel traz a altura da vegetação em metros. As imagens são de 2009–2020 (a maior parte de 2018–2020), e o erro absoluto médio informado em comparações independentes é de cerca de 2,8 m, de modo que o produto descreve bem a **estrutura da copa**, não a altura exata de cada árvore.
 
-`sus_grid_meta_tree()` lê somente os *tiles* que tocam a área de interesse, por requisições HTTP (formato Cloud-Optimized GeoTIFF), reamostra para a resolução `res` e resume por polígono.
+`sus_grid_meta_tree()` lê somente os *tiles* que tocam a área de interesse, por requisições HTTP (formato Cloud-Optimized GeoTIFF), reamostra para a resolução `res` (em metros, na projeção Web Mercator, EPSG:3857) e resume por polígono. É um produto **estático** (sem dimensão temporal).
 
 ## Atenção: desenho ecológico
 
-Comparar setores de uma mesma cidade reduz parte da confusão que existe entre cidades (clima, serviços de saúde, sistema de registro), mas **continua sendo um estudo ecológico**: setores mais arborizados diferem em renda, idade e acesso a serviços. Os resultados abaixo medem **associação**, não efeito causal.
+Comparar setores de uma mesma cidade reduz parte da confusão que existe entre cidades (clima, serviços de saúde, sistema de registro), mas **continua sendo um estudo ecológico**: setores mais arborizados diferem em renda, idade, escolaridade, composição domiciliar e acesso a serviços, e a média do dossel do setor não representa a exposição individual no trajeto ou no trabalho. Os resultados abaixo medem **associação**, não efeito causal. A unidade de análise é o setor censitário — uma área delimitada pelo IBGE, sujeita ao **MAUP** (Openshaw, 1984): agregar por bairro, distrito ou município pode alterar a magnitude e até o sinal da associação, e conclusões de área não podem ser transferidas para indivíduos (falácia ecológica).
 
-# Dados Utilizados
+# Dados utilizados
 
 | Fonte | Função do climasus4r | Variáveis | Recorte |
 |-------|---------------------|-----------|---------|
-| DATASUS SIH-RD | `sus_data_import()` | Internações por CID-10 J00–J99, CEP do paciente | Juiz de Fora (MG), 2019 |
+| DATASUS SIH-RD (Brasil, 2022) | `sus_data_import()` | Internações por CID-10 J00–J99 e CEP do paciente | Juiz de Fora (MG), 2019 |
 | Meta/WRI CHMv2 | `sus_grid_meta_tree()` | Altura média do dossel (m) e % de área com dossel ≥ 5 m | Setores censitários |
-| GHAP V2 | `sus_grid_pollution_ghap()` | PM2.5 anual (µg/m³) | Setores censitários |
-| Censo 2022 | `sus_census_join()` | População por setor | Setores censitários |
+| GHAP V2 (Wei et al., 2023) | `sus_grid_pollution_ghap()` | PM2.5 anual (µg/m³), 2000–2022 | Setores censitários |
+| Censo 2022 (IBGE) | `sus_census_join()` | População total e pessoas de 60+ por setor (tabela `Pessoas`) | Setores censitários |
 
 ```{=html}
 <div class="callout callout-warning">
-  <strong>Resolução do PM2.5:</strong> o GHAP tem 1 km. Setores menores que um pixel recebem valores muito parecidos; a variação de PM2.5 <em>dentro</em> da cidade é, portanto, pequena. Por isso o dossel, que varia em escala de metros, é a exposição com mais contraste entre setores.
+  <strong>Resolução do PM2.5:</strong> o GHAP tem 1 km. Setores menores que um pixel recebem valores muito parecidos; a variação de PM2.5 <em>dentro</em> da cidade é, portanto, pequena. Por isso o dossel, que varia em escala de metros, é a exposição com mais contraste entre setores. Além disso, o PM2.5 anual é uma média de longo prazo: não captura picos diários de poluição nem a exposição no trajeto casa–trabalho.
 </div>
 ```
 
-# Pipeline Completo
+```{=html}
+<div class="callout callout-warning">
+  <strong>GHAP é um produto anual.</strong> O GHAP V2 disponibiliza PM2.5 anual para 2000–2022; os arquivos mensais e diários foram removidos do Zenodo. Em <code>sus_grid_pollution_ghap()</code>, <code>resolution = "monthly"</code> ou <code>"daily"</code> tenta o arquivo correspondente e, se ele não está disponível, cai para o produto anual com aviso — a resolução efetivamente usada fica em <code>sus_meta(x, "resolution")</code>. Para exposição aguda diária, use outra fonte (por exemplo, CAMS ou MERRA-2, disponíveis no pacote) em vez de contar com séries diárias do GHAP.
+</div>
+```
+
+# Pipeline completo
 
 O pipeline completo está em `scripts/estudo_caso_05_arborizacao_saude.R`; o código abaixo é o mesmo fluxo, em blocos.
 
@@ -383,21 +389,33 @@ resp_jf <- sus_data_import(uf = "MG", year = 2019, month = 1:12,
                                backend = "tibble", lang = "pt")
 
 # --- 2. CEP do paciente -> pontos -> setores censitários ------------------------
-pontos  <- sus_spatial_join(resp_jf, level = "cep", lang = "pt")
-pontos  <- sf::st_as_sf(as.data.frame(pontos), sf_column_name = "geometry")
+# level = "cep" exige SIH ou CNES; sf_object = TRUE devolve objeto sf
+pontos  <- sus_spatial_join(resp_jf, level = "cep", sf_object = TRUE, lang = "pt")
 setores <- geobr::read_census_tract(code_tract = 3136702, year = 2022,
                                     simplified = FALSE)
+pontos  <- sf::st_transform(pontos, sf::st_crs(setores))
+ok      <- !sf::st_is_empty(pontos)
 # controle de qualidade do CEP (ver "Qualidade do CEP"): remove CEPs genéricos
 # (terminados em 000) e CEPs com mais de 50 internações no ano
-pontos_ok <- sf::st_join(pontos[usaveis, ], setores["code_tract"])
-contagem  <- count(sf::st_drop_geometry(pontos_ok), code_tract, name = "n_internacoes")
+cep_n <- table(pontos$cep)
+cep_generico <- grepl("000$", pontos$cep)
+cep_concentrado <- pontos$cep %in% names(cep_n)[cep_n > 50]
+ok <- ok & !cep_generico & !cep_concentrado
+pontos_ok <- sf::st_join(pontos[ok, ], setores["code_tract"])
+contagem  <- pontos_ok |> sf::st_drop_geometry() |>
+  count(code_tract, name = "n_internacoes")
 
 # --- 3. População por setor (Censo 2022) ------------------------------------------
+# nomes das variáveis incluem o tema (demografia_*) nas tabelas de setores do censobr
 setores <- sus_census_join(setores, dataset = "tracts", tracts_dataset = "Pessoas",
                            year = 2022, join_level = "tract",
-                           census_vars = c("demografia_V01006",   # total
-                                           "demografia_V01040", "demografia_V01041"),
-                           lang = "pt")
+                           census_vars = c("demografia_V01006",   # total de moradores
+                                           "demografia_V01040",   # 60 a 69 anos
+                                           "demografia_V01041"),  # 70 anos ou mais
+                           lang = "pt") |>
+  mutate(pop_total = demografia_V01006,
+         pop_60mais = demografia_V01040 + demografia_V01041,
+         urbano = code_situacao %in% 1:3)
 
 # --- 4. Exposição ambiental por setor (funções do climasus4r) ---------------------
 arvore <- sus_grid_meta_tree(setores, res = 10, agg_fun = "mean",
@@ -407,27 +425,57 @@ pm25   <- sus_grid_pollution_ghap("pm25", resolution = "annual", years = 2019,
 dossel <- sus_grid_meta_tree(raster_area = setores, res = 10, lang = "pt")  # raster
 
 # --- 5. Mapas ----------------------------------------------------------------------
-sus_grid_plot(arvore, municipalities = setores, value = "canopy_height_mean")
-sus_grid_plot(pm25,   municipalities = setores)
-sus_grid_plot(dossel, municipalities = setores)
+sus_grid_plot(arvore, municipalities = setores, value = "canopy_height_mean",
+              lang = "pt")
+sus_grid_plot(pm25,   municipalities = setores, value = "pm25_mean", lang = "pt")
+sus_grid_plot(dossel, municipalities = setores[setores$urbano, ], lang = "pt")
 
-# --- 6. Modelo espacial ---------------------------------------------------------------
+# --- 6. Tabela analítica e modelo espacial ------------------------------------------
+# padroniza code_tract como texto (15 dígitos) para casar as saídas das funções
+setores$code_tract <- as.character(setores$code_tract)
+contagem$code_tract <- as.character(contagem$code_tract)
+tab <- setores |> sf::st_drop_geometry() |>
+  select(code_tract, code_muni, urbano, pop_total, pop_60mais) |>
+  left_join(as.data.frame(arvore)[c("code_tract", "canopy_height_mean",
+                                    "canopy_cover_pct")], by = "code_tract") |>
+  left_join(as.data.frame(pm25)[c("code_tract", "pm25_mean")], by = "code_tract") |>
+  left_join(contagem, by = "code_tract") |>
+  mutate(n_internacoes = coalesce(n_internacoes, 0L))
+
 # as funções sus_mod_spatial_*() usam `code_muni` como chave da unidade:
-# aqui ela recebe o código do SETOR
-W     <- sus_mod_spatial_weights(setores_mod, style = "W", queen = TRUE, snap = 1e-3)
-moran <- sus_mod_spatial_moran(modelo_df, outcome = "canopy_height_mean", W = W)
+# aqui ela recebe o código do SETOR (e o código do município fica em code_muni_orig)
+modelo_df <- tab |>
+  filter(urbano, !is.na(pop_total), pop_total >= 50,
+         !is.na(canopy_height_mean), !is.na(pm25_mean)) |>
+  mutate(taxa_1000 = 1000 * n_internacoes / pop_total,
+         esperado  = pop_total * sum(n_internacoes) / sum(pop_total),
+         dossel_z  = as.numeric(scale(canopy_height_mean)),
+         pm25_z    = as.numeric(scale(pm25_mean)),
+         code_muni_orig = code_muni,
+         code_muni = code_tract) |>
+  arrange(code_muni)
+
+setores_mod <- setores |> mutate(code_muni = code_tract) |>
+  semi_join(modelo_df, by = "code_muni") |> arrange(code_muni)
+setores_plot <- sf::st_as_sf(data.frame(code_muni = setores_mod$code_muni,
+                                        geom = sf::st_geometry(setores_mod)))
+
+W     <- sus_mod_spatial_weights(setores_mod, style = "W", queen = TRUE,
+                                 snap = 1e-3, zero_policy = TRUE, lang = "pt")
+moran <- sus_mod_spatial_moran(modelo_df, outcome = "canopy_height_mean", W = W,
+                               lang = "pt")
 fit   <- sus_mod_spatial_bayes(modelo_df, outcome = "n_internacoes", W = W,
                                covariates = c("dossel_z", "pm25_z"),
                                offset = "esperado", family = "poisson",
-                               model = "bym2")
-sus_mod_plot_spatial_bayes(fit, municipalities = setores_plot, type = "rr")
+                               model = "bym2", lang = "pt")
+sus_mod_plot_spatial_bayes(fit, municipalities = setores_plot, type = "rr", lang = "pt")
 ```
 
-# Explicação Etapa por Etapa
+# Explicação etapa por etapa
 
 ## Saúde: `sus_data_import()` até `sus_data_filter_demographics()`
 
-O SIH-RD é mensal e traz uma linha por internação, com o município e o CEP de residência do paciente. Depois da padronização, `sus_data_filter_cid(disease_group = "respiratory")` mantém o capítulo J do CID-10 e `sus_data_filter_demographics(municipality_code = ...)` fica com os residentes de Juiz de Fora.
+O SIH-RD (Brasil, 2022) é mensal e traz uma linha por internação, com o município e o CEP de residência do paciente. Depois da padronização, `sus_data_filter_cid(disease_group = "respiratory")` mantém o capítulo J do CID-10 e `sus_data_filter_demographics(municipality_code = ...)` fica com os residentes de Juiz de Fora.
 
 ```{=html}
 <div class="callout callout-warning">
@@ -437,7 +485,7 @@ O SIH-RD é mensal e traz uma linha por internação, com o município e o CEP d
 
 ## Geocodificação: `sus_spatial_join(level = "cep")`
 
-Cada CEP único é geocodificado (pacote `geocodebr`) e o resultado volta como pontos. Atribuímos cada ponto ao setor que o contém com `sf::st_join()` e contamos as internações por setor.
+Cada CEP único é geocodificado (pacote `geocodebr`) e o resultado volta como pontos. O nível `"cep"` é restrito aos sistemas **SIH e CNES**; com `sf_object = TRUE`, `sus_spatial_join()` devolve um objeto `sf` (o padrão devolve `climasus_df` com a coluna de geometria). O shapefile de setores vem do `geobr` (Pereira et al., 2019), no mesmo ano do Censo (2022), e os pontos são reprojetados para o CRS dos setores (SIRGAS 2000, EPSG:4674) antes de `sf::st_join()`, que atribui cada ponto ao setor que o contém. Em seguida contamos as internações por setor.
 
 ### Qualidade do CEP
 
@@ -446,7 +494,7 @@ O CEP do SIH nem sempre é o endereço do paciente. Dois padrões aparecem em Ju
 - **CEPs genéricos de localidade** (terminados em `000`): apontam para o centro do distrito, não para a rua.
 - **CEPs com concentração anômala**: um único CEP do Centro respondia por 186 internações no ano (6,5% do total), o que é característico do preenchimento do endereço do serviço de saúde. Sem remover esse padrão, um setor passava de 480 internações por 1.000 habitantes.
 
-O script remove ambos e relata quantos registros saíram.
+O script remove ambos (e os pontos vazios) e relata quantos registros saíram.
 
 ```{r tab-qualidade, echo=FALSE, eval=TRUE}
 if (!is.null(res)) {
@@ -464,26 +512,28 @@ if (!is.null(res)) {
 
 ## População: `sus_census_join()`
 
-`sus_census_join(dataset = "tracts", tracts_dataset = "Pessoas", year = 2022, join_level = "tract")` traz a população por setor (`demografia_V01006`) e as faixas de 60 anos ou mais. A taxa usada é internações por 1.000 habitantes.
+`sus_census_join(dataset = "tracts", tracts_dataset = "Pessoas", year = 2022, join_level = "tract")` traz a população por setor (`demografia_V01006`, total de moradores) e as faixas de 60 anos ou mais (`demografia_V01040`, 60–69 anos; `demografia_V01041`, 70 anos ou mais) via `censobr` (Pereira & Barbosa, 2023). Como `df` é um `sf` de setores, a geometria e o CRS são preservados e o `stage` avança para `"census"`; a chave é `code_tract` (15 dígitos), com `join_level = "tract"` (o padrão `"muni"` agregaria os setores ao município). A taxa usada é internações por 1.000 habitantes, com população de 2022 e internações de 2019 — uma defasagem temporal que deve ser lembrada na interpretação.
 
 ## Exposição: `sus_grid_meta_tree()` e `sus_grid_pollution_ghap()`
 
-`sus_grid_meta_tree()` lê os *tiles* do CHMv2 que cobrem a cidade (a 10 m), calcula a **altura média do dossel** por setor (média ponderada pela área) e o **percentual da área com dossel de 5 m ou mais** (`canopy_threshold = 5`). `sus_grid_pollution_ghap()` traz o PM2.5 anual de 2019. As duas devolvem um `climasus_df` com `code_tract`, que `sus_grid_plot()` desenha direto.
+`sus_grid_meta_tree()` lê os *tiles* do CHMv2 que cobrem a cidade, reamostra para 10 m (`res = 10`, em metros na projeção Web Mercator), calcula a **altura média do dossel** por setor (média ponderada pela área, `agg_fun = "mean"`) e o **percentual da área com dossel de 5 m ou mais** (`canopy_threshold = 5`, coluna `canopy_cover_pct`). O resultado é um `climasus_df` em `stage = "climate"`, `type = "meta_tree"`, sem coluna `date` (produto estático), com `code_tract` (15 dígitos), `code_muni` (7 dígitos, município) e as colunas de dossel.
 
-Sem `municipalities`, `sus_grid_meta_tree(raster_area = ...)` devolve o **raster** recortado (e, com `geotiff_path`, grava um GeoTIFF).
+`sus_grid_pollution_ghap("pm25", resolution = "annual", years = 2019, municipalities = setores)` traz o PM2.5 anual de 2019 (µg/m³) por setor, em `stage = "climate"`, `type = "pollution_ghap"`, com `code_tract`, `code_muni`, `date` (1º de janeiro de 2019) e `pm25_mean`. O GHAP é um produto anual para 2000–2022; `resolution = "monthly"`/`"daily"` não estão disponíveis no Zenodo atualmente e caem para o anual com aviso. As duas saídas têm `code_tract` e são desenhadas diretamente por `sus_grid_plot(x, municipalities = setores, value = ...)`, com `municipalities` fornecendo os polígonos.
+
+Sem `municipalities`, `sus_grid_meta_tree(raster_area = ...)` devolve o **raster** recortado e mascarado (camada `canopy_height`, em metros, projeção EPSG:3857) e, com `geotiff_path`, grava um GeoTIFF.
 
 # Modelo
 
-Para o setor $i$, com $y_i$ internações respiratórias, população $P_i$ e taxa global $r$, o número esperado é $E_i = r \, P_i$. O modelo de Poisson com efeito espacial BYM2 é
+Para o setor $i$, com $y_i$ internações respiratórias, população $P_i$ e taxa global $r$, o número esperado é $E_i = r \, P_i$ (informado ao modelo por `offset = "esperado"`, isto é, $\log E_i$ como deslocamento). O modelo de Poisson com efeito espacial BYM2 é
 
 $$
 y_i \sim \text{Poisson}(E_i \, \rho_i), \qquad
-\log \rho_i = \beta_0 + \beta_1 \, \text{dossel}_i + \beta_2 \, \text{PM2.5}_i + b_i,
+\log \rho_i = \beta_0 + \beta_1 \, z^{\text{dossel}}_i + \beta_2 \, z^{\text{PM2.5}}_i + b_i,
 $$
 
-em que $\rho_i$ é o risco relativo do setor, $\beta_1$ e $\beta_2$ são os log-riscos relativos por unidade padronizada de dossel e PM2.5, e $b_i$ combina um componente espacialmente estruturado (vizinhança de contiguidade) e outro independente. O efeito de interesse é $\text{RR} = \exp(\beta_1)$.
+em que $\rho_i$ é o risco relativo do setor, $z^{\text{dossel}}_i$ e $z^{\text{PM2.5}}_i$ são as covariáveis padronizadas (média 0, desvio-padrão 1), de modo que $\beta_1$ e $\beta_2$ são log-riscos relativos por 1 desvio-padrão, e $b_i$ é o efeito aleatório BYM2, que combina um componente espacialmente estruturado (vizinhança de contiguidade, `queen = TRUE`; matriz de pesos `style = "W"`) e outro independente, com parâmetro de mistura $\varphi$ e precisão $\tau$ (priors PC em `prior_tau2`). O efeito de interesse é $\text{RR} = \exp(\beta_1)$; o modelo é transversal (um único ano), ajustado por `sus_mod_spatial_bayes()` com `family = "poisson"` e `model = "bym2"` via INLA. A chave de unidade exigida pelas funções `sus_mod_spatial_*()` é `code_muni`, que aqui recebe o código do setor; o código municipal original é preservado em `code_muni_orig`.
 
-# Resultados Ilustrados
+# Resultados ilustrados
 
 ## Quanto há de dossel e onde
 
@@ -501,25 +551,25 @@ if (!is.null(res)) {
 mostra_fig("ec05_mapa_dossel_setores")
 ```
 
-**Figura 1.** Altura média do dossel por setor censitário (`sus_grid_meta_tree()` + `sus_grid_plot()`). Setores rurais, maiores, concentram parte dos valores mais altos; o centro urbano é pouco arborizado.
+**Figura 1.** Altura média do dossel por setor censitário (`sus_grid_meta_tree()` + `sus_grid_plot()`). Setores rurais, maiores, concentram parte dos valores mais altos; o centro urbano é pouco arborizado. A média do setor é uma síntese ecológica da cobertura vegetal, não a exposição de cada residente.
 
 ```{r fig-cobertura, echo=FALSE, eval=TRUE}
 mostra_fig("ec05_mapa_cobertura_setores")
 ```
 
-**Figura 2.** Percentual da área do setor com dossel de 5 m ou mais (`canopy_cover_pct`).
+**Figura 2.** Percentual da área do setor com dossel de 5 m ou mais (`canopy_cover_pct`, calculado com `canopy_threshold = 5`).
 
 ```{r fig-raster, echo=FALSE, eval=TRUE}
 mostra_fig("ec05_raster_dossel")
 ```
 
-**Figura 3.** Raster de altura do dossel a 10 m nos setores urbanos, devolvido por `sus_grid_meta_tree(raster_area = ...)` e desenhado com `sus_grid_plot()`. É a mesma informação resumida nas Figuras 1 e 2, antes de agregar por setor.
+**Figura 3.** Raster de altura do dossel a 10 m nos setores urbanos, devolvido por `sus_grid_meta_tree(raster_area = ...)` e desenhado com `sus_grid_plot()`. É a mesma informação resumida nas Figuras 1 e 2, antes de agregar por setor. A resolução de 10 m é uma reamostragem do produto nativo (~1,2 m) para reduzir volume e tempo de processamento.
 
 ```{r fig-pm25, echo=FALSE, eval=TRUE}
 mostra_fig("ec05_mapa_pm25_setores")
 ```
 
-**Figura 4.** PM2.5 anual (2019) por setor (GHAP, 1 km). A variação dentro da cidade é pequena e segue a malha de 1 km, não os limites dos setores.
+**Figura 4.** PM2.5 anual (2019, µg/m³) por setor (GHAP, resolução de 1 km). A variação dentro da cidade é pequena e segue a malha de 1 km, não os limites dos setores.
 
 ## Estrutura espacial da exposição
 
@@ -527,7 +577,7 @@ mostra_fig("ec05_mapa_pm25_setores")
 mostra_fig("ec05_moran_lisa")
 ```
 
-**Figura 5.** Agrupamentos locais (LISA) da altura do dossel: `sus_mod_spatial_moran()` e `sus_mod_plot_spatial_moran()`. Vermelho: setores arborizados cercados por setores arborizados.
+**Figura 5.** Agrupamentos locais (LISA) da altura do dossel: `sus_mod_spatial_moran()` e `sus_mod_plot_spatial_moran()`. Vermelho (HH): setores arborizados cercados por setores arborizados; azul (LL): setores pouco arborizados cercados por vizinhos também pouco arborizados.
 
 ```{r r-moran, echo=FALSE, eval=TRUE, results='asis'}
 if (!is.null(res)) {
@@ -549,13 +599,13 @@ mostra_fig("ec05_dispersao_dossel_taxa")
 mostra_fig("ec05_mapa_rr_bayes")
 ```
 
-**Figura 7.** Risco relativo suavizado (BYM2) por setor, de `sus_mod_spatial_bayes()` + `sus_mod_plot_spatial_bayes()`. Os setores com contorno preto têm o limite inferior do IC95% acima de 1. Os maiores riscos (até cerca de 20 vezes o esperado) vêm de poucos setores com 20 a 28 internações onde se esperavam 1 a 2. Setores assim, com muitas internações em poucos endereços, costumam refletir um único serviço ou instituição que registra o próprio CEP (por exemplo, instituições de longa permanência), abaixo do limiar de 50 internações do controle de qualidade. A escala de cores é logarítmica, centrada em RR = 1 e limitada aos percentis 1 a 99 (RR de 0,2 a 5); valores fora desse intervalo aparecem nos extremos. A maioria dos setores tem risco suavizado abaixo de 1 (mediana de 0,68).
+**Figura 7.** Risco relativo suavizado (BYM2) por setor, de `sus_mod_spatial_bayes()` + `sus_mod_plot_spatial_bayes()`. Os setores com contorno preto têm o limite inferior do IC95% acima de 1. Os maiores riscos (até cerca de 20 vezes o esperado) vêm de poucos setores com 20 a 28 internações e valores esperados da ordem de 1 a 4 (a tabela de setores permite conferir). Setores assim, com muitas internações em poucos endereços, costumam refletir um único serviço ou instituição que registra o próprio CEP (por exemplo, instituições de longa permanência), abaixo do limiar de 50 internações do controle de qualidade. A escala de cores é logarítmica, centrada em RR = 1 e limitada aos percentis 1 a 99 (RR de 0,2 a 5); valores fora desse intervalo aparecem nos extremos. A maioria dos setores tem risco suavizado abaixo de 1 (mediana de 0,68).
 
 ```{r fig-coef, echo=FALSE, eval=TRUE}
 mostra_fig("ec05_coeficientes")
 ```
 
-**Figura 8.** Efeitos fixos do modelo (média posterior e IC95%, na escala do log do risco relativo, por 1 desvio-padrão da covariável).
+**Figura 8.** Efeitos fixos do modelo: média posterior e IC95% dos coeficientes em **log do risco relativo** (escala da regressão de Poisson), por 1 desvio-padrão da covariável. A tabela seguinte converte os coeficientes para a escala de RR ($\exp(\beta)$), com valor de referência em RR = 1.
 
 ```{r tab-fixos, echo=FALSE, eval=TRUE}
 if (!is.null(fix)) {
@@ -579,30 +629,37 @@ if (!is.null(fix)) {
 
 ```{=html}
 <div class="callout callout-important">
-  <strong>Resultado nulo não é prova de ausência de efeito.</strong> Há pelo menos quatro razões para o estudo ter pouco poder aqui: (i) poucas internações por setor (mediana de 1) e um único ano; (ii) o dossel médio do setor mistura ruas arborizadas e quadras construídas; (iii) o PM2.5 de 1 km quase não varia dentro da cidade; (iv) o SIH cobre só internações do SUS, com acesso desigual no espaço. O valor didático do estudo é o <em>pipeline</em>, que roda do microdado ao mapa com funções do pacote.
+  <strong>Resultado nulo não é prova de ausência de efeito.</strong> O intervalo de confiança do efeito do dossel, embora inclua 1, é compatível com efeitos modestos (tanto protetores quanto adversos). Há pelo menos quatro razões para o estudo ter pouco poder aqui: (i) poucas internações por setor (mediana de 1) e um único ano; (ii) o dossel médio do setor mistura ruas arborizadas e quadras construídas, e não mede a exposição individual; (iii) o PM2.5 de 1 km quase não varia dentro da cidade; (iv) o SIH cobre só internações do SUS, com acesso desigual no espaço. O valor didático do estudo é o <em>pipeline</em>, que roda do microdado ao mapa com funções do pacote.
 </div>
 ```
 
 # Limitações
 
-- **Desenho ecológico:** associação entre áreas, sem inferência causal individual.
-- **CEP:** a geocodificação por CEP localiza o paciente no centro do código postal; em CEPs que cobrem muitos setores, a atribuição ao setor é aproximada.
-- **Internações, não adoecimento:** o SIH registra apenas internações do SUS, e o acesso ao serviço varia no espaço.
-- **Janela temporal:** o dossel reflete imagens de 2009–2020, e as internações são de 2019.
-- **Erro do produto:** o CHMv2 tem erro absoluto médio de cerca de 2,8 m, e pode confundir arbustos altos com árvores.
-- **Poluição:** o GHAP (1 km) não captura a variação da poluição de tráfego em escala de rua.
+- **Desenho ecológico e MAUP:** associação entre áreas, sem inferência causal individual; setores censitários variam em área, população e delimitação (malha 2022) e os resultados podem mudar com outra escala ou partição (bairro, distrito, município).
+- **Confusão não ajustada:** não foram controlados renda, escolaridade, idade/sexo, tabagismo, ocupação, composição domiciliar, acesso a serviços de saúde nem sazonalidade; o dossel é marcador de condições socioambientais correlacionadas.
+- **CEP:** a geocodificação por CEP localiza o paciente no centro do código postal; em CEPs que cobrem muitos setores, a atribuição ao setor é aproximada e mede residência, não exposição diária nem trajeto.
+- **Internações, não adoecimento:** o SIH registra apenas internações do SUS, e o acesso ao serviço varia no espaço; CID-10 J00–J99 inclui desde rinites até pneumonias, com gravidades distintas.
+- **Janela temporal e defasagem:** o dossel reflete imagens de 2009–2020, as internações são de 2019 e a população é do Censo 2022; o desenho é transversal e não captura exposições agudas.
+- **Erro do produto:** o CHMv2 tem erro absoluto médio de cerca de 2,8 m e pode confundir arbustos altos com árvores; a reamostragem para 10 m suaviza a heterogeneidade de microescala.
+- **Poluição:** o GHAP (1 km, anual) não captura a variação da poluição de tráfego em escala de rua nem picos diários; os arquivos mensais/diários foram removidos do Zenodo.
 
-# Próximos Passos
+# Próximos passos
 
-- Substituir o PM2.5 anual por séries diárias (`sus_grid_pollution_ghap(resolution = "daily")`) e estimar o efeito agudo com [DLNM](mod-01-dlnm.html).
+- Para exposição aguda de curto prazo, usar PM2.5 **diário** de outra fonte (por exemplo, `sus_grid_pollution_cams()` ou `sus_grid_pollution_merra2()`, quando disponíveis para o ano/região) e estimar o efeito com [DLNM](mod-01-dlnm.html); o GHAP permanece útil para exposição anual de longo prazo.
 - Combinar o dossel com o calor (ERA5 ou estações INMET) para separar as vias de poluição e de temperatura.
-- Estender para outros municípios com `sus_grid_meta_tree()` e comparar com a modelagem multicidade ([mod-04](mod-04-multicidade.html)).
+- Estender para outros municípios com `sus_grid_meta_tree()` e comparar com a modelagem multicidade ([mod-04](mod-04-multicidade.html)), avaliando sensibilidade a diferentes escalas de agregação (sensibilidade ao MAUP).
 
 # Referências
 
 Iungman, T., Cirach, M., Marando, F., et al. (2023). Cooling cities through urban green infrastructure: a health impact assessment of European cities. *The Lancet*, 401(10376), 577–589. https://doi.org/10.1016/S0140-6736(22)02585-5
 
 Nowak, D. J., Hirabayashi, S., Bodine, A., & Greenfield, E. (2014). Tree and forest effects on air quality and human health in the United States. *Environmental Pollution*, 193, 119–129.
+
+Openshaw, S. (1984). *The Modifiable Areal Unit Problem*. CATMOG 38. Norwich: Geo Books.
+
+Pereira, R. H. M., Gonçalves, C. N., et al. (2019). *geobr: Loads Shapefiles of Official Spatial Data Sets of Brazil*. GitHub: https://github.com/ipeaGIT/geobr
+
+Pereira, R. H. M., & Barbosa, R. J. (2023). *censobr: Download Data from Brazil's Population Census*. R package v0.4.0. https://CRAN.R-project.org/package=censobr. DOI: 10.32614/CRAN.package.censobr.
 
 Tolan, J., Yang, H.-I., Nosarzewski, B., et al. (2024). Very high resolution canopy height maps from RGB imagery using self-supervised vision transformer and convolutional decoder trained on aerial lidar. *Remote Sensing of Environment*, 300, 113888. https://doi.org/10.1016/j.rse.2023.113888
 
@@ -611,6 +668,8 @@ Wolf, K. L., Lam, S. T., McKeen, J. K., Richardson, G. R. A., van den Bosch, M.,
 Wei, J., Li, Z., Lyapustin, A., et al. (2023). First close insight into global daily gapless 1 km PM2.5 pollution, variability, and health impact. *Nature Communications*, 14, 8349. https://doi.org/10.1038/s41467-023-43862-3
 
 Brasil, Ministério da Saúde (2022). *SIH — Sistema de Informações Hospitalares do SUS*. Brasília: DATASUS. https://datasus.saude.gov.br/
+
+IBGE — Instituto Brasileiro de Geografia e Estatística. *Censo Demográfico 2022*. Rio de Janeiro: IBGE.
 
 ---
 

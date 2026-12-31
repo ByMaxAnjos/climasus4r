@@ -5,7 +5,7 @@
 # Theory:
 #   Gasparrini et al. (2012, Statistics in Medicine) — two-stage DLNM pooling
 #   Berkey et al. (1998, Statistics in Medicine) — multivariate meta-regression
-#   Baccini et al. (2011, Epidemiology) — explaining heterogeneity in
+#   Baccini et al. (2008, Epidemiology) — explaining heterogeneity in
 #     temperature-mortality associations
 # Input : Named list of climasus_dlnm objects + city-level covariate data.frame
 # Output: climasus_metaregression with meta-regression coefficients, BLUPs,
@@ -98,9 +98,29 @@ utils::globalVariables(c(
     es = "Ajustes incompatibles: {.field {field}} difiere entre ciudades."
   ),
   warn_partial_match = list(
-    pt = "{n_unmatched} cidade(s) de {.arg fits} ausente(s) em {.arg covariates}: {missing_cities}. Sera(o) excluida(s) da meta-regressao.",
-    en = "{n_unmatched} city/cities from {.arg fits} absent in {.arg covariates}: {missing_cities}. Will be excluded from meta-regression.",
-    es = "{n_unmatched} ciudad(es) de {.arg fits} ausente(s) en {.arg covariates}: {missing_cities}. Sera(n) excluida(s) de la meta-regresion."
+    pt = "{n_unmatched} cidade(s) de {.arg fits} ausente(s) ou com valor faltante em {.arg covariates}: {missing_cities}. Sera(o) excluida(s) da meta-regressao.",
+    en = "{n_unmatched} city/cities from {.arg fits} absent or with missing values in {.arg covariates}: {missing_cities}. Will be excluded from meta-regression.",
+    es = "{n_unmatched} ciudad(es) de {.arg fits} ausente(s) o con valores faltantes en {.arg covariates}: {missing_cities}. Sera(n) excluida(s) de la meta-regresion."
+  ),
+  err_few_cities = list(
+    pt = "{n_cities} cidade(s) para {n_cov} covariavel(is): a meta-regressao exige mais de {n_cov + 1} cidades.",
+    en = "{n_cities} city/cities for {n_cov} covariate(s): meta-regression needs more than {n_cov + 1} cities.",
+    es = "{n_cities} ciudad(es) para {n_cov} covariable(s): la metarregresion exige mas de {n_cov + 1} ciudades."
+  ),
+  err_fit = list(
+    pt = "Nenhum modelo pode ser ajustado aos dados fornecidos.",
+    en = "No model could be fitted to the data provided.",
+    es = "No fue posible ajustar ningun modelo a los datos proporcionados."
+  ),
+  warn_wald = list(
+    pt = "Com {n_cities} cidades e {n_coef} coeficientes nao e possivel testar as covariaveis: p-valor NA. Use bases menores ou mais cidades.",
+    en = "With {n_cities} cities and {n_coef} coefficients the covariates cannot be tested: p-value NA. Use smaller bases or more cities.",
+    es = "Con {n_cities} ciudades y {n_coef} coeficientes no es posible probar las covariables: valor p NA. Use bases menores o mas ciudades."
+  ),
+  warn_bad_cov = list(
+    pt = "Coluna(s) ausente(s) em {.arg covariates}, ignorada(s): {.val {bad_cov}}.",
+    en = "Column(s) not found in {.arg covariates}, ignored: {.val {bad_cov}}.",
+    es = "Columna(s) ausente(s) en {.arg covariates}, ignorada(s): {.val {bad_cov}}."
   ),
   warn_lang = list(
     pt = "Idioma {.val {lang}} nao suportado. Usando {.val pt}.",
@@ -147,30 +167,48 @@ utils::globalVariables(c(
 #' association for a city with mean covariate values.
 #'
 #' The **significance** of each covariate is assessed by a multivariate Wald
-#' test:
+#' statistic with a small-sample F reference (Hotelling):
 #' \deqn{W_j = \hat{\boldsymbol{B}}_j^{\top} \hat{V}_j^{-1}
-#'   \hat{\boldsymbol{B}}_j \;\sim\; \chi^2_p}
+#'   \hat{\boldsymbol{B}}_j, \qquad
+#'   \frac{\nu - p + 1}{\nu \, p} W_j \;\sim\; F_{p,\; \nu - p + 1}}
 #'
 #' where \eqn{\hat{V}_j} is the estimated covariance of
-#' \eqn{\hat{\boldsymbol{B}}_j}.
+#' \eqn{\hat{\boldsymbol{B}}_j}, \eqn{p} the number of cross-basis coefficients and
+#' \eqn{\nu} the number of cities minus the number of covariates minus 1. The usual
+#' chi-square ignores that \eqn{\Psi} is estimated, and calls most null covariates
+#' significant with few cities; it is kept only for `method = "fixed"`. With
+#' \eqn{\nu < p} the test does not exist and the p-value is `NA`, with a warning.
+#' With few cities per coefficient the test has little power: a large p-value is
+#' not evidence of no effect.
+#'
+#' `r2_het` is the relative reduction of the I^2 statistic,
+#' \eqn{(I^2_{null} - I^2_{full}) / I^2_{null}}, truncated at 0. It is a
+#' descriptive index, not the share of the between-city variance \eqn{\Psi} that
+#' the covariates explain.
+#'
+#' As in [sus_mod_pool()], every RR of the result compares the same two exposures:
+#' the percentile against the median of the exposures of all matched cities
+#' together. In a city that never observed one of them, its RR is an extrapolation.
 #'
 #' @param fits Named list of `climasus_dlnm` objects (from [sus_mod_dlnm()]),
 #'   one per city/region, e.g. `list(fortaleza = fit_a, recife = fit_b)`. Names
-#'   identify cities and are matched to `covariates`; missing names become
-#'   `"city_1"`, ... Must be non-empty and all elements must be
-#'   `climasus_dlnm`. All fits must share the same `climate_col` and `lag_max`
-#'   (otherwise error) and should share `argvar`/`arglag` (those of the first
-#'   fit are used for prediction). Needs \pkg{mvmeta} and \pkg{dlnm}.
+#'   identify cities, must be unique and are matched to `covariates`; fits
+#'   without a name are labelled by position (`"city_1"`, ...). Must be non-empty
+#'   and all elements must be `climasus_dlnm`. All fits must share the same
+#'   `climate_col`, `lag_max` and cross-basis, including the position of the knots
+#'   (otherwise error; see **Common basis** in [sus_mod_pool()]). More cities than
+#'   covariates + 1 are required. Needs \pkg{mvmeta} and \pkg{dlnm}.
 #' @param covariates `data.frame` with one row per city and the city-level
 #'   predictors (e.g. mean temperature, poverty index). City identifiers are the
 #'   row names (default) or the column named by `city_col`. Cities in `fits`
-#'   absent from `covariates` are dropped with a warning; if none match, the
-#'   call errors. Non-data-frame input errors. Covariates are z-standardised
+#'   absent from `covariates`, or with a missing covariate, are dropped with a
+#'   warning; if none match, the call errors. Non-data-frame input errors. Covariates are z-standardised
 #'   (mean 0, SD 1; constant columns are only centred) before fitting.
 #' @param covariate_cols Character vector or `NULL` (default). Columns of
 #'   `covariates` used as predictors, e.g. `c("mean_temp", "poverty_pct")`.
 #'   `NULL` uses all numeric columns (excluding `city_col`). Names not in
-#'   `covariates` are silently ignored; if none remain the call errors.
+#'   `covariates` are ignored with a warning; if none remain, or if a chosen
+#'   column is not numeric, the call errors.
 #' @param city_col Character scalar or `NULL` (default). Column of `covariates`
 #'   holding city identifiers; `NULL` uses `rownames(covariates)`. Errors if the
 #'   column does not exist.
@@ -184,8 +222,9 @@ utils::globalVariables(c(
 #' @param method Character scalar. Estimation method passed to
 #'   `mvmeta::mvmeta()`: `"reml"` (default), `"ml"`, `"fixed"` (no
 #'   between-city variance), or other `mvmeta` methods (`"mm"`, `"vc"`); not
-#'   validated here. If the covariate model fails to fit, a warning is issued
-#'   and the intercept-only model is used instead.
+#'   validated here. If the covariate model fails to fit, a warning is issued,
+#'   the intercept-only model is used instead, and the covariate tests and the
+#'   `"full"` row of `$heterogeneity` are `NA`.
 #' @param alpha Numeric scalar in (0, 1). Significance level; the `crosspred`
 #'   confidence intervals use `ci.level = 1 - alpha`. Stored in `$meta$alpha`.
 #'   Default `0.05`.
@@ -207,17 +246,20 @@ utils::globalVariables(c(
 #'     \item{`$blup_preds`}{Named list of per-city BLUP `crosspred` objects;
 #'       `NULL` when `blup = FALSE`, fewer than 2 cities, or BLUP failed.}
 #'     \item{`$city_table`}{Tibble: one row per city with raw and BLUP RRs at
-#'       the 75th percentile exposure.}
+#'       the 75th percentile of the pooled exposure, against the pooled
+#'       reference. The raw RR therefore differs from the one printed by
+#'       [sus_mod_dlnm()], which uses the median and percentile of the city.}
 #'     \item{`$covariate_tests`}{Tibble: one row per covariate with Wald
-#'       chi-square statistic (df = `n_crossbasis_coef`) and p-value.}
+#'       statistic (df = `n_crossbasis_coef`) and small-sample p-value.}
 #'     \item{`$heterogeneity`}{Tibble comparing null and full-model heterogeneity:
-#'       Cochran Q, df, p-value, I^2, and proportion of heterogeneity
-#'       explained by covariates (R^2_het).}
+#'       Cochran Q, df, p-value, I^2, and the relative reduction of I^2
+#'       (`r2_het`, see above).}
 #'     \item{`$cov_scales`}{Tibble with the mean and SD used to standardize
 #'       each covariate (for back-transformation).}
 #'     \item{`$meta`}{Metadata: `climate_col`, `outcome_col`, `lag_max`,
 #'       `n_cities`, `city_names`, `covariate_cols`, `method`, `alpha`,
-#'       `call_time`.}
+#'       `ref_value`, `expo_grid`, `pred_at`, `p75` (average-city RR at the 75th
+#'       percentile), `call_time`.}
 #'   }
 #'
 #' @references
@@ -227,7 +269,7 @@ utils::globalVariables(c(
 #'
 #' Berkey, C.S., et al. (1998). Meta-analysis of multiple outcomes by
 #' regression with random effects. *Statistics in Medicine*, 17(22),
-#' 2537-2550.
+#' 2537-2550. \doi{10.1002/(SICI)1097-0258(19981130)17:22<2537::AID-SIM953>3.0.CO;2-C}
 #'
 #' @examples
 #' \dontrun{
@@ -284,30 +326,23 @@ sus_mod_metaregression <- function(
   if (length(fits) == 0L)
     cli::cli_abort(.smrl("err_empty", lang))
 
-  bad_names <- names(fits)[!vapply(fits, inherits, logical(1L), "climasus_dlnm")]
-  if (length(bad_names) > 0L) {
-    cli::cli_abort(
-      "All elements must be {.cls climasus_dlnm}. Invalid: {.val {bad_names}}."
-    )
-  }
+  names(fits) <- city_names <- .mc_names(fits, lang)
 
-  city_names <- names(fits)
-  if (is.null(city_names) || any(city_names == "")) {
-    city_names <- paste0("city_", seq_along(fits))
-    names(fits) <- city_names
+  bad_names <- city_names[!vapply(fits, inherits, logical(1L), "climasus_dlnm")]
+  if (length(bad_names) > 0L) {
+    cli::cli_abort(.smrl("err_not_dlnm", lang))
   }
-  n_cities_in <- length(fits)
 
   # 3. Validate covariates
   if (!is.data.frame(covariates))
     cli::cli_abort(.smrl("err_covariates", lang))
 
+  covariates <- as.data.frame(covariates)
+
   # Resolve city identifiers in covariates
   if (!is.null(city_col)) {
     if (!city_col %in% names(covariates))
-      cli::cli_abort(
-        "{.arg city_col} column {.val {city_col}} not found in {.arg covariates}."
-      )
+      cli::cli_abort(.smrl("err_city_col", lang))
     cov_city_ids <- as.character(covariates[[city_col]])
     cov_data     <- covariates[, setdiff(names(covariates), city_col), drop = FALSE]
   } else {
@@ -320,16 +355,21 @@ sus_mod_metaregression <- function(
   if (is.null(covariate_cols)) {
     covariate_cols <- names(cov_data)[vapply(cov_data, is.numeric, logical(1L))]
   }
+  bad_cov <- setdiff(covariate_cols, names(cov_data))
+  if (length(bad_cov) > 0L) cli::cli_alert_warning(.smrl("warn_bad_cov", lang))
   covariate_cols <- intersect(covariate_cols, names(cov_data))
 
-  if (length(covariate_cols) == 0L)
+  if (length(covariate_cols) == 0L ||
+      !all(vapply(cov_data[covariate_cols], is.numeric, logical(1L))))
     cli::cli_abort(.smrl("err_covariates", lang))
 
   cov_matrix <- as.matrix(cov_data[, covariate_cols, drop = FALSE])
 
-  # Match cities: only keep fits that have covariate data
-  matched      <- intersect(city_names, cov_city_ids)
-  unmatched    <- setdiff(city_names, cov_city_ids)
+  # Match cities: only keep fits with complete covariates. mvmeta() would drop
+  # the incomplete ones by itself and shift the cities of its results.
+  complete     <- cov_city_ids[stats::complete.cases(cov_matrix)]
+  matched      <- intersect(city_names, complete)
+  unmatched    <- setdiff(city_names, complete)
 
   if (length(matched) == 0L)
     cli::cli_abort(.smrl("err_no_match", lang))
@@ -337,16 +377,17 @@ sus_mod_metaregression <- function(
   if (length(unmatched) > 0L) {
     n_unmatched    <- length(unmatched)
     missing_cities <- paste(unmatched, collapse = ", ")
-    cli::cli_alert_warning(
-      "{n_unmatched} city/cities in {.arg fits} absent from {.arg covariates}: {missing_cities}. Excluded from meta-regression."
-    )
+    cli::cli_alert_warning(.smrl("warn_partial_match", lang))
   }
 
   # Subset fits and covariates to matched cities only
   fits       <- fits[matched]
   city_names <- matched
   n_cities   <- length(fits)
+  n_cov      <- length(covariate_cols)
   cov_matrix <- cov_matrix[city_names, , drop = FALSE]
+  if (n_cities <= n_cov + 1L)
+    cli::cli_abort(.smrl("err_few_cities", lang))
 
   if (verbose)
     cli::cli_alert_info(glue::glue(.smrl("step_validate", lang)))
@@ -357,20 +398,19 @@ sus_mod_metaregression <- function(
 
   if (length(unique(lag_maxes)) > 1L) {
     field <- "lag_max"
-    cli::cli_abort("Incompatible fits: {.field {field}} differs across cities.")
+    cli::cli_abort(.smrl("err_incompatible", lang))
   }
   if (length(unique(clim_cols)) > 1L) {
     field <- "climate_col"
-    cli::cli_abort("Incompatible fits: {.field {field}} differs across cities.")
+    cli::cli_abort(.smrl("err_incompatible", lang))
   }
+  .mc_check_basis(fits, lang)
 
   rlang::check_installed("mvmeta", reason = .smrl("err_no_mvmeta", lang))
   rlang::check_installed("dlnm",   reason = "required for pooled prediction")
 
   lag_max     <- lag_maxes[[1L]]
   climate_col <- clim_cols[[1L]]
-  argvar      <- fits[[1L]]$meta$argvar
-  arglag      <- fits[[1L]]$meta$arglag
 
   # 5. Standardize covariates (mean 0, SD 1) — intercept = average city
   cov_means <- colMeans(cov_matrix, na.rm = TRUE)
@@ -383,8 +423,6 @@ sus_mod_metaregression <- function(
     sd        = as.numeric(cov_sds)
   )
 
-  n_cov <- length(covariate_cols)
-
   if (verbose)
     cli::cli_alert_info(glue::glue(.smrl("step_align", lang)))
 
@@ -394,7 +432,7 @@ sus_mod_metaregression <- function(
 
   for (i in seq_len(n_cities)) {
     model_i <- fits[[i]]$model
-    cb_nms  <- grep("^cb", names(stats::coef(model_i)), value = TRUE)
+    cb_nms  <- .dlnm_coef_names(model_i)
     coef_list[[i]] <- stats::coef(model_i)[cb_nms]
     vcov_list[[i]] <- stats::vcov(model_i)[cb_nms, cb_nms, drop = FALSE]
   }
@@ -420,7 +458,7 @@ sus_mod_metaregression <- function(
   cov_df    <- as.data.frame(cov_scaled)
   data_list <- c(as.list(cov_df), list(coef_mat = coef_mat))
   mr_form   <- stats::as.formula(
-    paste("coef_mat ~", paste(covariate_cols, collapse = " + ")),
+    paste("coef_mat ~", paste0("`", covariate_cols, "`", collapse = " + ")),
     env = environment()
   )
 
@@ -441,28 +479,23 @@ sus_mod_metaregression <- function(
 
   # Fall back to null fit if meta-regression fails
   active_fit <- if (!is.null(mr_fit)) mr_fit else null_fit
+  if (is.null(active_fit)) cli::cli_abort(.smrl("err_fit", lang))
 
   # 8. Pooled prediction (average city = intercept, scaled covariates = 0)
   n_grid <- 100L
   if (verbose)
     cli::cli_alert_info(glue::glue(.smrl("step_pred", lang)))
 
-  # Collect all exposure observations across fitted cities
-  all_expo <- unlist(lapply(fits, function(f) {
-    col0 <- paste0(f$meta$climate_col, "_lag0")
-    if (col0 %in% names(f$data_daily)) f$data_daily[[col0]]
-    else f$data_daily[[f$meta$climate_col]]
-  }), use.names = FALSE)
-  all_expo <- all_expo[is.finite(all_expo)]
+  all_expo <- .mc_exposure(fits)
 
   expo_grid <- seq(min(all_expo), max(all_expo), length.out = 100L)
   ref_value <- as.numeric(stats::median(all_expo, na.rm = TRUE))
   cb_ref    <- fits[[1L]]$crossbasis
 
   # Extract intercept block from the active fit
-  coef_intercept <- as.numeric(stats::coef(active_fit))[seq_len(n_coef)]
-  vcov_all       <- stats::vcov(active_fit)
-  vcov_intercept <- vcov_all[seq_len(n_coef), seq_len(n_coef), drop = FALSE]
+  int_idx        <- .mr_coef_index(active_fit, 0L)
+  coef_intercept <- as.numeric(stats::coef(active_fit))[int_idx]
+  vcov_intercept <- stats::vcov(active_fit)[int_idx, int_idx, drop = FALSE]
 
   pooled_pred <- tryCatch(
     dlnm::crosspred(
@@ -484,17 +517,14 @@ sus_mod_metaregression <- function(
 
   # Exposure-response summary at requested quantiles
   pred_quantiles <- as.numeric(stats::quantile(all_expo, pred_at, na.rm = TRUE))
-  expo_resp <- purrr::map(seq_along(pred_at), function(i) {
-    val <- pred_quantiles[[i]]
-    idx <- which.min(abs(expo_grid - val))
-    tibble::tibble(
-      pct      = pred_at[[i]],
-      exposure = round(val, 3L),
-      rr       = if (!is.null(pooled_pred)) as.numeric(pooled_pred$allRRfit[[idx]]) else NA_real_,
-      rr_lo    = if (!is.null(pooled_pred)) as.numeric(pooled_pred$allRRlow[[idx]])  else NA_real_,
-      rr_hi    = if (!is.null(pooled_pred)) as.numeric(pooled_pred$allRRhigh[[idx]]) else NA_real_
-    )
-  }) |> purrr::list_rbind()
+  rr_at <- function(coef, vcov, at) {
+    stats::setNames(.mc_rr_at(cb_ref, coef, vcov, at, ref_value, 1 - alpha),
+                    c("rr", "rr_lo", "rr_hi"))
+  }
+  expo_resp <- dplyr::bind_cols(
+    tibble::tibble(pct = pred_at, exposure = round(pred_quantiles, 3L)),
+    rr_at(coef_intercept, vcov_intercept, pred_quantiles)
+  )
 
   # Full 100-point pooled curve
   pooled_curve <- if (!is.null(pooled_pred)) {
@@ -511,16 +541,17 @@ sus_mod_metaregression <- function(
   # 9. BLUPs
   blup_preds <- NULL
   p75_val    <- as.numeric(stats::quantile(all_expo, 0.75, na.rm = TRUE))
-  p75_idx    <- which.min(abs(expo_grid - p75_val))
+  p75        <- rr_at(coef_intercept, vcov_intercept, p75_val)
 
-  city_tbl <- purrr::imap(fits, function(fit_i, city_nm) {
-    m_i <- fit_i$models
+  # raw RR: own coefficients of the city, same contrast as the BLUPs
+  city_tbl <- purrr::map(seq_len(n_cities), function(i) {
+    own <- rr_at(coef_list[[i]], vcov_list[[i]], p75_val)
     tibble::tibble(
-      city        = city_nm,
-      n_obs       = fit_i$meta$n,
-      raw_rr      = m_i$rr,
-      raw_rr_lo   = m_i$lo,
-      raw_rr_hi   = m_i$hi,
+      city        = city_names[[i]],
+      n_obs       = fits[[i]]$meta$n,
+      raw_rr      = own$rr,
+      raw_rr_lo   = own$rr_lo,
+      raw_rr_hi   = own$rr_hi,
       blup_rr     = NA_real_,
       blup_rr_lo  = NA_real_,
       blup_rr_hi  = NA_real_
@@ -532,7 +563,7 @@ sus_mod_metaregression <- function(
       cli::cli_alert_info(glue::glue(.smrl("step_blup", lang)))
 
     blup_res <- tryCatch(
-      mvmeta::blup(active_fit, vcov = TRUE),
+      mvmeta::blup(active_fit, vcov = TRUE, format = "list"),
       error = function(e) NULL
     )
 
@@ -558,11 +589,8 @@ sus_mod_metaregression <- function(
         )
         blup_preds[[i]] <- pred_b
 
-        if (!is.null(pred_b)) {
-          city_tbl$blup_rr[[i]]    <- as.numeric(pred_b$allRRfit[[p75_idx]])
-          city_tbl$blup_rr_lo[[i]] <- as.numeric(pred_b$allRRlow[[p75_idx]])
-          city_tbl$blup_rr_hi[[i]] <- as.numeric(pred_b$allRRhigh[[p75_idx]])
-        }
+        city_tbl[i, c("blup_rr", "blup_rr_lo", "blup_rr_hi")] <-
+          rr_at(coef_b, vcov_b, p75_val)
       }
     }
   }
@@ -571,17 +599,18 @@ sus_mod_metaregression <- function(
   if (verbose)
     cli::cli_alert_info(glue::glue(.smrl("step_tests", lang)))
 
+  if (method != "fixed" && n_cities - n_cov - 1L < n_coef)
+    cli::cli_alert_warning(.smrl("warn_wald", lang))
   cov_tests <- .mr_wald_tests(active_fit, covariate_cols, n_coef)
 
   # 11. Heterogeneity: null vs. full model
-  het_tbl <- .mr_heterogeneity(null_fit, active_fit, n_cities, n_coef, n_cov)
+  het_tbl <- .mr_heterogeneity(null_fit, mr_fit)
 
   # 12. Done message
-  if (verbose && !is.null(pooled_pred)) {
-    p75_row <- expo_resp[which.min(abs(expo_resp$pct - 0.75)), ]
-    rr  <- round(p75_row$rr,    3)
-    lo  <- round(p75_row$rr_lo, 3)
-    hi  <- round(p75_row$rr_hi, 3)
+  if (verbose) {
+    rr  <- round(p75$rr,    3)
+    lo  <- round(p75$rr_lo, 3)
+    hi  <- round(p75$rr_hi, 3)
     i2  <- if (!is.na(het_tbl$i2[het_tbl$model == "full"])) {
       het_tbl$i2[het_tbl$model == "full"]
     } else "N/A"
@@ -613,6 +642,7 @@ sus_mod_metaregression <- function(
         ref_value      = ref_value,
         expo_grid      = expo_grid,
         pred_at        = pred_at,
+        p75            = p75,
         call_time      = Sys.time()
       )
     ),
@@ -624,6 +654,17 @@ sus_mod_metaregression <- function(
 # =============================================================================
 # INTERNAL HELPERS
 # =============================================================================
+
+#' Positions of one predictor in `coef()`/`vcov()` of an mvmeta fit
+#'
+#' mvmeta orders them by outcome, then by predictor: y1.(Intercept), y1.x1,
+#' y2.(Intercept), y2.x1, ... `j = 0` is the intercept, `j = 1` the first covariate.
+#' @keywords internal
+#' @noRd
+.mr_coef_index <- function(fit, j) {
+  if (j >= fit$dim$p) return(integer(0))  # e.g. covariates in the null model
+  seq(j + 1L, by = fit$dim$p, length.out = fit$dim$k)
+}
 
 #' Multivariate Wald tests for each covariate in a meta-regression fit
 #' @keywords internal
@@ -650,10 +691,12 @@ sus_mod_metaregression <- function(
     ))
   }
 
+  fixed   <- identical(mr_fit$method, "fixed")
+  df_city <- mr_fit$dim$m - mr_fit$dim$p
+  df2     <- df_city - n_coef + 1
+
   rows <- lapply(seq_along(covariate_cols), function(j) {
-    # Block indices for covariate j (after intercept block)
-    idx <- (j * n_coef + 1L):((j + 1L) * n_coef)
-    idx <- idx[idx <= length(all_coef)]
+    idx <- .mr_coef_index(mr_fit, j)
 
     if (length(idx) < n_coef) {
       return(tibble::tibble(
@@ -671,7 +714,15 @@ sus_mod_metaregression <- function(
       as.numeric(t(b_j) %*% solve(V_j) %*% b_j),
       error = function(e) NA_real_
     )
-    p <- if (!is.na(W)) stats::pchisq(W, df = n_coef, lower.tail = FALSE) else NA_real_
+    # Hotelling-type F: a chi-square ignores that the between-city covariance is
+    # estimated from few cities, and calls most null covariates significant
+    p <- if (is.na(W)) NA_real_ else if (fixed) {
+      stats::pchisq(W, df = n_coef, lower.tail = FALSE)
+    } else if (df2 > 0) {
+      stats::pf(W * df2 / (df_city * n_coef), n_coef, df2, lower.tail = FALSE)
+    } else {
+      NA_real_
+    }
 
     tibble::tibble(
       covariate = covariate_cols[[j]],
@@ -687,7 +738,7 @@ sus_mod_metaregression <- function(
 #' Compute heterogeneity statistics for null and full meta-regression models
 #' @keywords internal
 #' @noRd
-.mr_heterogeneity <- function(null_fit, full_fit, n_cities, n_coef, n_cov) {
+.mr_heterogeneity <- function(null_fit, full_fit) {
   .het_row <- function(fit, label) {
     if (is.null(fit)) {
       return(tibble::tibble(
@@ -727,7 +778,7 @@ sus_mod_metaregression <- function(
   null_row <- .het_row(null_fit, "null")
   full_row <- .het_row(full_fit, "full")
 
-  # R²_het = proportion of heterogeneity explained by covariates
+  # r2_het = relative reduction of I2 (not of the between-city variance Psi)
   if (!is.na(null_row$i2) && !is.na(full_row$i2) && null_row$i2 > 0) {
     r2 <- round(max(0, (null_row$i2 - full_row$i2) / null_row$i2), 3)
     full_row$r2_het <- r2
@@ -750,7 +801,6 @@ sus_mod_metaregression <- function(
 print.climasus_metaregression <- function(x, ...) {
   m   <- x$meta
   het <- x$heterogeneity
-  er  <- x$exposure_response
   ct  <- x$covariate_tests
 
   cli::cli_h2("climasus_metaregression")
@@ -762,12 +812,9 @@ print.climasus_metaregression <- function(x, ...) {
   cli::cli_text("{.strong Ref value}    : {round(m$ref_value, 3)}")
   cli::cli_rule()
 
-  if (!is.null(er) && nrow(er) > 0L) {
-    p75_row <- er[which.min(abs(er$pct - 0.75)), ]
-    cli::cli_text(
-      "RR avg city (p75): {round(p75_row$rr, 4)} [{round(p75_row$rr_lo, 4)}, {round(p75_row$rr_hi, 4)}]"
-    )
-  }
+  cli::cli_text(
+    "RR avg city (p75): {round(m$p75$rr, 4)} [{round(m$p75$rr_lo, 4)}, {round(m$p75$rr_hi, 4)}]"
+  )
 
   if (!is.null(het) && nrow(het) >= 2L) {
     full_row <- het[het$model == "full", ]
@@ -832,9 +879,9 @@ vcov.climasus_metaregression <- function(object, ...) {
 
 #' Tidy a climasus_metaregression object into a summary tibble
 #'
-#' Returns a one-row tibble summarising the meta-regression result plus
-#' a `covariate_tests` column containing the nested covariate test table.
-#' Suitable for combining results across multiple analyses.
+#' Returns a one-row tibble summarising the meta-regression result, suitable for
+#' combining results across multiple analyses. The covariate tests are in
+#' `x$covariate_tests`.
 #'
 #' @param x A `climasus_metaregression` object from `sus_mod_metaregression()`.
 #' @param ... Unused.
@@ -844,12 +891,7 @@ vcov.climasus_metaregression <- function(object, ...) {
 tidy.climasus_metaregression <- function(x, ...) {
   m    <- x$meta
   het  <- x$heterogeneity
-  er   <- x$exposure_response
-
-  p75_row <- if (!is.null(er) && nrow(er) > 0L)
-    er[which.min(abs(er$pct - 0.75)), ]
-  else
-    tibble::tibble(rr = NA_real_, rr_lo = NA_real_, rr_hi = NA_real_)
+  p75_row <- m$p75
 
   full_het  <- if (!is.null(het)) het[het$model == "full", ] else
     tibble::tibble(Q = NA_real_, df_het = NA_integer_, p_het = NA_real_, i2 = NA_real_, r2_het = NA_real_)

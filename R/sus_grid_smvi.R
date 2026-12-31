@@ -63,6 +63,9 @@ utils::globalVariables(c(
 #'   assigned to municipalities and aggregated. If `NULL`, the raw event table
 #'   (Brazil bounding box if `brazil_only = TRUE`) for the requested years is
 #'   returned.
+#'   The health data itself is also accepted (data.frame, `climasus_df`, lazy
+#'   Arrow/DuckDB table or the output of [sus_spatial_join()]): polygons then
+#'   come from the same cached layer as [sus_spatial_join()].
 #'
 #' @param aggregate_by Character scalar, `"year"` (default) or `"month"`
 #'   (validated with `match.arg()`, partial matching allowed). Temporal resolution
@@ -187,7 +190,7 @@ sus_grid_smvi <- function(
 
   if (!is.null(municipalities)) {
     if (!requireNamespace("sf", quietly = TRUE)) cli::cli_abort(msg$need_sf)
-    if (!inherits(municipalities, "sf")) cli::cli_abort(msg$muni_not_sf)
+    municipalities <- .sus_grid_units(municipalities, verbose, lang)
   }
 
   if (!is.logical(use_cache) || length(use_cache) != 1) cli::cli_abort(msg$invalid_use_cache)

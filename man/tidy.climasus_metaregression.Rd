@@ -15,7 +15,7 @@
 A one-row tibble.
 }
 \description{
-Returns a one-row tibble summarising the meta-regression result plus
-a \code{covariate_tests} column containing the nested covariate test table.
-Suitable for combining results across multiple analyses.
+Returns a one-row tibble summarising the meta-regression result, suitable for
+combining results across multiple analyses. The covariate tests are in
+\code{x$covariate_tests}.
 }

@@ -125,7 +125,7 @@ percentile of exposure (used by \code{sus_mod_plot_dlnm(type = "lag")}): columns
 \code{lag_peak}, \code{disp_ratio}, \code{aic_poisson}.}
 \item{\verb{$data_daily}}{Aggregated daily tibble used for model
 fitting (outcome summed; climate averaged across municipalities).}
-\item{\verb{$diagnostics}}{List: \code{disp_ratio}, \code{disp_category},
+\item{\verb{$diagnostics}}{List: \code{disp_ratio} (Pearson), \code{disp_category},
 \code{autocorr_pval}, \code{has_autocorr}, \code{aic_poisson}, \code{deviance},
 \code{null_deviance}, \code{df_residual}.}
 \item{\verb{$meta}}{List of modelling parameters plus the input
@@ -172,8 +172,8 @@ where \eqn{x_0} is the reference value (default: sample median).
 Recommended when \code{disp_ratio > 1.5} (Armstrong, 2006).
 \item \strong{\code{"poisson"}}: Valid only when \eqn{\hat\phi \approx 1}. Provides
 AIC/BIC but underestimates SE under overdispersion.
-\item \strong{\code{"negbin"}}: Redirects to \code{"quasipoisson"} with a warning —
-negative binomial is incompatible with \code{dlnm::crossbasis()}.
+\item \strong{\code{"negbin"}}: Redirects to \code{"quasipoisson"} with a warning — not
+implemented here (it is possible with \code{MASS::glm.nb()}).
 }
 }
 
@@ -189,7 +189,7 @@ negative binomial is incompatible with \code{dlnm::crossbasis()}.
    \code{arglag} \tab When to use \cr
    \code{list(fun = "ns", df = 3)} \tab Smooth decay; temperature mortality \cr
    \code{list(fun = "ns", df = 4)} \tab Bimodal lag; cold effect \cr
-   \code{list(fun = "poly", df = 2)} \tab Conservative; small samples \cr
+   \code{list(fun = "poly", degree = 2)} \tab Conservative; small samples \cr
 }
 }
 
@@ -206,6 +206,23 @@ trends and seasonality that confound the climate-health association
 \item \code{dof_per_year = 8}: Arboviral diseases; sub-seasonal variation.
 \item \code{ns_df = NULL} with \code{dof_per_year = 0}: suppress time control
 (use only when exposure is already an anomaly from climatology).
+}
+}
+
+\section{Limits}{
+
+\itemize{
+\item \strong{Complete series.} Days absent from the data are not zeros for the model.
+Aggregate the cases with \code{complete_dates = TRUE}; a warning says how many
+dates are absent.
+\item \strong{Several municipalities} become one series: cases are added up and the
+exposure is their plain mean, not weighted by population. If climate and
+population differ much between them, fit each one and use \code{\link[=sus_mod_pool]{sus_mod_pool()}}.
+\item \strong{Infectious diseases.} Transmission makes the cases of one day depend on
+the previous ones. The standard errors assume independent residuals, so
+with residual autocorrelation (\verb{$diagnostics$has_autocorr}, always warned)
+the intervals are too narrow, and associations can appear where there are
+none. More \code{dof_per_year} may not solve it; treat the results as exploratory.
 }
 }
 
@@ -253,9 +270,9 @@ Gasparrini, A. (2011). Distributed lag linear and non-linear models in R:
 the package dlnm. \emph{Journal of Statistical Software}, 43(8), 1-20.
 \doi{10.18637/jss.v043.i08}
 
-Gasparrini, A., Armstrong, B., & Kenward, M.G. (2014). Reducing and
-meta-analysing estimates from distributed lag non-linear models.
-\emph{BMC Medical Research Methodology}, 14, 70. \doi{10.1186/1471-2288-14-70}
+Gasparrini, A., & Armstrong, B. (2013). Reducing and meta-analysing
+estimates from distributed lag non-linear models. \emph{BMC Medical Research
+Methodology}, 13, 1. \doi{10.1186/1471-2288-13-1}
 
 Armstrong, B. (2006). Models for the relationship between ambient
 temperature and daily mortality. \emph{Epidemiology}, 17(6), 624-631.

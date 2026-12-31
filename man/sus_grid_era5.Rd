@@ -16,7 +16,8 @@ sus_grid_era5(
   parallel = FALSE,
   workers = 2,
   lang = "pt",
-  verbose = TRUE
+  verbose = TRUE,
+  time_unit = "day"
 )
 }
 \arguments{
@@ -49,7 +50,10 @@ aliases error. Aliases (-> output column, unit):
 auto-detected among \code{code_muni}, \code{CD_MUN}, \code{CD_GEOCMU}. Non-\code{sf} input
 errors. When provided, rasters are aggregated per polygon and a
 \code{climasus_df} is returned. If \code{NULL}, file paths or a \code{SpatRaster} are
-returned instead (see \code{raster_area}).}
+returned instead (see \code{raster_area}).
+The health data itself is also accepted (data.frame, \code{climasus_df}, lazy
+Arrow/DuckDB table or the output of \code{\link[=sus_spatial_join]{sus_spatial_join()}}): polygons then
+come from the same cached layer as \code{\link[=sus_spatial_join]{sus_spatial_join()}}.}
 
 \item{raster_area}{Only used when \code{municipalities = NULL}. One of:
 \itemize{
@@ -89,6 +93,25 @@ needed. Default \code{FALSE}.}
 \code{"es"}; other values error.}
 
 \item{verbose}{Logical scalar. If \code{TRUE} (default), prints progress messages.}
+
+\item{time_unit}{Temporal unit of the result. Daily sources default to
+\code{"day"}; the others default to \code{NULL}, which keeps the resolution of the
+source (as \code{NULL} does everywhere). Coarser units summarise to that period,
+with the same names and period dates as \code{\link[=sus_data_aggregate]{sus_data_aggregate()}}:
+\itemize{
+\item \code{"day"}, \code{"week"} (Sunday to Saturday) or \code{"epiweek"} (same weeks,
+plus \code{epi_year} and \code{epi_week}, the Brazilian epidemiological week).
+\item \code{"month"}, \code{"bimonth"}, \code{"quarter"}, \code{"halfyear"}, \code{"year"}.
+\item \code{"season"}: DJF, MAM, JJA, SON (December starts the summer of the
+following January and February).
+\item Multiples such as \code{"5 days"}, \code{"14 days"} or \code{"3 months"}.
+}
+Totals (rainfall, ETo, fire counts) are summed and the other variables
+averaged; \code{date} is the first day of the period and \code{n_days} (or
+\code{n_months}) how many were summarised. Periods cut by the requested
+\code{years}/\code{months} are kept, so check that column before comparing totals. A
+unit finer than the source (e.g. weekly from monthly data) is an error. Use
+daily data for \code{lag_days} in \code{\link[=sus_grid_join]{sus_grid_join()}}.}
 }
 \value{
 \itemize{

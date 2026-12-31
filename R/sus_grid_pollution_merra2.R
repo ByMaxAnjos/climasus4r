@@ -73,6 +73,9 @@ utils::globalVariables(c(
 #'   or `NULL` (default). Non-`sf` input errors. When provided, requires `terra`
 #'   and `exactextractr`; a `climasus_df` is returned. If `NULL`, cached NetCDF
 #'   paths (or a `SpatRaster`, see `raster_area`) are returned.
+#'   The health data itself is also accepted (data.frame, `climasus_df`, lazy
+#'   Arrow/DuckDB table or the output of [sus_spatial_join()]): polygons then
+#'   come from the same cached layer as [sus_spatial_join()].
 #'
 #' @param raster_area Only used when `municipalities = NULL`. One of:
 #'   \itemize{
@@ -126,6 +129,11 @@ utils::globalVariables(c(
 #'
 #' @param verbose Logical scalar. Print progress messages. Default `TRUE`.
 #'
+#' @param parallel Logical scalar. Download the files in parallel R sessions
+#'   (needs `furrr` and `future`). Default `FALSE`.
+#' @param workers Integer. Number of sessions when `parallel = TRUE`. Default `2`.
+#'
+#' @inheritParams sus_grid_era5
 #' @return
 #' \itemize{
 #'   \item If `municipalities` is provided: a `climasus_df` with columns
@@ -202,7 +210,16 @@ sus_grid_pollution_merra2 <- function(
     use_cache       = TRUE,
     cache_dir       = "~/.climasus4r_cache/merra2",
     lang            = "pt",
-    verbose         = TRUE) {
+    verbose         = TRUE,
+    parallel = FALSE,
+    workers  = 2,
+    time_unit = NULL) {
+  if (!is.null(time_unit)) {
+    return(.with_time_unit(sys.function(), match.call(), parent.frame(),
+                           time_unit, switch(resolution[1], daily = "day", annual = "year", "month"), lang))
+  }
+
+  .sus_check_parallel(parallel, workers, if (isTRUE(lang %in% c("en", "es"))) lang else "pt")
 
   # \u2500\u2500 1. Validation \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
 
@@ -265,7 +282,7 @@ sus_grid_pollution_merra2 <- function(
   # Municipalities
   if (!is.null(municipalities)) {
     if (!requireNamespace("sf", quietly = TRUE)) cli::cli_abort(msg$need_sf)
-    if (!inherits(municipalities, "sf"))        cli::cli_abort(msg$muni_not_sf)
+    municipalities <- .sus_grid_units(municipalities, verbose, lang)
     rlang::check_installed("terra",         reason = "to read MERRA-2 NetCDF files")
     rlang::check_installed("exactextractr", reason = "to aggregate rasters to polygons")
   }
@@ -346,7 +363,8 @@ sus_grid_pollution_merra2 <- function(
   }
 
   # \u2500\u2500 5. Download with auth \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
-  for (i in seq_len(nrow(unique_nc))) {
+  .sus_plan(parallel, workers)
+  invisible(.sus_map(seq_len(nrow(unique_nc)), function(i) {
     .merra2_download_file(
       url            = unique_nc$url[i],
       cache_path     = unique_nc$cache_nc[i],
@@ -357,7 +375,7 @@ sus_grid_pollution_merra2 <- function(
       verbose        = verbose,
       msg            = msg
     )
-  }
+  }, parallel))
 
   # \u2500\u2500 6. Return file paths (or raster) if no municipalities \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
   if (is.null(municipalities)) {

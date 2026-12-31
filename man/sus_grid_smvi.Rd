@@ -26,7 +26,10 @@ error; character values error). De-duplicated, sorted, coerced with
 or \code{NULL} (default). Non-\code{sf} input errors. When provided, events are
 assigned to municipalities and aggregated. If \code{NULL}, the raw event table
 (Brazil bounding box if \code{brazil_only = TRUE}) for the requested years is
-returned.}
+returned.
+The health data itself is also accepted (data.frame, \code{climasus_df}, lazy
+Arrow/DuckDB table or the output of \code{\link[=sus_spatial_join]{sus_spatial_join()}}): polygons then
+come from the same cached layer as \code{\link[=sus_spatial_join]{sus_spatial_join()}}.}
 
 \item{aggregate_by}{Character scalar, \code{"year"} (default) or \code{"month"}
 (validated with \code{match.arg()}, partial matching allowed). Temporal resolution

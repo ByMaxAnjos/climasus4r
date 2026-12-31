@@ -12,9 +12,9 @@ sus_mod_spatial_bayes(
   offset = NULL,
   family = c("poisson", "binomial", "gaussian"),
   model = c("bym", "leroux", "independent", "bym2"),
-  n_iter = 10000L,
-  burnin = 2000L,
-  thin = 10L,
+  n_iter = 100000L,
+  burnin = n_iter\%/\%5L,
+  thin = max(1L, n_iter\%/\%1000L),
   prior_tau2 = c(1, 0.01),
   seed = 42L,
   lang = "pt",
@@ -26,33 +26,41 @@ sus_mod_spatial_bayes(
 (see \code{\link[=sus_data_aggregate]{sus_data_aggregate()}}) with \strong{exactly one row per municipality}
 (\code{nrow(df)} must equal \code{W$n_regions}, otherwise error; for panels use
 \code{\link[=sus_mod_spacetime_bayes]{sus_mod_spacetime_bayes()}}). Must contain \code{code_muni} (IBGE code), the
-\code{outcome} column and all \code{covariates}/\code{offset} columns. Rows are sorted
-by \code{code_muni} internally, so \code{W} must follow the same sorted order.}
+\code{outcome} column and all \code{covariates}/\code{offset} columns. Rows are
+matched to the regions of \code{W} by \code{code_muni} (6 or 7 digits), so row
+order is irrelevant. If \code{W} was built from polygons without \code{code_muni},
+rows are sorted by \code{code_muni} and matched by position, with a warning.}
 
 \item{outcome}{Character scalar. Name of the response column in \code{df}
-(e.g. \code{"deaths"}, \code{"hospitalizations"}). \code{NA} values trigger a warning.}
+(e.g. \code{"deaths"}, \code{"hospitalizations"}). Areas with \code{NA} stay
+in the graph and get a model-predicted value, with a warning.}
 
 \item{W}{A \code{climasus_weights} object from \code{\link[=sus_mod_spatial_weights]{sus_mod_spatial_weights()}}
 with a \verb{$W} dense matrix or a \verb{$nb} neighbour list (a binary adjacency
-matrix is built from it). Errors otherwise.}
+matrix is built from it). Errors otherwise. Areas without neighbours are
+only accepted by \code{"bym2"} and \code{"independent"}.}
 
 \item{covariates}{Character vector of column names in \code{df} included as
 fixed effects, e.g. \code{c("temp_mean", "prec_total")}. \code{NULL} (default)
-fits an intercept-only model. Missing columns error.}
+fits an intercept-only model. Missing columns
+and \code{NA} values error.}
 
 \item{offset}{Character scalar or \code{NULL}. Name of an \strong{expected counts}
 column in \code{df} (natural scale, not logged; must be positive), entered as
-\code{log(offset)} for Poisson models. Default \code{NULL}.}
+\code{log(offset)}. Poisson family only (error otherwise). Default \code{NULL},
+in which case \verb{$rr} is not a relative risk (see above).}
 
 \item{family}{Character scalar. Response distribution: \code{"poisson"}
-(default), \code{"binomial"}, or \code{"gaussian"}. \code{"gaussian"} is not supported
-for \code{model = "bym2"} (error).}
+(default), \code{"binomial"} (0/1 outcome only, as there is no argument for
+the number of trials), or \code{"gaussian"} (only with \code{model = "leroux"} or
+\code{"independent"}).}
 
 \item{model}{Character scalar. Spatial model structure, one of:
 \itemize{
 \item \code{"bym"} (default) -- Besag-York-Mollie model via CARBayes/MCMC.
 \item \code{"leroux"} -- Leroux CAR model via CARBayes/MCMC.
-\item \code{"independent"} -- Independent random effects via CARBayes/MCMC.
+\item \code{"independent"} -- Independent (non-spatial) random effects via
+CARBayes/MCMC (the Leroux model with \eqn{\rho = 0}).
 \item \code{"bym2"} -- Reparameterised BYM2 model via INLA with penalised
 complexity priors. Requires the \strong{INLA} package (not on CRAN; see
 \url{https://www.r-inla.org/download-install}).
@@ -61,14 +69,14 @@ complexity priors. Requires the \strong{INLA} package (not on CRAN; see
 \item{n_iter}{Positive integer scalar. Total MCMC iterations (including
 burn-in), e.g. \code{20000L}. Used only for CARBayes models (\code{"bym"},
 \code{"leroux"}, \code{"independent"}); ignored for \code{model = "bym2"}. Default
-\code{10000L}.}
+\code{100000L}, about half a minute with 400 municipalities.}
 
 \item{burnin}{Positive integer. Number of initial MCMC iterations to
 discard as burn-in. Must be less than \code{n_iter}. Used only for CARBayes
-models. Default \code{2000}. Ignored for \code{model = "bym2"}.}
+models. Default one fifth of \code{n_iter}. Ignored for \code{model = "bym2"}.}
 
 \item{thin}{Positive integer. Thinning interval. Used only for CARBayes
-models. Default \code{10}. Ignored for \code{model = "bym2"}.}
+models. Default \code{n_iter / 1000} (800 draws are kept). Ignored for \code{model = "bym2"}.}
 
 \item{prior_tau2}{Numeric vector of length 2. Shape and rate parameters of
 the Inverse-Gamma prior for the variance of spatial random effects.
@@ -76,8 +84,9 @@ Used only for CARBayes models. Default \code{c(1, 0.01)} (weakly informative).
 Ignored for \code{model = "bym2"} (which uses PC priors instead).}
 
 \item{seed}{Integer scalar. Random seed passed to \code{\link[base:Random]{base::set.seed()}} for
-reproducible MCMC (CARBayes models) or to INLA via \code{inla.seed} (BYM2).
-Default \code{42L}.}
+reproducible MCMC (CARBayes models); the session's random state is
+restored afterwards. INLA is deterministic, so it has no
+effect on \code{"bym2"}. Default \code{42L}.}
 
 \item{lang}{Character scalar. Message language: \code{"pt"} (default), \code{"en"},
 or \code{"es"}; anything else errors (\code{match.arg}).}
@@ -87,11 +96,16 @@ Default \code{TRUE}.}
 }
 \value{
 A named list of class \code{c("climasus_spatial_bayes", "list")} with
-slots \verb{$fixed} (posterior fixed effects), \verb{$random} (spatial random
-effects per municipality), \verb{$rr} (posterior relative risk with 95\%
-credible intervals), \verb{$fitted} (posterior mean fitted values), \verb{$dic}
+slots \verb{$fixed} (posterior fixed effects, intercept included), \verb{$random}
+(total random effect per municipality: structured plus unstructured),
+\verb{$hyper} (posterior of the variance and dependence parameters), \verb{$rr} (posterior relative risk with 95\%
+credible intervals), \verb{$fitted} (posterior mean fitted values), all
+area-level slots being sorted by \code{code_muni}, \verb{$dic}
 (Deviance Information Criterion; for BYM2 a named numeric with both DIC
-and WAIC), \verb{$model}, \verb{$family}, \verb{$n_iter_effective}, and \verb{$call}.
+and WAIC), \verb{$model}, \verb{$family}, \verb{$n_iter_effective} (number of MCMC draws
+kept after burn-in and thinning; \strong{not} the effective sample size),
+\verb{$convergence} (\code{data.frame} with \code{term}, \code{n_effective}, \code{geweke_z};
+\code{NULL} for BYM2), and \verb{$call}.
 }
 \description{
 Fits a Bayesian hierarchical spatial model for disease mapping using
@@ -112,12 +126,14 @@ Smoothed relative risks are computed as:
 \deqn{RR_i = \frac{\hat{Y}_i}{E_i}}
 
 where \eqn{\hat{Y}_i} are the posterior mean fitted counts and \eqn{E_i}
-are the expected counts (offset on the original scale). When no offset is
-supplied, \eqn{E_i} is set to the overall mean of the fitted values, which
-is equivalent to a standardised mortality/morbidity ratio. Credible intervals
-for the RR are derived from the 2.5th and 97.5th percentiles of the
-MCMC samples for fitted values divided by the expected (CARBayes models), or
-from the INLA marginal posterior quantiles (BYM2 model).
+are the expected counts (offset on the original scale), with 95\% credible
+intervals from the posterior of \eqn{\hat{Y}_i} (MCMC samples for CARBayes,
+marginal quantiles for INLA). This is the total smoothed risk: it includes
+the intercept, the covariates and the random effects.
+
+\strong{Without an offset} \eqn{E_i} is the mean of the fitted values over all
+areas. For counts that is \emph{not} a relative risk nor an SMR: it mostly maps
+population size, and a warning says so.
 }
 
 \section{BYM2 model (INLA)}{
@@ -130,9 +146,11 @@ variance attributable to structured spatial variation. The latent field is:
 
 \deqn{u_i = \frac{1}{\sqrt{\tau}} \left(\sqrt{\phi} v_i^* + \sqrt{1-\phi} w_i\right)}
 
-where \eqn{v_i^*} is the scaled ICAR component and \eqn{w_i \sim N(0,1)}.
-Penalised complexity (PC) priors are placed on \eqn{\phi} and \eqn{\tau}:
-\eqn{P(\phi > 0.5) = 0.5} and \eqn{P(1/\sqrt{\tau} > 1) = 0.01}.
+where \eqn{v_i^*} is the scaled ICAR component (generalised variance 1) and
+\eqn{w_i \sim N(0,1)}. Penalised complexity (PC) priors are placed on
+\eqn{\phi} and \eqn{\tau}: nominally \eqn{P(\phi < 0.5) = 2/3} and
+\eqn{P(1/\sqrt{\tau} > 1) = 0.01}. \verb{$random} holds \eqn{u_i} (structured plus
+unstructured); \eqn{\tau} and \eqn{\phi} are in \verb{$hyper}.
 }
 
 \section{Prior specification (CARBayes models)}{
@@ -141,8 +159,20 @@ Penalised complexity (PC) priors are placed on \eqn{\phi} and \eqn{\tau}:
 \code{prior_tau2} specifies the shape and rate parameters of an
 Inverse-Gamma prior for the variance component \eqn{\tau^2}:
 \eqn{\tau^2 \sim \text{Inv-Gamma}(\text{shape}, \text{rate})}.
-The default \code{c(1, 0.01)} is weakly informative. Fixed-effect coefficients
-receive flat (improper) priors.
+The default \code{c(1, 0.01)} is the CARBayes default. In the BYM model it applies
+to the structured (ICAR) variance only; the unstructured variance
+\eqn{\sigma^2} always uses \eqn{\text{Inv-Gamma}(1, 0.01)}. Fixed-effect
+coefficients receive independent \eqn{N(0, 100000)} priors.
+}
+
+\section{Convergence (CARBayes models)}{
+
+
+A single chain is run. \verb{$convergence} reports the effective sample size and
+the Geweke z-score of every parameter, and a warning is issued when either
+looks bad. \code{"bym"} mixes slowly, because its two spatial effects compete:
+\code{"bym2"} (INLA) separates them and needs no iterations, and is the one to
+prefer when INLA is installed.
 }
 
 \examples{
@@ -167,9 +197,6 @@ result_bym <- sus_mod_spatial_bayes(
   offset     = "expected_deaths",
   family     = "poisson",
   model      = "bym",
-  n_iter     = 10000,
-  burnin     = 2000,
-  thin       = 10,
   seed       = 42,
   lang       = "pt"
 )

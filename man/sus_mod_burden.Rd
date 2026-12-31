@@ -18,16 +18,18 @@ sus_mod_burden(
 \arguments{
 \item{fits}{Named list of \code{climasus_af}, \code{climasus_excess}, or
 \code{climasus_dlnm} objects, e.g. \code{list(sp = af_sp, rj = af_rj)}. Names become
-city/stratum labels (\code{city} column); unnamed or partly named lists get
-\code{"city_1"}, \code{"city_2"}, ... for the missing names. All elements must be
+city/stratum labels (\code{city} column) and must be unique; fits without a name
+are labelled by position (\code{"city_1"}, \code{"city_2"}, ...). All elements must be
 the same class (mixing errors) and the list must be non-empty. A single
-object must still be wrapped in a list.}
+object must still be wrapped in a list. A warning is given when the exposure,
+outcome, lags, CI level or method differ across fits. The totals are only
+meaningful for populations that do not overlap.}
 
 \item{component}{Character scalar. For \code{climasus_af} (and \code{climasus_dlnm})
 inputs: which component to display, one of \code{"total"} (default), \code{"heat"},
-\code{"cold"}, or \code{"all"} (three rows per city). Ranking and \verb{$concentration}
-are always derived from the \code{"total"} component. Ignored for
-\code{climasus_excess} inputs. Other values error.}
+\code{"cold"}, or \code{"all"} (three rows per city). Ranking, \verb{$concentration} and
+\verb{$total_burden} refer to the chosen component (\code{"total"} when \code{"all"}).
+Ignored for \code{climasus_excess} inputs. Other values error.}
 
 \item{rank_by}{Character scalar or \code{NULL}. Ranking metric. AF inputs:
 \code{"an"} (attributable number; default) or \code{"af_pct"} (attributable fraction,
@@ -37,8 +39,9 @@ input type falls back to the default with a warning; any other value
 errors.}
 
 \item{top_n}{Positive integer or \code{NULL} (default). Keep only the \code{top_n}
-highest-ranked cities (e.g. \code{5L}); values larger than the number of cities
-keep all. \code{NULL}, non-numeric or non-positive values keep all cities
+highest-ranked cities (e.g. \code{5L}) in the tables; percentages and
+\verb{$total_burden} still refer to all cities. Values larger than the number of
+cities keep all. \code{NULL}, non-numeric or non-positive values keep all cities
 (no error).}
 
 \item{nsim}{Non-negative integer. Monte Carlo draws passed to \code{\link[=sus_mod_af]{sus_mod_af()}}
@@ -62,13 +65,19 @@ when \code{component = "all"}). For AF inputs: \code{city}, \code{component},
 \code{n_cases}, \code{an}, \code{an_lo}, \code{an_hi}, \code{af_pct}, \code{af_pct_lo},
 \code{af_pct_hi}, \code{rank}, \code{pct_of_total}. For excess inputs: \code{city},
 \code{n_days}, \code{observed}, \code{expected}, \code{excess}, \code{excess_lo},
-\code{excess_hi}, \code{excess_pct}, \code{rank}, \code{pct_of_total}.}
+\code{excess_hi}, \code{excess_pct}, \code{rank}, \code{pct_of_total}. \code{pct_of_total} is
+the share of the attributable number (or excess count) of all cities,
+whatever \code{rank_by} is. The CI limits belong to each city: their sum is
+not the CI of the total.}
 \item{\verb{$concentration}}{City-level tibble with \code{city}, \code{rank},
 \code{pct_of_total}, and \code{cumulative_pct} for Lorenz-style concentration
-analysis. Always one row per city, based on the total component.}
-\item{\verb{$total_burden}}{Named list with aggregate statistics: \code{an_total}
-and \code{af_pct_avg} for AF inputs; \code{excess_total} and \code{excess_pct_avg}
-for excess inputs. Also contains \code{top_city} and the top city's metric.}
+analysis. Always one row per city.}
+\item{\verb{$total_burden}}{Named list with statistics of all cities:
+\code{an_total}, \code{af_pct_total} (overall AF, sum of AN / sum of cases) and
+\code{af_pct_avg} (unweighted mean of the city AFs) for AF inputs;
+\code{excess_total}, \code{excess_pct_total} (sum of excess / sum of expected) and
+\code{excess_pct_avg} for excess inputs. Also contains \code{top_city} and the top
+city's metric. Point estimates only.}
 \item{\verb{$meta}}{Named list of all parameters used in this call.}
 }
 }
@@ -106,6 +115,15 @@ exc_list <- list(
 sus_mod_burden(exc_list, rank_by = "excess_pct")
 }
 
+}
+\references{
+Gasparrini, A., & Leone, M. (2014). Attributable risk from distributed lag
+models. \emph{BMC Medical Research Methodology}, 14, 55.
+\doi{10.1186/1471-2288-14-55}
+
+Gasparrini, A., et al. (2015). Mortality risk attributable to high and low
+ambient temperature: a multicountry observational study. \emph{The Lancet},
+386(9991), 369-375. \doi{10.1016/S0140-6736(14)62114-0}
 }
 \seealso{
 \code{\link[=sus_mod_af]{sus_mod_af()}}, \code{\link[=sus_mod_excess]{sus_mod_excess()}}, \code{\link[=sus_mod_pool]{sus_mod_pool()}},

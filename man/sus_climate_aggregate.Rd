@@ -21,7 +21,8 @@ sus_climate_aggregate(
   threshold_direction = "above",
   weights = NULL,
   lang = "pt",
-  verbose = TRUE
+  verbose = TRUE,
+  max_fallback_km = 100
 )
 }
 \arguments{
@@ -30,11 +31,20 @@ sus_climate_aggregate(
 rejected). Must contain columns \code{date} (Date), \code{code_muni} (character), and
 geometry column \code{geom}.}
 
-\item{climate_data}{A \code{climasus_df} at stage \code{"climate"} (e.g. from
-\code{\link[=sus_climate_fill_inmet]{sus_climate_fill_inmet()}} or \code{\link[=sus_climate_compute_indicators]{sus_climate_compute_indicators()}}).
-Must contain \code{date} (Date or POSIXct), \code{station_code}, \code{latitude}, \code{longitude},
-and climate variables. Its date range must overlap the health data
-(no overlap is an error; partial overlap is a warning).}
+\item{climate_data}{A \code{climasus_df} at stage \code{"climate"}, from one of two
+sources. Its date range must overlap the health data (no overlap is an
+error; partial overlap is a warning).
+\itemize{
+\item Weather stations (e.g. \code{\link[=sus_climate_fill_inmet]{sus_climate_fill_inmet()}} or
+\code{\link[=sus_climate_compute_indicators]{sus_climate_compute_indicators()}}): \code{date} (Date or POSIXct),
+\code{station_code}, \code{latitude}, \code{longitude} and climate variables. Each
+municipality is matched to its nearest station.
+\item Municipality grids (\verb{sus_grid_*()}, e.g. \code{\link[=sus_grid_brdwgd]{sus_grid_brdwgd()}}):
+\code{code_muni}, \code{date} and the variables, recognised by having
+\code{code_muni} and no \code{station_code}. They are joined by \code{code_muni}, with
+no spatial matching. Keep them daily to use windows and lags, which are
+counted in days.
+}}
 
 \item{climate_var}{Character vector of climate columns to aggregate, e.g.
 \code{"tair_max_c"} or \code{c("tair_max_c", "rh_mean_porc")}, or \code{"all"} (default;
@@ -116,12 +126,20 @@ to inspect available columns.
 }}
 
 \item{time_unit}{Single character string: temporal unit to which climate
-data are aggregated before the join. Default \code{"day"}. Other values:
-\code{"week"}, \code{"month"}, \code{"year"}, \code{"season"} (Brazilian DJF/MAM/JJA/SON), or a
-lubridate unit string such as \code{"2 months"}. Hourly input is always
-aggregated to day first. Note that the health \code{date} is still matched
-against the start date of each period; \code{"quarter"} is not implemented and
-silently falls back to daily resolution.}
+data are aggregated before the join. Hourly input is always aggregated to
+day first. Periods are dated by their first day, as in
+\code{\link[=sus_data_aggregate]{sus_data_aggregate()}}:
+\itemize{
+\item \code{"day"} (default), \code{"week"} (Sunday to Saturday) or \code{"epiweek"}
+(same weeks, plus \code{epi_year} and \code{epi_week}, the Brazilian
+epidemiological week).
+\item \code{"month"}, \code{"bimonth"}, \code{"quarter"}, \code{"halfyear"}, \code{"year"}.
+\item \code{"season"}: DJF, MAM, JJA, SON (December starts the summer of the
+following January and February).
+\item Multiples such as \code{"5 days"}, \code{"14 days"} or \code{"3 months"}.
+}
+The health \code{date} is matched against the start date of each period, so
+aggregate the health data with the same unit.}
 
 \item{temporal_strategy}{Single character string, temporal matching
 strategy (partial matching allowed; invalid values error). Default
@@ -129,13 +147,19 @@ strategy (partial matching allowed; invalid values error). Default
 \describe{
 \item{\code{"exact"}}{Exact date match (same-day temperature for acute heat-related mortality).}
 \item{\code{"discrete_lag"}}{Climate value exactly L days before event.}
-\item{\code{"moving_window"}}{Mean/sum of sliding window (t-W, t). \strong{RECOMMENDED} for cumulative exposure.}
+\item{\code{"moving_window"}}{Sliding window (t-W, t): the total for rainfall and solar
+radiation (\verb{<var>_sum_w<W>}), the mean for the others (\verb{<var>_mean_w<W>}).
+Missing days are left out of the total, within the \code{min_obs} limit. \strong{RECOMMENDED} for cumulative exposure.}
 \item{\code{"offset_window"}}{Aggregates historical interval (t-W2, t-W1), ignoring recent days.}
 \item{\code{"distributed_lag"}}{Creates lag matrix 0 to L for DLNM modeling.}
 \item{\code{"degree_days"}}{Calculates Growing Degree Days (GDD) for thermal stress.}
-\item{\code{"seasonal"}}{Aggregates by climate season (DJF, MAM, JJA, SON).}
+\item{\code{"seasonal"}}{\verb{season_<var>}: the last climate season (DJF, MAM, JJA, SON)
+that had ended before the event, so no later day is read. December
+belongs to the following summer. Total for rainfall and radiation,
+mean otherwise; \code{NA} below \code{min_obs}.}
 \item{\code{"threshold_exceedance"}}{Counts days exceeding threshold (e.g., heatwaves).}
-\item{\code{"cold_wave_exceedance"}}{Counts days below threshold (e.g., cold extremes in southern regions).}
+\item{\code{"cold_wave_exceedance"}}{Counts days below \code{threshold_value} (required)
+in the window \code{window_days} (required).}
 \item{\code{"weighted_window"}}{Weighted mean with decay function.}
 }}
 
@@ -147,8 +171,8 @@ adapt defaults. \code{"auto"} (default) detects it from the mean station latitud
 
 \item{window_days}{Single positive integer (e.g. \code{7}, \code{14}): window length
 in days, covering \code{t-window_days} to \code{t}. Required for \code{moving_window},
-\code{degree_days}, \code{threshold_exceedance}, \code{weighted_window} (and
-\code{cold_wave_exceedance}, see note below); ignored by the other strategies.}
+\code{degree_days}, \code{threshold_exceedance}, \code{cold_wave_exceedance} and
+\code{weighted_window}; ignored by the other strategies.}
 
 \item{lag_days}{Non-negative integer vector. For \code{discrete_lag}: the lags in
 days, e.g. \code{7} or \code{c(0, 7, 14)} (sorted, duplicates dropped; each lag
@@ -175,9 +199,9 @@ from the regional default.}
 computed (otherwise \code{NA}). Used by the window strategies. Default \code{0.7}.}
 
 \item{threshold_value}{Single number (degC) used by \code{threshold_exceedance}
-and \code{cold_wave_exceedance}. If \code{NULL}, uses the regional heat-wave
-threshold (tropical 35, subtropical 32, temperate 30) for both strategies,
-so supply an explicit value (e.g. \code{5}) for \code{cold_wave_exceedance}.}
+and \code{cold_wave_exceedance}. If \code{NULL}, \code{threshold_exceedance} uses the
+regional heat-wave threshold (tropical 35, subtropical 32, temperate 30);
+\code{cold_wave_exceedance} has no default and requires a value (e.g. \code{5}).}
 
 \item{threshold_direction}{Single character string, \code{"above"} (default,
 value > threshold) or \code{"below"} (value < threshold). Only used by
@@ -193,6 +217,10 @@ from 1.0 to 0.1 are generated. Ignored for other strategies.}
 (Portuguese, default), \code{"en"} (English), or \code{"es"} (Spanish).}
 
 \item{verbose}{Logical scalar. If \code{TRUE} (default), displays progress messages.}
+
+\item{max_fallback_km}{Station input only. When the nearest station has no
+value on a day, the 2nd or 3rd nearest supplies it if it is within this
+distance of the municipality. Default \code{100}; \code{0} never substitutes.}
 }
 \value{
 A \code{climasus_df} (tibble) with the original health data and the
@@ -250,15 +278,25 @@ heatwave threshold Tmax > 30degC, \strong{coldwave threshold Tmin < 5degC} (crit
 low autocorrelation.
 }
 
-\subsection{Caveats}{
+\subsection{Data quality rules}{
 \itemize{
-\item \code{cold_wave_exceedance} needs \code{window_days} internally, but the argument
-validation currently only enforces/returns it for the four strategies
-listed under \code{window_days}; check the result when using this strategy.
-\item Variables are collapsed to one value per municipality and day using
-variable-specific rules (sum for rainfall/radiation/degree-days, max for
-Tmax and heat indices, min for Tmin and cold indices, circular mean for
-wind direction, mean otherwise).
+\item Missing is never zero: a day without data is \code{NA}. A window, season or
+period with less than \code{min_obs} of its days is \code{NA}. Totals that pass use
+the days available, so they can be below the true total.
+\item Repeated records for the same place and date are an error.
+\item Station input: each value comes from the nearest station; its gaps are
+filled by the 2nd or 3rd nearest only within \code{max_fallback_km}.
+\code{station_code} and \code{station_distance_km} report the nearest one;
+\code{sus_meta(x, "history")} says how much came from the others.
+\item Sub-daily data are reduced to days (UTC) first: totals for rainfall and
+radiation, maximum or minimum for the max/min variables, circular mean for
+wind direction, mean otherwise.
+\item Climate data by week, month, etc. (from \code{time_unit} or already summarised)
+only work with \code{"exact"}, as the other strategies count days;
+\code{"discrete_lag"} also takes weeks, with lags multiple of 7.
+\item Municipalities without geometry get \code{NA} with station input.
+\item With \code{climate_var = "all"}, the exceedance strategies use temperatures only.
+\item Columns already in \code{health_data} are kept; the new ones get \code{.clim1}, etc.
 }
 }
 

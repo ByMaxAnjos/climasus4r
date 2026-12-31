@@ -226,16 +226,11 @@ if (!"densidade_ubs" %in% names(adaptive_capacity_df)) {
 
 message(">> Bloco 2: ajustando sus_mod_vulnerability_index()...")
 
-# Chamada completa com 3 pilares + extracao automatica de fits DLNM
-# (fits = NULL se mod_dlnm for NULL ou lista invalida)
-fits_dlnm <- if (!is.null(mod_dlnm) && inherits(mod_dlnm, "climasus_dlnm")) {
-  # Caso em que temos um unico ajuste multimunicipios:
-  # sus_mod_vulnerability_index() aceita lista nomeada de climasus_dlnm
-  # Se o ajuste for de uma unica cidade, encapsulamos como lista de 1
-  list(rmsp = mod_dlnm)
-} else {
-  NULL  # sem extracao DLNM automatica
-}
+# Chamada com 3 pilares. `fits` exige uma lista nomeada com um climasus_dlnm
+# POR CIDADE, cujos nomes coincidam com `city`; um unico ajuste agregado da
+# RMSP NAO deve ser passado como se fosse um municipio (isso criaria a entidade
+# artificial "rmsp"). Por isso usamos fits = NULL aqui.
+fits_dlnm <- NULL
 
 vi_fit <- sus_mod_vulnerability_index(
   exposure_df          = exposure_df,
@@ -331,7 +326,7 @@ swot_fit <- sus_mod_swot(
   sensitivity   = NULL,
   score_type    = "both",
   breaks        = c(25, 50, 75),
-  labels        = NULL,   # padrao em pt: Baixo/Medio/Alto/Muito Alto
+  labels        = c("Baixo", "Médio", "Alto", "Muito Alto"),  # 4 categorias para 3 breaks
   city_col      = "city",
   lang          = "pt",
   verbose       = TRUE

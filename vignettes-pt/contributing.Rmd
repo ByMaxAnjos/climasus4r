@@ -423,9 +423,9 @@ Contribuir para um projeto open-source como o `climasus4r` é uma oportunidade d
 
 ---
 
-# Funções a desempenhar
+# Papéis e responsabilidades
 
-Nossa equipe é organizada em **vários níveis de engajamento**, desde liderança técnica até contribuições pontuais. Cada função dentro do fluxo de trabalho possui responsabilidades específicas, mas todos são essenciais para o sucesso do projeto climasus4r.
+Nossa equipe é organizada em **vários níveis de engajamento**, desde liderança técnica até contribuições pontuais. Cada papel dentro do fluxo de trabalho possui responsabilidades específicas, mas todos são essenciais para o sucesso do projeto climasus4r.
 
 <div class="pathway-box" style="line-height: 2;">
   <strong style="display: block; margin-bottom: 8px;">🚀 Perfil de Contribuição:</strong>
@@ -454,12 +454,13 @@ Nossa equipe é organizada em **vários níveis de engajamento**, desde lideran�
 - Coordenar releases e versionamento semântico
 - Revisar e aprovar Pull Requests críticos
 - Gerenciar relacionamentos com instituições parceiras
-- Orientar desenvolvedores sêniores e científicos
+- Orientar desenvolvedores seniores e pesquisadores
 
 **Requisitos:**  
 Experiência avançada em desenvolvimento de pacotes R/Python, gestão de projetos open-source, e liderança técnica. Domínio de Git, CI/CD, e metodologias ágeis.
 
-**Como se tornar um:**  
+**Como se tornar:**
+
 Este papel é atribuído pelo mantenedor atual do projeto baseado em contribuições consistentes, visão estratégica demonstrada e compromisso de longo prazo.
 
 </div>
@@ -478,7 +479,7 @@ Este papel é atribuído pelo mantenedor atual do projeto baseado em contribuiç
 | **Responsabilidades** | • Desenvolver funcionalidades complexas e módulos core<br>• Implementar otimizações de performance e escalabilidade<br>• Criar testes automatizados robustos (`testthat`, `pytest`)<br>• Revisar código de desenvolvedores juniores<br>• Documentar arquitetura técnica e APIs internas |
 | **Stack Tecnológico** | R avançado (`data.table`, `terra`, `sf`, `tidymodels`), Python (`pandas`, `xarray`, `rasterio`), Git avançado, CI/CD (GitHub Actions), Docker |
 | **Requisitos** | • 3+ anos de experiência com R ou Python<br>• Experiência com geoprocessamento e análise espacial<br>• Conhecimento de desenvolvimento de pacotes (`devtools`, `setuptools`)<br>• Capacidade de mentoria técnica |
-| **Como Contribuir** | 1. Procure Issues marcadas com `complex` ou `architecture`<br>2. Proponha melhorias de performance em funções existentes<br>3. Participe de decisões técnicas nas Discussions<br>4. Envie PRs com testes comprehensivos e documentação técnica |
+| **Como Contribuir** | 1. Procure Issues marcadas com `complex` ou `architecture`<br>2. Proponha melhorias de performance em funções existentes<br>3. Participe de decisões técnicas nas Discussions<br>4. Envie PRs com testes abrangentes e documentação técnica |
 
 </div>
 
@@ -491,7 +492,7 @@ Este papel é atribuído pelo mantenedor atual do projeto baseado em contribuiç
 |:---|:---|
 | **Responsabilidades** | • Manter infraestrutura de CI/CD e automação<br>• Gerenciar containers e ambientes de desenvolvimento<br>• Implementar pipelines de dados e ETL<br>• Garantir qualidade de código (linting, formatação)<br>• Otimizar integração com sistemas externos (APIs, bancos de dados) |
 | **Stack Tecnológico** | GitHub Actions, Docker, Linux, SQL/NoSQL, APIs REST, Cloud (AWS/GCP), Python/R para automação |
-| **Requisitos** | • Experiência em DevOps e automação<br>• Conhecimento de boas práticas de software engineering<br>• Familiaridade com ambientes científicos de computação<br>• Capacidade de documentar processos técnicos |
+| **Requisitos** | • Experiência em DevOps e automação<br>• Conhecimento de boas práticas de engenharia de software<br>• Familiaridade com ambientes científicos de computação<br>• Capacidade de documentar processos técnicos |
 | **Como Contribuir** | 1. Melhore nossos workflows de GitHub Actions<br>2. Crie Dockerfiles para ambientes reprodutíveis<br>3. Implemente pipelines de validação de dados<br>4. Otimize a integração contínua e deploy automático |
 
 </div>
@@ -506,7 +507,7 @@ Este papel é atribuído pelo mantenedor atual do projeto baseado em contribuiç
 | **Responsabilidades** | • Implementar funções auxiliares e utilitários<br>• Corrigir bugs de complexidade média<br>• Escrever testes unitários<br>• Refatorar código para melhor legibilidade<br>• Criar exemplos e vignettes |
 | **Stack Tecnológico** | R intermediário (`tidyverse`, `sf` básico), Python intermediário, Git básico, RMarkdown/Quarto |
 | **Requisitos** | • 1+ ano de experiência com R ou Python<br>• Conhecimento de análise de dados<br>• Vontade de aprender desenvolvimento de pacotes<br>• Disponibilidade para receber feedback construtivo |
-| **Como Começar** | 1. Busque Issues com labels `good first issue` ou `help wanted`<br>2. Faça fork do repositório e crie branches nomeadas (`feature/descricao-curta`)<br>3. Participe do programa de mentoria com desenvolvedores sêniores<br>4. Complete tarefas de refactoring e documentação |
+| **Como Começar** | 1. Busque Issues com rótulos `good first issue` ou `help wanted`<br>2. Faça fork do repositório e crie branches nomeadas (`feature/descricao-curta`)<br>3. Participe do programa de mentoria com desenvolvedores seniores<br>4. Complete tarefas de refatoração e documentação |
 
 </div>
 
@@ -524,7 +525,7 @@ Este papel é atribuído pelo mantenedor atual do projeto baseado em contribuiç
 | **Responsabilidades** | • Auditar validade estatística e epidemiológica dos métodos<br>• Validar interpretação de indicadores climáticos e de saúde<br>• Revisar modelos estatísticos implementados<br>• Sugerir novas análises e métricas relevantes<br>• Co-autorar publicações e relatórios técnicos |
 | **Áreas de Expertise** | Epidemiologia, Climatologia, Saúde Pública, Estatística, Biometeorologia, Saúde Ambiental |
 | **Requisitos** | • Formação avançada (mestrado/doutorado) em área correlata<br>• Experiência com análise quantitativa de dados de saúde<br>• Conhecimento de metodologias de pesquisa climática<br>• Interesse em ciência aberta e reprodutibilidade |
-| **Como Participar** | 1. Envie email para `climasus4r.dev@example.com` com assunto "Consultoria Científica"<br>2. Anexe seu CV e descrição de expertise<br>3. Participe de reuniões mensais de validação científica<br>4. Revise Pull Requests que afetam métodos estatísticos |
+| **Como Participar** | 1. Envie e-mail para `climasus4r.dev@example.com` com assunto "Consultoria Científica"<br>2. Anexe seu CV e descrição de expertise<br>3. Participe de reuniões mensais de validação científica<br>4. Revise Pull Requests que afetam métodos estatísticos |
 
 </div>
 
@@ -567,7 +568,7 @@ Este papel é atribuído pelo mantenedor atual do projeto baseado em contribuiç
 
 | | |
 |:---|:---|
-| **Atividades** | • Reportar bugs e sugerir features via Issues<br>• Testar novas versões e dar feedback<br>• Compartilhar casos de uso e aplicações<br>• Divulgar o pacote em eventos e redes sociais<br>• Pequenas correções (typos, links quebrados) |
+| **Atividades** | • Reportar bugs e sugerir funcionalidades via Issues<br>• Testar novas versões e dar feedback<br>• Compartilhar casos de uso e aplicações<br>• Divulgar o pacote em eventos e redes sociais<br>• Pequenas correções (erros de digitação, links quebrados) |
 | **Perfil** | Entusiastas de dados, estudantes, profissionais de saúde, pesquisadores iniciantes — **todos são bem-vindos!** |
 | **Requisitos** | • Conta no GitHub<br>• Interesse em dados de clima e saúde<br>• Vontade de participar da comunidade |
 | **Primeiros Passos** | 1. ⭐ **Star** no repositório para acompanhar atualizações<br>2. 📖 Leia a documentação e tente os exemplos<br>3. 🐛 Encontrou um problema? Abra uma Issue!<br>4. 💡 Tem uma ideia? Inicie uma Discussion<br>5. 🗣️ Conte para colegas sobre o projeto |
@@ -598,7 +599,7 @@ Responda estas perguntas rápidas:
 
 1. **Leia o Código de Conduta** — Todos os papéis exigem respeito mútuo
 2. **Explore o Repositório** — Familiarize-se com a estrutura e documentação existente
-3. **Introduza-se** — Na aba Discussions, apresente-se e mencione seu interesse
+3. **Apresente-se** — Na aba Discussions, apresente-se e mencione seu interesse
 4. **Comece Pequeno** — Escolha uma tarefa simples para primeiro contato
 5. **Cresça Gradualmente** — À medida que ganha confiança, assuma responsabilidades maiores
 
@@ -606,7 +607,7 @@ Responda estas perguntas rápidas:
 
 <div class="callout callout-tip">
 <strong>Reconhecimento:</strong><br>
-Todos os contribuidores são listados no [site climasus4r](https://github.com/ByMaxAnjos/climasus4r). Contribuições significativas são reconhecidas em releases e publicações científicas.
+Todos os contribuidores são listados no <a href="https://github.com/ByMaxAnjos/climasus4r">repositório do climasus4r</a>. Contribuições significativas são reconhecidas em releases e publicações científicas.
 </div>
 
 **Pronto para começar?** 🚀  

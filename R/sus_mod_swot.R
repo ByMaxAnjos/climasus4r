@@ -3,7 +3,7 @@
 # SWOT Analysis for Climate-Health Surveillance
 #
 # Theory:
-#   IPCC AR6 (2022) - Vulnerability = f(Exposure, Sensitivity, Adaptive Capacity)
+#   IPCC AR4 (2007) - Vulnerability = f(Exposure, Sensitivity, Adaptive Capacity)
 #   Andrews (1971) SWOT framework adapted for climate-health public policy
 #   Gasparrini et al. (2017, Lancet Planet Health) - multi-city attribution
 # Input : Named arguments of pre-processed climasus model objects
@@ -30,6 +30,11 @@ utils::globalVariables(c(
     pt = "climasus4r \u2014 An\u00e1lise SWOT Clim\u00e1tico-Sa\u00fade",
     en = "climasus4r \u2014 Climate-Health SWOT Analysis",
     es = "climasus4r \u2014 An\u00e1lisis SWOT Clima-Salud"
+  ),
+  warn_experimental = list(
+    pt = "Fun\u00e7\u00e3o experimental: os escores servem para comunicar e discutir, n\u00e3o para infer\u00eancia. Veja ?sus_mod_swot.",
+    en = "Experimental function: the scores are for communication and discussion, not for inference. See ?sus_mod_swot.",
+    es = "Funci\u00f3n experimental: las puntuaciones sirven para comunicar y discutir, no para inferencia. Vea ?sus_mod_swot."
   ),
   quadrant_S = list(pt = "For\u00e7as",       en = "Strengths",     es = "Fortalezas"),
   quadrant_W = list(pt = "Fraquezas",      en = "Weaknesses",    es = "Debilidades"),
@@ -150,7 +155,10 @@ utils::globalVariables(c(
   entry <- .swot_labels[[key]]
   if (is.null(entry)) return(key)
   msg <- entry[[lang]] %||% entry[["pt"]]
-  if (...length() > 0L) msg <- glue::glue(msg, .envir = rlang::env(...))
+  # Plain substitution: glue() cannot parse messages that carry cli markup ({.val ...})
+  args <- list(...)
+  for (nm in names(args))
+    msg <- gsub(paste0("{", nm, "}"), as.character(args[[nm]]), msg, fixed = TRUE)
   msg
 }
 
@@ -178,19 +186,42 @@ utils::globalVariables(c(
 #' @section SWOT Quadrant Indicators:
 #' | Quadrant | Meaning | Indicators from each input |
 #' |----------|---------|---------------------------|
-#' | **S** Strengths | Current protective factors | `adaptive_capacity_score` (VI), low total AF% (af/burden), low burden rank |
+#' | **S** Strengths | Current protective factors | `adaptive_capacity_score` (VI), low total AF% (af), low burden rank (burden) |
 #' | **W** Weaknesses | Current vulnerabilities | `sensitivity_score` (VI), heat/cold AF% (af), stratum RR inequality (sensitivity) |
 #' | **O** Opportunities | Intervention windows | Low VI percentile (VI), low current exposure (VI) |
 #' | **T** Threats | Climate-health risks | `exposure_score` + `vi_score` (VI), heat RR at P95 (dlnm), attributable number (burden), max stratum RR (sensitivity) |
 #'
-#' All indicators are normalized to 0–100 within the supplied data. For
-#' **Strength** and **Opportunity** indicators the raw value is already oriented
-#' so that higher = better; for **Weakness** and **Threat** indicators, higher
-#' means worse. The quadrant score is the mean of available indicator scores.
+#' All indicators are put on a 0–100 scale (`norm_score`), by one of two rules:
+#' - relative to the cities supplied: the VI indicators, the burden rank and the
+#'   attributable number (0 = lowest city, 100 = highest);
+#' - on a fixed scale, chosen for communication and not taken from the
+#'   literature: attributable fraction in % (0–100, a protective, negative
+#'   fraction counts as 0), RR (1 = 0, 3 or more = 100) and stratum RR ratio
+#'   (1 = 0, 6 or more = 100).
+#'
+#' For **Strength** and **Opportunity** indicators higher means better; for
+#' **Weakness** and **Threat** indicators, higher means worse. The quadrant score
+#' is the unweighted mean of the indicators available. The two rules are not on a
+#' common scale (real attributable fractions are usually below 10%), so compare
+#' cities within a quadrant, not quadrants with each other. The scores are a
+#' communication aid, without uncertainty, and not an inferential result.
 #'
 #' When `vulnerability` and/or `burden` provide multi-city data, the SWOT is
-#' computed per city. Single-city inputs (`af`, `dlnm`, `sensitivity`) are
-#' broadcast to all detected entities and treated as shared context.
+#' computed per city; city names must be spelled alike in both. Single-city inputs
+#' (`af`, `dlnm`, `sensitivity`) are broadcast to all detected entities and treated
+#' as shared context: they do not help to tell the cities apart.
+#'
+#' @section Experimental:
+#'
+#' This function is experimental: its results are for communication and
+#' discussion, not for inference or ranking in a publication, and the scores may
+#' change in future versions. The reasons:
+#' - the scales are conventions of this package, not taken from the literature
+#'   (e.g. an RR of 3 is worth 100 points);
+#' - indicators of different nature (percentages, ranks, relative risks) are
+#'   averaged with equal weights;
+#' - the exposure enters the Threats twice, directly and through the index;
+#' - the scores carry no uncertainty.
 #'
 #' @param vulnerability A `climasus_vi` object from
 #'   [sus_mod_vulnerability_index()], or `NULL` (default). At least one of
@@ -200,16 +231,17 @@ utils::globalVariables(c(
 #' @param af A `climasus_af` object from [sus_mod_af()], or `NULL`. Provides
 #'   total, heat, and cold attributable fraction percentages.
 #' @param burden A `climasus_burden` object from [sus_mod_burden()], or `NULL`.
-#'   Provides city-level ranked attributable numbers and fractions.
+#'   Provides the city rank and the attributable number (or the excess, when
+#'   built from [sus_mod_excess()] results).
 #' @param dlnm A `climasus_dlnm` object from [sus_mod_dlnm()], or `NULL`.
-#'   Provides the heat exposure-response RR at the 95th percentile of
-#'   temperature.
+#'   Provides the exposure-response RR at the 95th percentile of the exposure (or
+#'   the closest one in `$exposure_response`).
 #' @param sensitivity A `climasus_sensitivity` object from
 #'   [sus_mod_sensitivity()], or `NULL`. Provides stratum-level RR inequality
 #'   and the maximum hot RR across strata.
 #' @param score_type Character scalar. Which scores to return: `"both"`
-#'   (default), `"numeric"` (0-100 scores only), or `"categorical"`
-#'   (category labels based on `breaks`).
+#'   (default) or `"categorical"` add the category labels based on `breaks` to the
+#'   0-100 scores; `"numeric"` returns the scores only.
 #' @param breaks Numeric vector of strictly increasing cut-points in (0, 100)
 #'   used to bin numeric scores, e.g. `c(25, 50, 75)` for four categories.
 #'   Default `c(33, 66)` gives three categories. Produces
@@ -232,7 +264,7 @@ utils::globalVariables(c(
 #'     \item{`$scores`}{Tibble. One row per entity with: `entity`,
 #'       `S_score`, `W_score`, `O_score`, `T_score` (numeric 0–100, `NA`
 #'       when no indicators are available for a quadrant), `n_S`, `n_W`,
-#'       `n_O`, `n_T` (indicator counts). When `score_type` \eqn{\in}
+#'       `n_O`, `n_T` (number of indicators with a value). When `score_type` \eqn{\in}
 #'       `c("categorical","both")`: `S_cat`, `W_cat`, `O_cat`, `T_cat`.}
 #'     \item{`$indicators`}{Tibble (long). One row per
 #'       (entity \eqn{\times} quadrant \eqn{\times} indicator): `entity`,
@@ -287,6 +319,8 @@ sus_mod_swot <- function(
       "pt"
     } else lang
   } else match.arg(lang)
+
+  if (verbose) cli::cli_alert_warning(.swl("warn_experimental", lang))
 
   # -- 1. Validate at least one input ------------------------------------------
   inputs_used <- character(0L)
@@ -352,18 +386,21 @@ sus_mod_swot <- function(
     vi_col  <- vulnerability$meta$city_col %||% city_col
     if (!vi_col %in% names(vt)) vi_col <- city_col
     city_nm <- if (vi_col %in% names(vt)) as.character(vt[[vi_col]]) else entities
+    # VI scores are 0-1 (min-max) or unbounded (z-score); SWOT works on 0-100
+    vi100 <- if (identical(vulnerability$meta$normalize, "zscore"))
+      function(v) .swot_norm01(v) * 100 else function(v) v * 100
 
     ind_rows <- c(ind_rows, list(
       # S: adaptive capacity — higher is a strength
       .swot_ind_rows(city_nm, "S", "adaptive_capacity_vi",
                      .swl("ind_adaptive_cap", lang),
-                     vt$adaptive_capacity_score,
-                     direction = "positive"),
+                     vi100(vt$adaptive_capacity_score),
+                     direction = "positive", raw = vt$adaptive_capacity_score),
       # W: population sensitivity — higher is a weakness
       .swot_ind_rows(city_nm, "W", "sensitivity_vi",
                      .swl("ind_sensitivity_vi", lang),
-                     vt$sensitivity_score,
-                     direction = "negative"),
+                     vi100(vt$sensitivity_score),
+                     direction = "negative", raw = vt$sensitivity_score),
       # O: low VI percentile → intervention window (invert)
       .swot_ind_rows(city_nm, "O", "vi_percentile_inv",
                      .swl("ind_vi_opportunity", lang),
@@ -372,62 +409,58 @@ sus_mod_swot <- function(
       # O: low current exposure → prevention window (invert)
       .swot_ind_rows(city_nm, "O", "exposure_inv",
                      .swl("ind_exposure_low", lang),
-                     100 - vt$exposure_score,
+                     100 - vi100(vt$exposure_score),
                      direction = "positive", raw = vt$exposure_score),
       # T: climate exposure — higher is a threat
       .swot_ind_rows(city_nm, "T", "exposure_vi",
                      .swl("ind_exposure_threat", lang),
-                     vt$exposure_score,
-                     direction = "negative"),
+                     vi100(vt$exposure_score),
+                     direction = "negative", raw = vt$exposure_score),
       # T: overall VI score — higher is a threat
       .swot_ind_rows(city_nm, "T", "vi_score_threat",
                      .swl("ind_vi_threat", lang),
-                     vt$vi_score,
-                     direction = "negative")
+                     vi100(vt$vi_score),
+                     direction = "negative", raw = vt$vi_score)
     ))
   }
 
   # 4b. climasus_af (single-city, broadcast to all entities)
   if (!is.null(af)) {
-    ttl      <- af$total
-    tot_row  <- ttl[ttl$component == "total", ]
-    heat_row <- ttl[ttl$component == "heat",  ]
-    cold_row <- ttl[ttl$component == "cold",  ]
-
-    af_total <- abs(tot_row$af_pct  %||% 0)
-    af_heat  <- abs(heat_row$af_pct %||% 0)
-    af_cold  <- abs(cold_row$af_pct %||% 0)
+    # Signed: a protective (negative) AF is no burden. .swot_ind_rows() limits the
+    # score to 0-100, and raw_value keeps the sign. Missing stays NA, not 0.
+    af_of    <- function(comp) af$total$af_pct[match(comp, af$total$component)]
+    af_total <- af_of("total")
+    af_heat  <- af_of("heat")
+    af_cold  <- af_of("cold")
 
     ind_rows <- c(ind_rows, list(
       # S: low total attributable burden (inverted: 100 - AF%)
       .swot_ind_rows(entities, "S", "af_total_inv",
                      .swl("ind_af_strength", lang),
-                     pmax(0, 100 - af_total),
+                     100 - af_total,
                      direction = "positive", raw = af_total),
       # W: heat AF%
       .swot_ind_rows(entities, "W", "heat_af_pct",
                      .swl("ind_heat_af", lang),
-                     pmin(100, af_heat),
+                     af_heat,
                      direction = "negative"),
       # W: cold AF%
       .swot_ind_rows(entities, "W", "cold_af_pct",
                      .swl("ind_cold_af", lang),
-                     pmin(100, af_cold),
+                     af_cold,
                      direction = "negative")
     ))
   }
 
   # 4c. climasus_burden (per-city indicators)
   if (!is.null(burden)) {
-    bt <- burden$burden_table
-    if ("component" %in% names(bt))
-      bt <- bt[bt$component == "total", ]
+    bt       <- .swot_burden_rows(burden)
     cities_b <- as.character(bt$city)
-    n_b      <- nrow(bt)
+    an_val   <- if ("an" %in% names(bt)) bt$an else bt$excess
 
-    # S: inverted rank → lower burden rank (smaller city burden) = strength
-    rank_inv <- if (n_b > 0L) (n_b + 1L - bt$rank) / n_b * 100 else numeric(0L)
-    an_norm  <- .swot_norm01(bt$an) * 100
+    # S: rank 1 is the largest burden, so the last-ranked city scores 100
+    rank_inv <- .swot_norm01(bt$rank) * 100
+    an_norm  <- .swot_norm01(an_val) * 100
 
     ind_rows <- c(ind_rows, list(
       .swot_ind_rows(cities_b, "S", "burden_rank_inv",
@@ -438,7 +471,7 @@ sus_mod_swot <- function(
       .swot_ind_rows(cities_b, "T", "burden_an",
                      .swl("ind_burden_an", lang),
                      an_norm,
-                     direction = "negative", raw = bt$an)
+                     direction = "negative", raw = an_val)
     ))
   }
 
@@ -446,8 +479,8 @@ sus_mod_swot <- function(
   if (!is.null(dlnm)) {
     er <- dlnm$exposure_response
     if (!is.null(er) && nrow(er) > 0L) {
-      # RR at the highest available percentile (proxy for P95 heat effect)
-      rr_95     <- as.numeric(er$rr[which.max(er$pct)] %||% 1)
+      # RR at the available percentile closest to P95
+      rr_95     <- as.numeric(er$rr[which.min(abs(er$pct - 0.95))])
       # Scale: RR 1.0 → 0; RR 3.0 → 100 (linear, capped)
       rr_norm   <- pmin(100, pmax(0, (rr_95 - 1) * 50))
       ind_rows <- c(ind_rows, list(
@@ -506,8 +539,8 @@ sus_mod_swot <- function(
     ent_inds   <- all_inds[all_inds$entity == ent, ]
     quad_score <- function(q) {
       rows <- ent_inds[ent_inds$quadrant == q, ]
-      if (nrow(rows) == 0L) return(list(score = NA_real_, n = 0L))
-      list(score = mean(rows$norm_score, na.rm = TRUE), n = nrow(rows))
+      v    <- rows$norm_score[!is.na(rows$norm_score)]
+      list(score = if (length(v)) mean(v) else NA_real_, n = length(v))
     }
     sq <- quad_score("S")
     wq <- quad_score("W")
@@ -581,6 +614,7 @@ sus_mod_swot <- function(
 #' @keywords internal
 #' @noRd
 .swot_resolve_entities <- function(vulnerability, burden, city_col) {
+  out <- character(0L)
   if (!is.null(vulnerability)) {
     vt  <- vulnerability$vi_table
     col <- vulnerability$meta$city_col %||% city_col
@@ -588,15 +622,18 @@ sus_mod_swot <- function(
       chr_cols <- names(vt)[vapply(vt, is.character, logical(1L))]
       col <- if (length(chr_cols) > 0L) chr_cols[[1L]] else names(vt)[[1L]]
     }
-    return(as.character(vt[[col]]))
+    out <- as.character(vt[[col]])
   }
-  if (!is.null(burden)) {
-    bt <- burden$burden_table
-    if ("component" %in% names(bt))
-      bt <- bt[bt$component == "total", ]
-    return(as.character(bt$city))
-  }
-  "overall"
+  if (!is.null(burden)) out <- union(out, as.character(.swot_burden_rows(burden)$city))
+  if (length(out) == 0L) "overall" else out
+}
+
+#' One row per city: the total when present, else the single component computed
+#' @keywords internal
+#' @noRd
+.swot_burden_rows <- function(burden) {
+  bt <- burden$burden_table
+  if ("total" %in% bt[["component"]]) bt[bt$component == "total", ] else bt
 }
 
 #' Build a set of indicator rows for the indicators tibble
@@ -631,8 +668,9 @@ sus_mod_swot <- function(
 #' @noRd
 .swot_norm01 <- function(x) {
   x   <- as.numeric(x)
+  if (all(is.na(x))) return(x)
   rng <- range(x, na.rm = TRUE)
-  if (!is.finite(diff(rng)) || diff(rng) == 0) return(rep(0.5, length(x)))
+  if (diff(rng) == 0) return(ifelse(is.na(x), NA_real_, 0.5))
   (x - rng[[1L]]) / diff(rng)
 }
 

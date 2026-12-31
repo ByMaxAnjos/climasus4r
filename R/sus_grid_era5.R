@@ -44,6 +44,9 @@
 #'   errors. When provided, rasters are aggregated per polygon and a
 #'   `climasus_df` is returned. If `NULL`, file paths or a `SpatRaster` are
 #'   returned instead (see `raster_area`).
+#'   The health data itself is also accepted (data.frame, `climasus_df`, lazy
+#'   Arrow/DuckDB table or the output of [sus_spatial_join()]): polygons then
+#'   come from the same cached layer as [sus_spatial_join()].
 #'
 #' @param raster_area Only used when `municipalities = NULL`. One of:
 #'   \itemize{
@@ -83,6 +86,25 @@
 #'   `"es"`; other values error.
 #'
 #' @param verbose Logical scalar. If `TRUE` (default), prints progress messages.
+#'
+#' @param time_unit Temporal unit of the result. Daily sources default to
+#'   `"day"`; the others default to `NULL`, which keeps the resolution of the
+#'   source (as `NULL` does everywhere). Coarser units summarise to that period,
+#'   with the same names and period dates as [sus_data_aggregate()]:
+#'   \itemize{
+#'     \item `"day"`, `"week"` (Sunday to Saturday) or `"epiweek"` (same weeks,
+#'       plus `epi_year` and `epi_week`, the Brazilian epidemiological week).
+#'     \item `"month"`, `"bimonth"`, `"quarter"`, `"halfyear"`, `"year"`.
+#'     \item `"season"`: DJF, MAM, JJA, SON (December starts the summer of the
+#'       following January and February).
+#'     \item Multiples such as `"5 days"`, `"14 days"` or `"3 months"`.
+#'   }
+#'   Totals (rainfall, ETo, fire counts) are summed and the other variables
+#'   averaged; `date` is the first day of the period and `n_days` (or
+#'   `n_months`) how many were summarised. Periods cut by the requested
+#'   `years`/`months` are kept, so check that column before comparing totals. A
+#'   unit finer than the source (e.g. weekly from monthly data) is an error. Use
+#'   daily data for `lag_days` in [sus_grid_join()].
 #'
 #' @return
 #' \itemize{
@@ -147,7 +169,12 @@ sus_grid_era5 <- function(
     parallel       = FALSE,
     workers        = 2,
     lang           = "pt",
-    verbose        = TRUE) {
+    verbose        = TRUE,
+    time_unit = "day") {
+  if (!is.null(time_unit) && !identical(time_unit, "day")) {
+    return(.with_time_unit(sys.function(), match.call(), parent.frame(),
+                           time_unit, "day", lang))
+  }
 
   # ============================================================================
   # VALIDATION
@@ -203,9 +230,7 @@ sus_grid_era5 <- function(
     if (!requireNamespace("sf", quietly = TRUE)) {
       cli::cli_abort(msg$need_sf)
     }
-    if (!inherits(municipalities, "sf")) {
-      cli::cli_abort(msg$municipalities_not_sf)
-    }
+    municipalities <- .sus_grid_units(municipalities, verbose, lang)
     rlang::check_installed("exactextractr",
       reason = "to aggregate ERA5-Land rasters to municipality polygons")
   }

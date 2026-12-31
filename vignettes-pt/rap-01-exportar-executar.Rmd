@@ -1,6 +1,6 @@
 ---
-title: "Exportar e Executar Pipelines Reprodutiveis"
-subtitle: "Serializar, ler, inspecionar e reexecutar analises com `sus_rap_export()`, `sus_rap_read()`, `sus_rap_run()` e `sus_rap_update()`"
+title: "Exportar e Executar Pipelines Reprodutíveis"
+subtitle: "Serializar, ler, inspecionar e reexecutar análises com `sus_rap_export()`, `sus_rap_read()`, `sus_rap_run()` e `sus_rap_update()`"
 author:
   - name: "Dr. Max Anjos"
 date: "`r format(Sys.Date(), '%d %B, %Y')`"
@@ -21,7 +21,7 @@ output:
 ---
 
 ```{css, echo=FALSE}
-/* -- Variaveis de Cores Modernas -- */
+/* -- Variáveis de Cores Modernas -- */
 :root {
   --primary-color: #1D9E75;
   --dark-green: #0f3d2e;
@@ -71,34 +71,35 @@ knitr::opts_chunk$set(
 )
 ```
 
-# Introducao — O que e um RAP?
+# Introdução — O que é um RAP?
 
-## O problema da reproducibilidade na epidemiologia ambiental
+## O problema da reprodutibilidade na epidemiologia ambiental
 
-A pesquisa em saude publica e epidemiologia ambiental no Brasil enfrenta
-um desafio crescente: como garantir que uma analise realizada hoje — sobre
-mortalidade por doencas respiratorias em Sao Paulo no inverno de 2022 —
-possa ser reproduzida, atualizada e auditada por outro pesquisador daqui
-a tres anos? Com diferentes versoes de pacotes, bases de dados atualizadas,
-novos municipios a incluir?
+A pesquisa em saúde pública e epidemiologia ambiental no Brasil enfrenta um
+desafio crescente: como garantir que uma análise realizada hoje — sobre
+mortalidade por doenças respiratórias em São Paulo no inverno de 2022 — possa
+ser reproduzida, atualizada e auditada por outro pesquisador daqui a três anos?
+Com diferentes versões de pacotes, bases de dados atualizadas e novos
+municípios a incluir?
 
-Os **Pipelines Analiticos Reprodutiveis** (*Reproducible Analytical
-Pipelines* — RAPs) sao a resposta da ciencia de dados governamental e
-academica a esse problema. O conceito foi formalizado pela **UK Government
-Data Science** (2022) para garantir que analises publicadas por agencias
-publicas sejam auditaveis, atualizaveis e executaveis por qualquer
-colaborador com acesso ao ambiente correto.
+Os **Pipelines Analíticos Reprodutíveis** (*Reproducible Analytical Pipelines* —
+RAPs) são a resposta da ciência de dados governamental e acadêmica a esse
+problema (UK Government Data Science, 2022; Marwick et al., 2018; Wilson
+et al., 2017). O conceito foi formalizado pela **UK Government Data Science**
+(2022) para garantir que análises publicadas por agências públicas sejam
+auditáveis, atualizáveis e executáveis por qualquer colaborador com acesso ao
+ambiente correto.
 
-No `climasus4r`, o modulo RAP serializa todo o pipeline de analise —
-desde a importacao dos dados do DATASUS ate a agregacao temporal — em um
-arquivo de texto portatil (`.R`, `.Rmd` ou `.qmd`), com metadados de
-rastreabilidade embarcados. Isso significa que voce pode:
+No `climasus4r` (Anjos, 2026), o módulo RAP serializa o pipeline de análise — da importação
+dos dados do DATASUS à agregação temporal — em um arquivo de texto portátil
+(`.R`, `.Rmd` ou `.qmd`), com metadados de rastreabilidade embarcados. Isso
+permite:
 
-- **Arquivar** a analise junto ao artigo como material suplementar
-- **Reexecutar** o mesmo pipeline para novas unidades federativas ou
-  periodos com um unico comando
-- **Comparar** duas versoes do pipeline para identificar divergencias
-- **Atualizar** parametros sem reabrir e editar o arquivo manualmente
+- **Arquivar** a análise junto ao artigo como material suplementar;
+- **Reexecutar** o mesmo pipeline para novas unidades federativas ou períodos
+  com um único comando;
+- **Comparar** duas versões do pipeline para identificar divergências;
+- **Atualizar** parâmetros sem reabrir e editar o arquivo manualmente.
 
 ```{=html}
 <div class="feature-grid">
@@ -106,25 +107,25 @@ rastreabilidade embarcados. Isso significa que voce pode:
 <div class="feature-card">
 <div class="feature-icon">📦</div>
 <h3>Portabilidade</h3>
-<p>O pipeline exportado e um arquivo-texto padrao R. Qualquer colaborador com o <code>climasus4r</code> instalado pode reexecuta-lo.</p>
+<p>O pipeline exportado é um arquivo-texto padrão R. Qualquer colaborador com o <code>climasus4r</code> instalado pode inspecioná-lo e executá-lo.</p>
 </div>
 
 <div class="feature-card">
 <div class="feature-icon">🔍</div>
 <h3>Rastreabilidade</h3>
-<p>Metadados automaticos registram versao do R, pacotes, data/hora e plataforma no momento da exportacao.</p>
+<p>O cabeçalho registra versão do R, versão do pacote, data, plataforma e pacotes carregados no momento da exportação.</p>
 </div>
 
 <div class="feature-card">
 <div class="feature-icon">🔄</div>
 <h3>Atualizabilidade</h3>
-<p>Parametros como UF, periodo e sistema DATASUS podem ser sobrescritos sem editar o arquivo exportado.</p>
+<p>Parâmetros como UF, período e sistema DATASUS ficam em um bloco <code>params</code> editável e também podem ser atualizados por função.</p>
 </div>
 
 <div class="feature-card">
 <div class="feature-icon">📊</div>
 <h3>Comparabilidade</h3>
-<p>Duas versoes do pipeline podem ser comparadas lado a lado para identificar o que mudou entre revisoes.</p>
+<p>Dois <code>rap_object</code>s podem ser comparados lado a lado para identificar parâmetros, etapas e versões que mudaram.</p>
 </div>
 
 </div>
@@ -132,85 +133,108 @@ rastreabilidade embarcados. Isso significa que voce pode:
 
 ## A classe `rap_object`
 
-O `sus_rap_export()` retorna um objeto da classe S3 `rap_object`, que e
-uma lista nomeada com sete campos:
+O objeto da classe S3 `rap_object` é criado pela leitura de um arquivo RAP —
+por `sus_rap_read()` (e também por `sus_rap_from_recipe()` ou
+`sus_rap_update()`). Ele é uma lista nomeada com sete campos:
 
-| Campo | Tipo | Descricao |
+| Campo | Tipo | Descrição |
 |-------|------|-----------|
-| `metadata` | lista | Versao do R, pacotes, timestamp, plataforma, semente aleatoria |
-| `params` | lista | Parametros detectados no pipeline (uf, years, system, etc.) |
-| `steps` | lista | Cada etapa do pipeline com sua funcao e argumentos |
-| `structure` | lista | Formato, tipo de output, numero total de etapas |
-| `source` | character | Caminho do arquivo exportado em disco |
-| `format` | character | Formato da exportacao (`"script"`, `"rmarkdown"`, etc.) |
-| `raw` | character | Linhas do arquivo exportado (para inspecao direta) |
+| `metadata` | lista | Versão do R, versão do pacote, data de criação, plataforma e semente aleatória |
+| `params` | lista | Parâmetros detectados no bloco `params` (`uf`, `years`, `system`, `time_unit`, `output_dir`, `lang`, `seed`) |
+| `steps` | lista | Cada etapa detectada no arquivo, com nome da função e parâmetros importantes |
+| `structure` | lista | Etapas, tipo inferido do pipeline, parâmetros de entrada/saída, total de etapas e funções usadas |
+| `source` | character | Caminho normalizado do arquivo lido |
+| `format` | character | Formato detectado (`"script"`, `"rmarkdown"`, `"quarto"`, `"function"` ou `"recipe"`) |
+| `raw` | character | Linhas do arquivo lido (para inspeção direta) |
 
 ```{=html}
 <div class="callout callout-note">
-**Nota:** O `rap_object` herda de `list`, o que significa que voce pode
-acessar qualquer campo com `$` ou `[[`. Por exemplo, `rap$params$uf`
-retorna a unidade federativa registrada no momento da exportacao.
+<strong>Nota:</strong> <code>sus_rap_export()</code> <strong>não</strong> retorna um
+<code>rap_object</code>: ela grava o arquivo em disco e devolve, de forma
+invisível, um vetor de caracteres com as linhas do conteúdo exportado. Para
+obter um <code>rap_object</code>, leia o arquivo com <code>sus_rap_read()</code>.
 </div>
 ```
 
-# Pre-requisitos
+# Pré-requisitos
 
-## Pacotes necessarios
+## Pacotes necessários
 
 ```{r prereqs-install}
-# Instalacao do climasus4r (se ainda nao instalado)
+# Instalação do climasus4r (se ainda não instalado)
 # install.packages("remotes")
 # remotes::install_github("ByMaxAnjos/climasus4r")
 
 library(climasus4r)
-library(dplyr)     # para manipulacao de dados
-library(magrittr)  # para o operador %>%
+library(dplyr)     # manipulação de dados
+library(magrittr)  # operador %>%
 ```
 
 ## Construindo o pipeline de exemplo
 
-Neste tutorial usaremos como caso condutor uma analise de **mortalidade
-por doencas respiratorias no estado de Sao Paulo, 2020-2022**, importada
-do SIM-DO (Sistema de Informacoes sobre Mortalidade). O pipeline e
-definido com `quote()`, que captura a expressao sem avalia-la:
+Neste tutorial usaremos como caso condutor uma análise de **mortalidade por
+doenças respiratórias no estado de São Paulo, 2020–2022**, importada do SIM-DO
+(Sistema de Informações sobre Mortalidade). O pipeline é definido com `quote()`,
+que captura a expressão sem avaliá-la:
 
 ```{r pipeline-definicao}
 pipeline <- quote(
-  sus_data_import(uf = "SP", years = 2020:2022, system = "SIM-DO") |>
-    sus_data_clean_encoding() |>
-    sus_data_standardize() |>
-    sus_data_filter_cid(cid_group = "respiratory") |>
-    sus_data_aggregate(by = "month", lang = "pt")
+  sus_data_import(uf = "SP", year = 2020:2022, system = "SIM-DO") %>%
+    sus_data_clean_encoding() %>%
+    sus_data_standardize() %>%
+    sus_data_filter_cid(disease_group = "respiratory") %>%
+    sus_data_aggregate(time_unit = "month", lang = "pt")
 )
 ```
 
 ```{=html}
+<div class="callout callout-warning">
+<strong>Use <code>%&gt;%</code> na definição do RAP:</strong> o operador
+<code>|&gt;</code> (pipe nativo) é transformado em chamadas aninhadas pelo
+interpretador antes que <code>quote()</code> capture a expressão; com isso, o
+extrator atual do módulo RAP detecta apenas a chamada mais externa. Definindo o
+pipeline com <code>%&gt;%</code>, as cinco etapas são reconhecidas. O
+<code>_targets.R</code> e os scripts gerados podem usar <code>|&gt;</code>
+normalmente na execução.
+</div>
+```
+
+Observe também os nomes atuais dos argumentos usados no pipeline:
+
+- `sus_data_import(year = ...)` — o ano é `year` (o parâmetro do RAP é chamado
+  `years`, mas é traduzido para `year` na chamada);
+- `sus_data_filter_cid(disease_group = ...)` — o grupo de doenças é
+  `disease_group` (ou use `icd_codes`);
+- `sus_data_aggregate(time_unit = ...)` — a unidade temporal é `time_unit`.
+
+```{=html}
 <div class="callout callout-tip">
-**Dica:** O uso de `quote()` e essencial. Ele cria um objeto de linguagem
-(`call`) que o `sus_rap_export()` consegue inspecionar, parametrizar e
-serializar. Se voce passar o resultado de um pipeline ja executado,
-o modulo RAP nao conseguira reconstruir os passos de forma auditavel.
+<strong>Dica:</strong> O uso de <code>quote()</code> é essencial. Ele cria um
+objeto de linguagem (<code>call</code>) que o <code>sus_rap_export()</code> e o
+<code>sus_rap_targets()</code> conseguem inspecionar e serializar. Se você passar
+o resultado de um pipeline já executado, o módulo RAP não conseguirá reconstruir
+os passos.
 </div>
 ```
 
 ## Verificando a estrutura do pipeline
 
 ```{r pipeline-verificacao}
-# O objeto 'pipeline' e um objeto de linguagem do tipo 'call'
+# O objeto 'pipeline' é um objeto de linguagem do tipo 'call'
 class(pipeline)
 #> [1] "call"
 
-# Visualizando a arvore de chamadas
+# Visualizando a árvore de chamadas
 lobstr::ast(!!pipeline)
-#> o-`|>`
-#> +-o-`|>`
-#> | +-o-`|>`
-#> | | +-o-`|>`
-#> | | | +-sus_data_import(uf = "SP", years = 2020:2022, system = "SIM-DO")
+#> o-`%>%`
+#> +-o-`%>%`
+#> | +-o-`%>%`
+#> | | +-o-`%>%`
+#> | | | +-sus_data_import(uf = "SP", year = 2020:2022, system = "SIM-DO")
 #> | | | \-sus_data_clean_encoding()
 #> | | \-sus_data_standardize()
-#> | \-sus_data_filter_cid(cid_group = "respiratory")
-#> \-sus_data_aggregate(by = "month", lang = "pt")
+#> | \-sus_data_filter_cid(disease_group = "respiratory")
+#> \-sus_data_aggregate(time_unit = "month", lang = "pt")
 ```
 
 # `sus_rap_export()` — Serializar o Pipeline
@@ -219,26 +243,42 @@ lobstr::ast(!!pipeline)
 
 ```{r export-assinatura}
 sus_rap_export(
-  pipeline             = NULL,
-  file_path            = NULL,
-  format               = c("script", "rmarkdown", "quarto", "function"),
-  include_metadata     = TRUE,
-  include_validation   = TRUE,
+  pipeline              = NULL,
+  file_path             = NULL,
+  format                = c("script", "rmarkdown", "quarto", "function"),
+  include_metadata      = TRUE,
+  include_validation    = TRUE,
   include_documentation = c("standard", "minimal", "comprehensive"),
-  output_type          = c("analysis", "dashboard", "report"),
-  lang                 = "pt",
-  overwrite            = FALSE
+  output_type           = c("analysis", "dashboard", "report"),
+  lang                  = "pt",
+  overwrite             = FALSE
 )
 ```
 
-## Exportar como script R (formato padrao)
+| Argumento | Descrição |
+|-----------|-----------|
+| `pipeline` | Expressão capturada com `quote()` (ou `rlang::quo()`) com chamadas `sus_*` ligadas por `%>%` |
+| `file_path` | Caminho de saída; `NULL` devolve o conteúdo sem gravar. A extensão deve corresponder a `format` (`.R`, `.Rmd`, `.qmd`, `.R`), caso contrário há aviso |
+| `format` | `"script"` (padrão), `"rmarkdown"`, `"quarto"` ou `"function"` |
+| `include_metadata` | Inclui versão do R, versões de pacotes, data e plataforma |
+| `include_validation` | Inclui bloco de validação (`stopifnot` e checagem de NAs) nos formatos que o implementam |
+| `include_documentation` | `"standard"` (padrão), `"minimal"` ou `"comprehensive"` — validado, mas na versão atual não altera o conteúdo gerado |
+| `output_type` | `"analysis"` (padrão), `"dashboard"` ou `"report"`; no R Markdown, adiciona seção de visualização para `"dashboard"`/`"report"` |
+| `lang` | Idioma de mensagens e comentários (`"pt"`, `"en"`, `"es"`) |
+| `overwrite` | Se `FALSE` (padrão), aborta quando o arquivo já existe |
 
-O formato `"script"` gera um arquivo `.R` auto-contido, com cabecalho de
-metadados, bloco de parametros, bloco de validacao e o pipeline em si.
-E o formato recomendado para arquivamento e reexecucao via linha de comando.
+**Retorno:** invisivelmente, um vetor de caracteres com o conteúdo exportado
+(uma linha por elemento); quando `file_path` é informado, grava o arquivo e
+emite `#>` `✔ Pipeline exportado com sucesso: ...`.
+
+## Exportar como script R (formato padrão)
+
+O formato `"script"` gera um arquivo `.R` com cabeçalho de metadados, bloco de
+parâmetros editável, checagem de dependências, execução do pipeline, validação,
+exportação dos resultados e `sessionInfo()`.
 
 ```{r export-script}
-rap <- sus_rap_export(
+conteudo <- sus_rap_export(
   pipeline              = pipeline,
   file_path             = "analise_respiratoria_sp.R",
   format                = "script",
@@ -247,86 +287,105 @@ rap <- sus_rap_export(
   include_documentation = "standard",
   lang                  = "pt"
 )
-#> v Pipeline exportado para 'analise_respiratoria_sp.R'
-#> i Formato      : script
-#> i Etapas       : 5
-#> i Parametros   : uf, years, system, cid_group, by, lang
-#> i Metadados    : R 4.4.1 | climasus4r 0.1.0 | 2026-06-18 09:32:14
+
+class(conteudo)
+#> [1] "character"
+```
+
+Saída do console (o número de etapas e a versão do R variam conforme o
+ambiente):
+
+```
+#> ℹ Iniciando exportacao RAP | R version 4.4.1 (2024-06-14)
+#> ℹ 5 etapa(s) detectadas no pipeline.
+#> ℹ Gerando conteudo no formato 'script'...
+#> ✔ Pipeline exportado com sucesso: analise_respiratoria_sp.R
 ```
 
 ### Estrutura do arquivo gerado
 
-O arquivo `analise_respiratoria_sp.R` exportado tem a seguinte estrutura:
+O arquivo `analise_respiratoria_sp.R` tem a seguinte organização (trecho
+abreviado). O bloco de parâmetros usa os nomes do RAP (`years`, `time_unit`),
+enquanto a chamada à função real precisa usar `year` (e `time_unit` na
+agregação):
 
 ```{r export-script-conteudo}
-# ============================================================
-# RAP gerado por climasus4r::sus_rap_export()
-# Timestamp : 2026-06-18 09:32:14 BRT
-# R version : 4.4.1 (2024-06-14)
-# climasus4r: 0.1.0
-# Plataforma: aarch64-apple-darwin20
-# ============================================================
+# ============================================================================
+# Pipeline Reprodutivel (RAP) - Mortalidade por Doencas Respiratorias
+# Gerado por climasus4r::sus_rap_export()
+# ============================================================================
+# Versao R  : R version 4.4.1 (2024-06-14)
+# Data      : 2026-06-18
+# Pacote    : climasus4r 1.0.1
+# Plataforma: macos
+# ============================================================================
 
-# -- PARAMETROS (edite aqui para reutilizar o pipeline) ------
+# -- 0. Reprodutibilidade ---------------------------------------------------
+set.seed(42L)
+
+# -- 2. PARAMS (EDITE AQUI) ------------------------------------------------
+# ## -- PARAMS --
 params <- list(
-  uf        = "SP",
-  years     = 2020:2022,
-  system    = "SIM-DO",
-  cid_group = "respiratory",
-  by        = "month",
-  lang      = "pt"
+  uf         = "SP",
+  years      = 2020:2022,
+  system     = "SIM-DO",
+  time_unit  = "month",
+  output_dir = "resultados",
+  lang       = "pt",
+  seed       = 42L
 )
+# ## -- END PARAMS --
 
-# -- VALIDACAO -----------------------------------------------
-stopifnot(
-  is.character(params$uf),
-  all(params$years >= 1979),
-  params$system %in% c("SIM-DO", "SIH", "SINAN", "SIA", "CNES", "SINASC")
-)
-
-# -- PIPELINE ------------------------------------------------
-resultado <- sus_data_import(
-    uf = params$uf, years = params$years, system = params$system
-  ) |>
-  sus_data_clean_encoding() |>
-  sus_data_standardize() |>
-  sus_data_filter_cid(cid_group = params$cid_group) |>
-  sus_data_aggregate(by = params$by, lang = params$lang)
+# -- 3. Execucao do pipeline ------------------------------------------------
+# Trecho ajustado para a API atual: use year = params$years e
+# time_unit = params$time_unit (veja a nota de limitações abaixo).
+df <- sus_data_import(
+  uf     = params$uf,
+  year   = params$years,
+  system = params$system,
+  parallel = TRUE,
+  lang     = params$lang
+) |>
+  sus_data_clean_encoding(lang = params$lang) |>
+  sus_data_standardize(lang = params$lang) |>
+  sus_data_filter_cid(disease_group = "respiratory") |>
+  sus_data_aggregate(time_unit = params$time_unit, lang = params$lang)
 ```
 
-## Estrutura do `rap_object` retornado
-
-```{r export-str}
-str(rap)
-#> List of 7
-#>  $ metadata : list [r_version, packages, timestamp, platform, seed]
-#>  $ params   : list [uf, years, system, cid_group, by, lang]
-#>  $ steps    : list [5 pipeline steps]
-#>  $ structure: list [type, input_params, output_params, total_steps]
-#>  $ source   : chr "analise_respiratoria_sp.R"
-#>  $ format   : chr "script"
-#>  $ raw      : chr [linhas do arquivo exportado]
-#>  - attr(*, "class")= chr [1:2] "rap_object" "list"
-
-# Acessando campos individuais
-rap$params$uf
-#> [1] "SP"
-
-rap$metadata$r_version
-#> [1] "R version 4.4.1 (2024-06-14)"
-
-rap$structure$total_steps
-#> [1] 5
+```{=html}
+<div class="callout callout-warning">
+<strong>Limitações conhecidas da versão atual de <code>sus_rap_export()</code>:</strong>
+<ul>
+<li>o trecho de execução gerado ainda grava <code>years = ...</code> na chamada a
+<code>sus_data_import()</code> (o argumento atual é <code>year</code>), usa
+literais em vez de <code>params$uf</code>/<code>params$years</code> e acrescenta um
+<code>sus_data_export()</code> ao final do encadeamento, cujo retorno é o caminho
+do arquivo (não um <code>data.frame</code>, o que faz a validação de
+<code>include_validation = TRUE</code> falhar);</li>
+<li>os parâmetros das etapas intermediárias são escritos em linhas separadas, o
+que impede o leitor <code>sus_rap_read()</code> de capturá-los;</li>
+<li><code>include_documentation</code> é aceito e validado, mas não altera a
+densidade de comentários nesta versão;</li>
+<li>no Quarto, <code>include_validation</code> e <code>output_type</code> não são
+aplicados na versão atual.</li>
+</ul>
+Revise o script gerado antes de executá-lo (use <code>year = params$years</code>,
+<code>time_unit = params$time_unit</code> e separe a exportação do objeto
+<code>data.frame</code>). O <code>sus_rap_read()</code> também contará as chamadas
+de <code>sus_data_export()</code> do bloco final como etapas.
+</div>
 ```
 
 ## Exportar como R Markdown
 
-Para publicacao de relatorios reproduced com narrativa, use
-`format = "rmarkdown"`. O arquivo `.Rmd` gerado inclui cabecalho YAML,
-blocos de configuracao e o pipeline dentro de chunks executaveis.
+Para publicação de relatórios reproduzíveis com narrativa, use
+`format = "rmarkdown"`. O arquivo `.Rmd` gerado inclui cabeçalho YAML com
+`params`, bloco de setup, seção "Sobre", execução do pipeline, validação
+(opcional), visualização (quando `output_type` é `"dashboard"` ou `"report"`) e
+`sessionInfo()`.
 
 ```{r export-rmarkdown}
-rap_rmd <- sus_rap_export(
+sus_rap_export(
   pipeline              = pipeline,
   file_path             = "relatorio_respiratorio_sp.Rmd",
   format                = "rmarkdown",
@@ -336,114 +395,92 @@ rap_rmd <- sus_rap_export(
   output_type           = "report",
   lang                  = "pt"
 )
-#> v Pipeline exportado para 'relatorio_respiratorio_sp.Rmd'
-#> i Formato      : rmarkdown
-#> i Etapas       : 5
-#> i output_type  : report
-#> i Documentacao : comprehensive
 ```
+
+O YAML gerado define os parâmetros `uf`, `years`, `system`, `time_unit`,
+`output_dir`, `lang` e `seed`. Como no formato script, o trecho de execução
+gerado atualmente precisa ser revisado para usar `year = params$years` na
+importação.
 
 ## Exportar como Quarto
 
-O formato `"quarto"` gera um arquivo `.qmd` compativel com o sistema
-Quarto, ideal para documentos tecnicos modernos com suporte a Python,
-Julia e execucao multipla de engines.
+O formato `"quarto"` gera um arquivo `.qmd` com front matter Quarto, bloco de
+setup, seção "Sobre", execução do pipeline e bloco de sessão.
 
 ```{r export-quarto}
-rap_qmd <- sus_rap_export(
-  pipeline   = pipeline,
-  file_path  = "analise_respiratoria_sp.qmd",
-  format     = "quarto",
+sus_rap_export(
+  pipeline    = pipeline,
+  file_path   = "analise_respiratoria_sp.qmd",
+  format      = "quarto",
   output_type = "dashboard",
-  lang       = "pt"
+  lang        = "pt"
 )
-#> v Pipeline exportado para 'analise_respiratoria_sp.qmd'
-#> i Formato: quarto | output_type: dashboard
 ```
 
-## Exportar como funcao encapsulada
+## Exportar como função encapsulada
 
-O formato `"function"` e o mais adequado para integracao em pacotes ou
-scripts de automacao. O pipeline e encapsulado em uma funcao R com
-todos os parametros como argumentos formais, pronta para ser importada
-ou reutilizada programaticamente.
+O formato `"function"` gera um arquivo com uma função `run_pipeline()` que tem
+como argumentos formais os parâmetros do RAP (`uf`, `years`, `output_dir`,
+`time_unit`, `lang`, `seed`, `verbose`), além de um cabeçalho Roxygen2:
 
 ```{r export-function}
-rap_fn <- sus_rap_export(
-  pipeline   = pipeline,
-  file_path  = "run_analise_respiratoria.R",
-  format     = "function",
-  lang       = "pt"
+sus_rap_export(
+  pipeline  = pipeline,
+  file_path = "run_analise_respiratoria.R",
+  format    = "function",
+  lang      = "pt"
 )
-#> v Pipeline exportado para 'run_analise_respiratoria.R'
-#> i Formato: function
-#> i Funcao gerada: run_pipeline(uf, years, system, cid_group, by, lang)
 ```
 
-O arquivo gerado contem uma funcao como esta:
+Assinatura gerada (os valores padrão refletem o pipeline exportado):
 
 ```{r export-function-conteudo}
 run_pipeline <- function(
-    uf        = "SP",
-    years     = 2020:2022,
-    system    = "SIM-DO",
-    cid_group = "respiratory",
-    by        = "month",
-    lang      = "pt"
+    uf         = "SP",
+    years      = 2020:2022,
+    output_dir = "resultados",
+    time_unit  = "month",
+    lang       = "pt",
+    seed       = 42L,
+    verbose    = TRUE
 ) {
-  sus_data_import(uf = uf, years = years, system = system) |>
-    sus_data_clean_encoding() |>
-    sus_data_standardize() |>
-    sus_data_filter_cid(cid_group = cid_group) |>
-    sus_data_aggregate(by = by, lang = lang)
+  # O corpo gerado encapsula o pipeline; revise os mesmos pontos de API
+  # indicados para o formato script (year, time_unit e separação da exportação).
+  ...
 }
 ```
 
-## Niveis de documentacao (`include_documentation`)
+## Níveis de documentação (`include_documentation`)
 
-O parametro `include_documentation` controla a quantidade de comentarios
-gerados no arquivo exportado:
-
-| Nivel | Descricao |
+| Nível | Descrição |
 |-------|-----------|
-| `"minimal"` | Apenas o cabecalho essencial e o bloco de parametros |
-| `"standard"` | Cabecalho, parametros, validacao e comentarios de etapa |
-| `"comprehensive"` | Tudo acima + descricao de cada funcao, tipos esperados e links para a documentacao |
+| `"minimal"` | Aceito e validado |
+| `"standard"` | Padrão |
+| `"comprehensive"` | Aceito e validado |
 
-```{r export-documentacao-minimal}
-# Exportacao minima -- apenas o essencial
-rap_min <- sus_rap_export(
-  pipeline              = pipeline,
-  file_path             = "analise_minima.R",
-  include_documentation = "minimal",
-  lang                  = "pt"
-)
-```
-
-```{r export-documentacao-comprehensive}
-# Exportacao abrangente -- maxima rastreabilidade
-rap_full <- sus_rap_export(
-  pipeline              = pipeline,
-  file_path             = "analise_completa.R",
-  include_documentation = "comprehensive",
-  lang                  = "pt"
-)
+```{=html}
+<div class="callout callout-note">
+<strong>Implementação atual:</strong> na versão em desenvolvimento, o argumento
+<code>include_documentation</code> é validado contra esses três valores, mas o
+conteúdo gerado não varia com ele. Use-o para expressar a intenção do artefato,
+sem esperar diferença automática na quantidade de comentários.
+</div>
 ```
 
 ```{=html}
 <div class="callout callout-warning">
-**Atencao:** O parametro `overwrite = FALSE` e o padrao. Se o arquivo ja
-existir em disco, `sus_rap_export()` aborta com um erro explicativo.
-Use `overwrite = TRUE` para sobrescrever explicitamente, ou especifique
-um novo caminho.
+<strong>Atenção:</strong> O padrão é <code>overwrite = FALSE</code>. Se o arquivo
+já existir em disco, <code>sus_rap_export()</code> aborta com erro explicativo.
+Use <code>overwrite = TRUE</code> para sobrescrever explicitamente ou escolha um
+novo caminho.
 </div>
 ```
 
 # `sus_rap_read()` — Ler de Volta
 
-Depois de exportado, o arquivo `.R` (ou `.Rmd`/`.qmd`) pode ser lido de
-volta para um `rap_object` em qualquer sessao R, mesmo que o pipeline
-original nao exista mais na memoria.
+Depois de exportado, o arquivo `.R`, `.Rmd` ou `.qmd` pode ser lido de volta
+para um `rap_object` em qualquer sessão R, mesmo que o pipeline original não
+exista mais na memória.
 
 ## Assinatura
 
@@ -455,51 +492,78 @@ sus_rap_read(file_path, lang = "pt", validate = TRUE)
 
 ```{r read-exemplo}
 rap2 <- sus_rap_read("analise_respiratoria_sp.R", lang = "pt")
-#> v Arquivo lido: 'analise_respiratoria_sp.R'
-#> v Metadados validados
-#> i R version  : 4.4.1 (exportado em 2026-06-18 09:32:14)
-#> i climasus4r : 0.1.0
-#> i Etapas     : 5
-#> i Parametros : uf = "SP" | years = 2020:2022 | system = "SIM-DO"
 ```
 
-## Imprimindo o `rap_object`
+Mensagens emitidas (o número de etapas inclui chamadas de `sus_data_export()`
+encontradas no arquivo):
 
-O metodo `print.rap_object()` exibe um resumo formatado do pipeline:
+```
+#> ℹ Lendo RAP: analise_respiratoria_sp.R
+#> ℹ    Formato detectado: script
+#> ✔ Leitura OK | 7 etapas | uf=SP | years=2020:2021:2022
+```
 
-```{r read-print}
-print(rap2)
-#> -- RAP: analise_respiratoria_sp.R -----------------------
-#> Formato   : script
-#> Exportado : 2026-06-18 09:32:14 BRT
-#> R version : 4.4.1 | climasus4r 0.1.0
-#> Plataforma: aarch64-apple-darwin20
-#>
-#> -- Parametros ------------------------------------------
-#> uf        : "SP"
-#> years     : 2020 2021 2022
-#> system    : "SIM-DO"
-#> cid_group : "respiratory"
-#> by        : "month"
-#> lang      : "pt"
-#>
-#> -- Pipeline (5 etapas) ----------------------------------
-#> [1] sus_data_import()
-#> [2] sus_data_clean_encoding()
-#> [3] sus_data_standardize()
-#> [4] sus_data_filter_cid()
-#> [5] sus_data_aggregate()
-#> ---------------------------------------------------------
+## Estrutura do `rap_object` retornado
+
+```{r export-str}
+str(rap2, max.level = 2)
+#> List of 7
+#>  $ metadata :List of 5
+#>   ..$ r_version      : chr "R version 4.4.1 (2024-06-14)"
+#>   ..$ package_version: chr "1.0.1"
+#>   ..$ created        : chr "2026-06-18"
+#>   ..$ platform       : chr "macos"
+#>   ..$ random_seed    : int ...
+#>  $ params   :List of 7
+#>   ..$ uf        : chr "SP"
+#>   ..$ years     : int [1:3] 2020 2021 2022
+#>   ..$ system    : chr "SIM-DO"
+#>   ..$ time_unit : chr "month"
+#>   ..$ lang      : chr "pt"
+#>   ..$ seed      : int 42
+#>   ..$ output_dir: chr "resultados"
+#>  $ steps    : list ...
+#>  $ structure: list ...
+#>  $ source   : chr "/caminho/absoluto/analise_respiratoria_sp.R"
+#>  $ format   : chr "script"
+#>  $ raw      : chr [1:...] ...
+#>  - attr(*, "class")= chr [1:2] "rap_object" "list"
+
+# Acessando campos individuais
+rap2$params$uf
+#> [1] "SP"
+
+rap2$params$years
+#> [1] 2020 2021 2022
+
+rap2$format
+#> [1] "script"
 ```
 
 ```{=html}
 <div class="callout callout-note">
-**Nota:** O argumento `validate = TRUE` (padrao) verifica se o arquivo
-lido contem os campos obrigatorios de metadados (`timestamp`,
-`r_version`, `climasus4r`) e emite um aviso caso o arquivo tenha sido
-editado manualmente e esteja com metadados incompletos. Use
-`validate = FALSE` para suprimir essa verificacao.
+<strong>Nota:</strong> O argumento <code>validate = TRUE</code> (padrão) executa
+uma checagem estrutural do <code>rap_object</code>: avisa se nenhuma etapa foi
+detectada ou se os parâmetros <code>uf</code> e/ou <code>years</code> não foram
+encontrados no arquivo. A leitura é feita por análise de linhas; por isso,
+argumentos escritos em linhas separadas no arquivo podem não ser reconhecidos
+como parâmetros da etapa.
 </div>
+```
+
+## Imprimindo o `rap_object`
+
+O método `print.rap_object()` exibe um resumo formatado do pipeline:
+
+```{r read-print}
+print(rap2)
+#> <rap_object>
+#>   source : /caminho/absoluto/analise_respiratoria_sp.R
+#>   format : script
+#>   type   : Pipeline Generico
+#>   steps  : 7
+#>   uf     : SP
+#>   years  : 2020:2021:2022
 ```
 
 # `sus_rap_inspect()` — Inspecionar e Comparar
@@ -510,69 +574,65 @@ editado manualmente e esteja com metadados incompletos. Use
 sus_rap_inspect(rap, rap2 = NULL, verbose = TRUE, lang = "pt")
 ```
 
-## 5.1 Inspecao de um unico RAP
+## Inspeção de um único RAP
 
-Com apenas um `rap_object`, `sus_rap_inspect()` exibe um resumo
-detalhado do pipeline: etapas, parametros, metadados e, com
-`verbose = TRUE`, o codigo raw do arquivo exportado.
+Com apenas um `rap_object`, `sus_rap_inspect()` exibe um resumo detalhado:
+metadados, estrutura, parâmetros e, com `verbose = TRUE`, a lista de etapas com
+os parâmetros importantes reconhecidos. O retorno (invisível) é uma lista com
+`$summary`.
 
 ```{r inspect-simples}
 sus_rap_inspect(rap2, verbose = TRUE)
-#> == Inspecao: analise_respiratoria_sp.R ==================
-#>
-#> METADADOS
-#>   Timestamp : 2026-06-18 09:32:14 BRT
-#>   R version : 4.4.1
-#>   climasus4r: 0.1.0
-#>   Plataforma: aarch64-apple-darwin20
-#>   Semente   : nao definida
-#>
-#> ESTRUTURA
-#>   Formato      : script
-#>   Total etapas : 5
-#>   Output type  : analysis
-#>   Documentacao : standard
-#>
-#> PARAMETROS
-#>   uf        = "SP"
-#>   years     = 2020:2022
-#>   system    = "SIM-DO"
-#>   cid_group = "respiratory"
-#>   by        = "month"
-#>   lang      = "pt"
-#>
-#> PIPELINE
-#>   [1] sus_data_import(uf, years, system)
-#>   [2] sus_data_clean_encoding()
-#>   [3] sus_data_standardize()
-#>   [4] sus_data_filter_cid(cid_group)
-#>   [5] sus_data_aggregate(by, lang)
-#>
-#> CODIGO (raw)
-#>   [ver arquivo: analise_respiratoria_sp.R]
-#> =========================================================
 ```
 
-## 5.2 Comparacao entre dois RAPs (diff)
+Extrato da saída:
 
-Ao passar dois `rap_object`s, `sus_rap_inspect()` realiza um diff
-estruturado, identificando:
+```
+#> -- rap_object summary --------------------------------
+#>   Source:        /caminho/absoluto/analise_respiratoria_sp.R
+#>   Format:        script
+#>   Type:          Pipeline Generico
+#>   R version:     R version 4.4.1 (2024-06-14)
+#>   Package:       climasus4r 1.0.0
+#>   Created:       2026-06-18
+#>   Platform:      macos
+#>   Seed:          ...
+#>
+#>   Params:
+#>   uf:            SP
+#>   years:         2020:2021:2022
+#>   system:        SIM-DO
+#>   time_unit:     month
+#>   lang:          pt
+#>
+#>   Pipeline steps (7):
+#>    1. sus_data_import ...
+#>    2. sus_data_clean_encoding ...
+#>    ...
+```
 
-- Parametros que mudaram de valor
-- Etapas adicionadas ou removidas
-- Divergencias nos metadados (versao de pacote, plataforma)
+## Comparação entre dois RAPs (diff)
 
-O cenario abaixo compara o pipeline de Sao Paulo com uma versao
-equivalente exportada para o Rio de Janeiro:
+Ao passar dois `rap_object`s, `sus_rap_inspect()` imprime o resumo do primeiro e,
+em seguida, um diff estruturado que identifica:
+
+- parâmetros que mudaram de valor;
+- etapas adicionadas ou removidas (comparação pelos nomes das funções);
+- divergências de versão de pacotes (`version_drift`).
+
+O retorno invisível passa a ser uma lista com `$summary` e `$diff`
+(`params_changed`, `steps_added`, `steps_removed`, `version_drift`).
+
+O cenário abaixo compara o pipeline de São Paulo com uma versão equivalente
+exportada para o Rio de Janeiro:
 
 ```{r inspect-diff-criacao}
-# Primeiro, exportamos o pipeline para o RJ
 pipeline_rj <- quote(
-  sus_data_import(uf = "RJ", years = 2020:2022, system = "SIM-DO") |>
-    sus_data_clean_encoding() |>
-    sus_data_standardize() |>
-    sus_data_filter_cid(cid_group = "respiratory") |>
-    sus_data_aggregate(by = "month", lang = "pt")
+  sus_data_import(uf = "RJ", year = 2020:2022, system = "SIM-DO") %>%
+    sus_data_clean_encoding() %>%
+    sus_data_standardize() %>%
+    sus_data_filter_cid(disease_group = "respiratory") %>%
+    sus_data_aggregate(time_unit = "month", lang = "pt")
 )
 
 sus_rap_export(
@@ -586,36 +646,26 @@ rap_rj <- sus_rap_read("analise_respiratoria_rj.R")
 
 ```{r inspect-diff}
 sus_rap_inspect(rap2, rap_rj)
-#> == Diff: [1] analise_respiratoria_sp.R vs [2] analise_respiratoria_rj.R ==
+```
+
+Trecho da seção de diff:
+
+```
+#> -- Diff: RAP 1 vs RAP 2 ------------------------------
 #>
-#> PARAMETROS ALTERADOS
-#>   uf        : "SP"  -->  "RJ"
-#>
-#> PARAMETROS IDENTICOS
-#>   years, system, cid_group, by, lang
-#>
-#> ETAPAS
-#>   Identicas : 5/5  (nenhuma etapa adicionada ou removida)
-#>
-#> METADADOS
-#>   Timestamps : diferentes (2026-06-18 09:32:14  vs  2026-06-18 09:45:07)
-#>   R version  : identicas (4.4.1)
-#>   climasus4r : identicas (0.1.0)
-#>
-#> CONCLUSAO: pipelines equivalentes com parametro 'uf' distinto.
-#> =========================================================
+#>   Params changed:
+#>   uf            SP  ->  RJ
 ```
 
 ```{=html}
 <div class="callout callout-tip">
-**Dica:** O diff e especialmente util em revisoes de pares. Se um
-colaborador modificar o pipeline e re-exportar, voce pode comparar
-o RAP original com o novo para entender exatamente o que foi alterado,
-sem precisar ler o codigo linha a linha.
+<strong>Dica:</strong> O diff é útil em revisões de pares. Se um colaborador
+modificar o pipeline e re-exportar, você pode comparar o RAP original com o novo
+para entender o que foi alterado, sem ler o código linha a linha.
 </div>
 ```
 
-# `sus_rap_run()` — Reexecutar com Novos Parametros
+# `sus_rap_run()` — Reexecutar com Novos Parâmetros
 
 ## Assinatura
 
@@ -623,98 +673,105 @@ sem precisar ler o codigo linha a linha.
 sus_rap_run(rap, ..., envir = parent.frame(), dry_run = FALSE, lang = "pt")
 ```
 
-Os argumentos passados via `...` sobrescrevem os parametros do RAP
-**apenas na execucao atual** — o arquivo em disco nao e modificado.
-Para modificar permanentemente o arquivo, use `sus_rap_update()` (secao 7).
+Os argumentos passados via `...` são valores R que sobrescrevem os parâmetros
+do RAP **apenas na execução atual**; o arquivo em disco não é modificado. Os
+nomes dos parâmetros seguem o bloco `params` do RAP:
 
-## 6.1 Simulacao com `dry_run = TRUE`
+- `uf`, `system`, `seed`, `output_dir` e `lang` (o `lang` formal controla as
+  mensagens; o parâmetro do pipeline lido vem de `rap$params$lang`);
+- `years` — que é passado para o argumento `year` de `sus_data_import()`. Um
+  vetor `c(2021, 2023)` significa exatamente esses dois anos; use `2021:2023`
+  para o intervalo.
 
-Antes de executar o pipeline com novos parametros, e recomendado verificar
-o codigo que seria executado usando `dry_run = TRUE`. Nenhuma conexao
-ao DATASUS e aberta, nenhum dado e baixado.
+Para modificar permanentemente o arquivo, use `sus_rap_update()`.
+
+## Simulação com `dry_run = TRUE`
+
+Antes de executar o pipeline com novos parâmetros, verifique o código que seria
+executado usando `dry_run = TRUE`. Nenhuma conexão ao DATASUS é aberta e nenhum
+dado é baixado; a função imprime o código reconstruído e o retorno invisível é
+`NULL`.
 
 ```{r run-dry}
 sus_rap_run(rap2, uf = "RJ", years = 2021:2023, dry_run = TRUE)
-#> -- [dry_run] Codigo que seria executado ------------------
-#>
-#> sus_data_import(uf = "RJ", years = 2021:2023, system = "SIM-DO") |>
-#>   sus_data_clean_encoding() |>
-#>   sus_data_standardize() |>
-#>   sus_data_filter_cid(cid_group = "respiratory") |>
-#>   sus_data_aggregate(by = "month", lang = "pt")
-#>
-#> Parametros substituidos: uf = "RJ" | years = 2021:2023
-#> Parametros mantidos    : system, cid_group, by, lang
-#> ----------------------------------------------------------
-#> i Nenhum dado foi baixado (dry_run = TRUE)
+#> ℹ Parametros substituidos: uf, years
+#> ℹ -- [dry_run] Codigo que seria executado --
+#> sus_data_import(uf = "RJ", year = 2021:2023, system = "SIM-DO",
+#>   lang = "pt", parallel = TRUE) |>
+#>   sus_data_clean_encoding(lang = "pt") |>
+#>   sus_data_standardize(lang = "pt") |>
+#>   sus_data_filter_cid(lang = "pt") |>
+#>   sus_data_aggregate(lang = "pt") |>
+#>   sus_data_export(lang = "pt") |>
+#>   sus_data_export(lang = "pt")
 ```
 
-## 6.2 Execucao efetiva
+```{=html}
+<div class="callout callout-warning">
+<strong>Confira o código reconstruído:</strong> na versão atual, a reconstrução
+reaproveita os parâmetros de etapa que foram capturados em <code>rap$steps</code>
+(<code>important_params</code>). Como o arquivo exportado escreve os argumentos
+em linhas separadas, eles podem aparecer omitidos no <code>dry_run</code>, e as
+chamadas de <code>sus_data_export()</code> do bloco final podem ser incluídas.
+Se isso ocorrer, ajuste o RAP de origem ou passe os parâmetros de etapa
+diretamente no pipeline antes de exportar.
+</div>
+```
 
-Confirmado o codigo, remova `dry_run = TRUE` para executar o pipeline:
+## Execução efetiva
+
+Confirmado o código, remova `dry_run = TRUE` para executar o pipeline:
 
 ```{r run-efetivo}
 resultado_rj <- sus_rap_run(
-  rap2,
+  rap   = rap2,
   uf    = "RJ",
-  years = 2021:2023,
-  lang  = "pt"
+  years = 2021:2023
 )
-#> -- Executando RAP: analise_respiratoria_sp.R -------------
-#> i Parametros substituidos: uf = "RJ" | years = 2021:2023
-#> v [1/5] sus_data_import()     ... 148.392 registros importados
-#> v [2/5] sus_data_clean_encoding() ... concluido
-#> v [3/5] sus_data_standardize() ... concluido
-#> v [4/5] sus_data_filter_cid()  ... 42.817 registros (cid_group = "respiratory")
-#> v [5/5] sus_data_aggregate()   ... 36 linhas (mensal, 2021-2023)
-#> -- Pipeline concluido em 4.2 segundos --------------------
+```
 
+As mensagens têm o formato:
+
+```
+#> ℹ Parametros substituidos: uf, years
+#> ℹ Executando | uf=RJ | years=2021:2023
+#> ✔ Concluido | N linhas x K colunas | T s
+```
+
+`N`, `K` e `T` dependem dos dados baixados e do tempo de execução. O retorno é
+invisível; quando o pipeline termina em um `climasus_df`, a classe é preservada:
+
+```{r run-classe}
 class(resultado_rj)
 #> [1] "climasus_df" "tbl_df"      "tbl"         "data.frame"
 ```
 
-## 6.3 Sobrescrevendo multiplos parametros
+## Controle do ambiente de execução
 
-Voce pode sobrescrever quantos parametros quiser em uma unica chamada:
-
-```{r run-multiplos-params}
-resultado_mg_anual <- sus_rap_run(
-  rap2,
-  uf    = "MG",
-  years = 2019:2023,
-  by    = "year",
-  lang  = "en"
-)
-#> -- Executando RAP: analise_respiratoria_sp.R -------------
-#> i Parametros substituidos: uf = "MG" | years = 2019:2023 | by = "year"
-#> v Pipeline concluido em 6.1 segundos
-```
-
-## 6.4 Controle do ambiente de execucao
-
-O argumento `envir` define em qual ambiente o pipeline e avaliado.
-O padrao `parent.frame()` e adequado para uso interativo. Para
-execucoes automatizadas em scripts ou funcoes, passe `envir = new.env()`
-para isolar o pipeline:
+O argumento `envir` define em qual ambiente o pipeline é avaliado. O padrão
+`parent.frame()` é adequado para uso interativo. Para execuções isoladas, use um
+ambiente cujo pai seja o ambiente global (para que os pacotes carregados sejam
+visíveis):
 
 ```{r run-envir}
-env_isolado <- new.env(parent = baseenv())
+env_isolado <- new.env(parent = globalenv())
 resultado_iso <- sus_rap_run(
-  rap2,
-  uf   = "CE",
+  rap   = rap2,
+  uf    = "CE",
   envir = env_isolado
 )
 ```
 
 ```{=html}
 <div class="callout callout-warning">
-**Atencao:** `sus_rap_run()` requer conexao com a internet para baixar
-dados do DATASUS via `microdatasus`. Certifique-se de que o ambiente
-de execucao tem acesso ao servidor do Datasus antes de chamar a funcao.
+<strong>Atenção:</strong> <code>sus_rap_run()</code> exige conexão com a internet
+para baixar dados do DATASUS via <code>microdatasus</code>. Certifique-se de que
+o ambiente de execução tem acesso ao servidor do DATASUS antes de chamar a
+função.
 </div>
 ```
 
-# `sus_rap_update()` — Atualizar Parametros no Arquivo
+# `sus_rap_update()` — Atualizar Parâmetros no Arquivo
 
 ## Assinatura
 
@@ -722,71 +779,94 @@ de execucao tem acesso ao servidor do Datasus antes de chamar a funcao.
 sus_rap_update(rap, ..., backup = TRUE, lang = "pt")
 ```
 
-Enquanto `sus_rap_run()` substitui parametros apenas para a execucao
-atual (sem tocar o arquivo), `sus_rap_update()` **edita permanentemente**
-o bloco de parametros no arquivo em disco. Isso e util quando voce quer
-que a versao "oficial" do pipeline reflita uma mudanca permanente de escopo.
+Enquanto `sus_rap_run()` substitui parâmetros apenas para a execução atual (sem
+tocar o arquivo), `sus_rap_update()` **edita permanentemente** as linhas
+`nome = valor` do bloco `params` no arquivo em disco. Os valores passados em
+`...` devem ser **strings de código R** que serão escritas literalmente no
+arquivo (por exemplo, `uf = '"RJ"'`, `uf = 'c("RJ", "MG")'`,
+`years = "2021:2023"`).
 
-## Atualizando a UF e o periodo
+```{=html}
+<div class="callout callout-warning">
+<strong>Atenção à sintaxe:</strong> passe o valor já com as aspas internas quando
+ele for texto (<code>uf = '"RJ"'</code>) ou uma string com o código de vetor
+(<code>uf = 'c("RJ", "MG")'</code>). Se passar <code>uf = "RJ"</code> sem aspas
+internas, o arquivo ficará com <code>uf = RJ</code>, que não é um literal
+válido de R. Nomes que não existem como linha <code>nome = valor</code> no
+arquivo são ignorados com aviso.
+</div>
+```
+
+## Atualizando a UF e o período
 
 ```{r update-uf-years}
-sus_rap_update(
-  rap2,
-  uf    = c("RJ", "MG"),
-  years = 2021:2023,
-  lang  = "pt"
+rap2_atualizado <- sus_rap_update(
+  rap    = rap2,
+  uf     = 'c("RJ", "MG")',
+  years  = "2021:2023",
+  backup = TRUE,
+  lang   = "pt"
 )
-#> i Backup criado: analise_respiratoria_sp.R.bak (2026-06-18 10:02:31)
-#> v Parametros atualizados em 'analise_respiratoria_sp.R':
-#>   uf    : "SP"          -->  c("RJ", "MG")
-#>   years : 2020:2022     -->  2021:2023
-#> i Parametros nao alterados: system, cid_group, by, lang
 ```
 
-## O bloco de parametros antes e depois
+Mensagens emitidas:
 
-**Antes** da atualizacao:
+```
+#> ℹ Backup criado: analise_respiratoria_sp.R.bak
+#> ℹ   Parametro atualizado: uf = c("RJ", "MG")
+#> ℹ   Parametro atualizado: years = 2021:2023
+#> ✔ Arquivo atualizado: analise_respiratoria_sp.R
+```
+
+## O bloco de parâmetros antes e depois
+
+**Antes** da atualização:
 
 ```{r update-antes}
-# -- PARAMETROS (edite aqui para reutilizar o pipeline) ------
+# -- 2. PARAMS (EDITE AQUI) ------------------------------------------------
+# ## -- PARAMS --
 params <- list(
-  uf        = "SP",
-  years     = 2020:2022,
-  system    = "SIM-DO",
-  cid_group = "respiratory",
-  by        = "month",
-  lang      = "pt"
+  uf         = "SP",
+  years      = 2020:2022,
+  system     = "SIM-DO",
+  time_unit  = "month",
+  output_dir = "resultados",
+  lang       = "pt",
+  seed       = 42L
 )
+# ## -- END PARAMS --
 ```
 
-**Depois** da atualizacao:
+**Depois** da atualização:
 
 ```{r update-depois}
-# -- PARAMETROS (edite aqui para reutilizar o pipeline) ------
-# Atualizado por sus_rap_update() em 2026-06-18 10:02:31
+# -- 2. PARAMS (EDITE AQUI) ------------------------------------------------
+# ## -- PARAMS --
 params <- list(
-  uf        = c("RJ", "MG"),
-  years     = 2021:2023,
-  system    = "SIM-DO",
-  cid_group = "respiratory",
-  by        = "month",
-  lang      = "pt"
+  uf         = c("RJ", "MG"),
+  years      = 2021:2023,
+  system     = "SIM-DO",
+  time_unit  = "month",
+  output_dir = "resultados",
+  lang       = "pt",
+  seed       = 42L
 )
+# ## -- END PARAMS --
 ```
 
-## Backup automatico
+## Backup automático
 
-Por padrao, `backup = TRUE` cria uma copia do arquivo original antes de
-qualquer modificacao, com o sufixo `.bak` e timestamp. Isso garante que
-voce nunca perca a versao anterior do pipeline:
+Por padrão, `backup = TRUE` copia o arquivo original para
+`<arquivo>.bak` (nome fixo, sobrescrito a cada atualização) antes de qualquer
+modificação:
 
 ```{r update-backup}
-# O backup e criado automaticamente:
-# analise_respiratoria_sp.R.bak.2026-06-18_10-02-31
+# O backup é criado automaticamente:
+# analise_respiratoria_sp.R.bak
 
 # Para restaurar manualmente:
 file.copy(
-  "analise_respiratoria_sp.R.bak.2026-06-18_10-02-31",
+  "analise_respiratoria_sp.R.bak",
   "analise_respiratoria_sp.R",
   overwrite = TRUE
 )
@@ -794,22 +874,22 @@ file.copy(
 
 ```{=html}
 <div class="callout callout-tip">
-**Dica de versionamento:** Para projetos em Git, combine
-`sus_rap_update()` com commits regulares. O historico do arquivo
-exportado e o mecanismo de rastreabilidade mais robusto disponivel,
+<strong>Dica de versionamento:</strong> Para projetos em Git, combine
+<code>sus_rap_update()</code> com commits regulares. O histórico do arquivo
+exportado é o mecanismo de rastreabilidade mais robusto disponível,
 especialmente para auditorias externas.
 </div>
 ```
 
 ## Recarregando o RAP atualizado
 
-Apos a atualizacao, releia o arquivo para ter um `rap_object` com os
-parametros novos refletidos em memoria:
+`sus_rap_update()` já devolve (invisivelmente) um `rap_object` relido do arquivo
+atualizado. Também é possível reler explicitamente:
 
 ```{r update-recarregar}
 rap2_atualizado <- sus_rap_read("analise_respiratoria_sp.R")
 
-# Confirme a atualizacao
+# Confirme a atualização
 rap2_atualizado$params$uf
 #> [1] "RJ" "MG"
 
@@ -817,10 +897,21 @@ rap2_atualizado$params$years
 #> [1] 2021 2022 2023
 ```
 
+```{=html}
+<div class="callout callout-note">
+<strong>Nota:</strong> <code>sus_rap_update()</code> altera apenas o bloco
+<code>params</code>. Na versão atual do gerador, o trecho de execução ainda pode
+conter valores literais; para que a atualização afete a execução, garanta que a
+chamada use <code>params$uf</code>, <code>params$years</code> (no argumento
+<code>year</code>) e <code>params$time_unit</code> (no argumento
+<code>time_unit</code>).
+</div>
+```
+
 # Fluxo Completo
 
 O ciclo completo de vida de um RAP no `climasus4r` passa por seis etapas.
-O diagrama abaixo ilustra a sequencia tipica de uso:
+O diagrama abaixo ilustra a sequência típica de uso:
 
 ```{=html}
 <div class="workflow-container">
@@ -840,24 +931,25 @@ O diagrama abaixo ilustra a sequencia tipica de uso:
 </div>
 ```
 
-## Script completo de referencia
+## Script completo de referência
 
-O codigo abaixo reune todas as etapas em um unico script de referencia:
+O código abaixo reúne todas as etapas em um único script de referência:
 
 ```{r fluxo-completo}
 library(climasus4r)
+library(magrittr)
 
-# 1. Definir o pipeline com quote()
+# 1. Definir o pipeline com quote() usando %>%
 pipeline <- quote(
-  sus_data_import(uf = "SP", years = 2020:2022, system = "SIM-DO") |>
-    sus_data_clean_encoding() |>
-    sus_data_standardize() |>
-    sus_data_filter_cid(cid_group = "respiratory") |>
-    sus_data_aggregate(by = "month", lang = "pt")
+  sus_data_import(uf = "SP", year = 2020:2022, system = "SIM-DO") %>%
+    sus_data_clean_encoding() %>%
+    sus_data_standardize() %>%
+    sus_data_filter_cid(disease_group = "respiratory") %>%
+    sus_data_aggregate(time_unit = "month", lang = "pt")
 )
 
-# 2. Exportar para disco
-rap <- sus_rap_export(
+# 2. Exportar para disco (retorna invisivelmente o conteúdo em character)
+conteudo_rap <- sus_rap_export(
   pipeline              = pipeline,
   file_path             = "analise_respiratoria_sp.R",
   format                = "script",
@@ -871,27 +963,36 @@ rap2 <- sus_rap_read("analise_respiratoria_sp.R")
 # 4. Inspecionar
 sus_rap_inspect(rap2, verbose = TRUE)
 
-# 5. Simular execucao com novos parametros (sem baixar dados)
+# 5. Simular execução com novos parâmetros (sem baixar dados)
 sus_rap_run(rap2, uf = "RJ", years = 2021:2023, dry_run = TRUE)
 
 # 6. Executar de verdade
 resultado <- sus_rap_run(rap2, uf = "RJ", years = 2021:2023)
 
-# 7. Atualizar parametros no arquivo para escopo ampliado
-sus_rap_update(rap2, uf = c("RJ", "MG"), years = 2021:2023)
+# 7. Atualizar parâmetros no arquivo para escopo ampliado
+sus_rap_update(rap2, uf = 'c("RJ", "MG")', years = "2021:2023")
 ```
 
-## Tabela de referencia rapida
+## Tabela de referência rápida
 
-| Funcao | Entrada | Saida | Modifica disco? |
+| Função | Entrada | Saída | Modifica disco? |
 |--------|---------|-------|-----------------|
-| `sus_rap_export()` | `quote(pipeline)` | `rap_object` | Sim (cria arquivo) |
-| `sus_rap_read()` | caminho do arquivo | `rap_object` | Nao |
-| `sus_rap_inspect()` | 1 ou 2 `rap_object` | output no console | Nao |
-| `sus_rap_run()` | `rap_object` | `climasus_df` | Nao |
-| `sus_rap_update()` | `rap_object` + params | `rap_object` (invisivel) | Sim (edita arquivo) |
+| `sus_rap_export()` | `quote(pipeline)` | `character` (linhas do conteúdo, invisível) | Sim, se `file_path` informado |
+| `sus_rap_read()` | caminho do arquivo | `rap_object` | Não |
+| `sus_rap_inspect()` | 1 ou 2 `rap_object` | lista invisível (`summary` e, no diff, `diff`); saída no console | Não |
+| `sus_rap_run()` | `rap_object` + parâmetros | resultado do pipeline (invisível; `NULL` se `dry_run = TRUE`) | Não |
+| `sus_rap_update()` | `rap_object` + parâmetros em código R | `rap_object` atualizado (invisível) | Sim (edita arquivo e cria `.bak`) |
 
-# Referencias
+```{=html}
+<div class="callout callout-note">
+Para gerar `_targets.R` e executar com cache do pacote `targets`, continue no
+<a href="rap-02-targets.html">RAP 2 — Pipelines com targets</a>. Para receitas
+YAML, GUI, addin do RStudio e scaffolding de projeto, consulte o
+<a href="rap-03-compartilhar.html">RAP 3 — Compartilhar e Scaffolding</a>.
+</div>
+```
+
+# Referências
 
 - Wilson G, Bryan J, Cranston K, Kitzes J, Nederbragt L, Teal TK (2017).
   Good enough practices in scientific computing.
@@ -900,7 +1001,7 @@ sus_rap_update(rap2, uf = c("RJ", "MG"), years = 2021:2023)
 
 - Marwick B, Boettiger C, Mullen L (2018).
   Packaging data analytical work reproducibly using R (and friends).
-  *The American Statistician*, 72(1), 80-88.
+  *The American Statistician*, 72(1), 80–88.
   <https://doi.org/10.1080/00031305.2017.1375986>
 
 - UK Government Data Science (2022).
@@ -908,21 +1009,21 @@ sus_rap_update(rap2, uf = c("RJ", "MG"), years = 2021:2023)
   Cabinet Office, His Majesty's Government.
   <https://analysisfunction.civilservice.gov.uk/support/reproducible-analytical-pipelines/>
 
-- Anjos M (2026). *climasus4r: Analise integrada saude-clima-ambiente
-  no Brasil*. R package version 0.1.0.
+- Anjos M (2026). *climasus4r: Análise integrada saúde–clima–ambiente
+  no Brasil*. Pacote R versão 1.0.1.
   <https://github.com/ByMaxAnjos/climasus4r>
 
 ---
 
-**Navegacao:**
-[Anterior: Tutoriais Tematicos](tutorials.html) | [Proximo: RAP 2 - Pipelines com targets](rap-02-targets.html)
+**Navegação:**
+[Anterior: Tutoriais Temáticos](tutorials.html) | [Próximo: RAP 2 — Pipelines com targets](rap-02-targets.html)
 
 ```{=html}
 <div style="text-align: center; margin-top: 3rem; padding-top: 2rem; border-top: 2px solid #e1e1e1;">
 
-<p><strong>climasus4r</strong> · Analise integrada saude-clima-ambiente no Brasil</p>
+<p><strong>climasus4r</strong> · Análise integrada saúde–clima–ambiente no Brasil</p>
 
-<p>Encontrou um problema ou tem sugestoes para este tutorial?</p>
+<p>Encontrou um problema ou tem sugestões para este tutorial?</p>
 
 <a href="https://github.com/ByMaxAnjos/climasus4r/issues" class="github-feedback-btn" target="_blank">
   &#x1F41B; Reportar no GitHub

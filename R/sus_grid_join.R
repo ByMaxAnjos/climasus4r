@@ -163,7 +163,7 @@ sus_grid_join <- function(
   # ── 5. Detect grid-only columns (what will be added) ─────────────────────────
   grid_cols <- setdiff(names(grid_data), by)
   # Drop sf geometry column if present
-  grid_cols <- grid_cols[!grid_cols %in% c("geometry", "geom")]
+  grid_cols <- grid_cols[!grid_cols %in% c("geometry", "geom", .time_unit_cols)]
 
   if (length(grid_cols) == 0) {
     cli::cli_abort(msg$no_grid_cols)

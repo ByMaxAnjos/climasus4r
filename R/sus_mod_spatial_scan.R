@@ -69,15 +69,33 @@ utils::globalVariables(c(
   ),
 
   warn_expected_null = list(
-    pt = "Coluna {.arg expected} n\u00e3o encontrada; usando NULL (Poisson simples).",
-    en = "Column {.arg expected} not found; using NULL (simple Poisson).",
-    es = "Columna {.arg expected} no encontrada; usando NULL (Poisson simple)."
+    pt = "Coluna {.arg expected} n\u00e3o encontrada; usando NULL (modelo binomial com a popula\u00e7\u00e3o).",
+    en = "Column {.arg expected} not found; using NULL (binomial model on the population).",
+    es = "Columna {.arg expected} no encontrada; usando NULL (modelo binomial con la poblaci\u00f3n)."
   ),
 
   warn_missing_muni = list(
-    pt = "{n_miss} munic\u00edpio(s) em {.arg df} sem correspond\u00eancia em {.arg municipalities}; removido(s).",
-    en = "{n_miss} municipality(ies) in {.arg df} without match in {.arg municipalities}; removed.",
-    es = "{n_miss} municipio(s) en {.arg df} sin correspondencia en {.arg municipalities}; eliminado(s)."
+    pt = "{n_miss} munic\u00edpio(s) em {.arg df} sem correspond\u00eancia em {.arg municipalities}; removido(s) com seus {n_cases} caso(s).",
+    en = "{n_miss} municipality(ies) in {.arg df} without match in {.arg municipalities}; removed along with their {n_cases} case(s).",
+    es = "{n_miss} municipio(s) en {.arg df} sin correspondencia en {.arg municipalities}; eliminado(s) con sus {n_cases} caso(s)."
+  ),
+
+  warn_missing_data = list(
+    pt = "{n_miss} pol\u00edgono(s) de {.arg municipalities} sem dados ou com {.val {col}} NA em {.arg df}; fora da varredura (ausente n\u00e3o \u00e9 zero).",
+    en = "{n_miss} polygon(s) in {.arg municipalities} with no data or NA {.val {col}} in {.arg df}; left out of the scan (missing is not zero).",
+    es = "{n_miss} pol\u00edgono(s) de {.arg municipalities} sin datos o con {.val {col}} NA en {.arg df}; fuera de la exploraci\u00f3n (ausente no es cero)."
+  ),
+
+  err_dup_muni = list(
+    pt = "{n_dup} c\u00f3digo(s) {.val code_muni} repetido(s) em {.arg {where}}. Agregue para uma linha por munic\u00edpio antes da varredura.",
+    en = "{n_dup} repeated {.val code_muni} code(s) in {.arg {where}}. Aggregate to one row per municipality before scanning.",
+    es = "{n_dup} c\u00f3digo(s) {.val code_muni} repetido(s) en {.arg {where}}. Agregue a una fila por municipio antes de la exploraci\u00f3n."
+  ),
+
+  err_bad_values = list(
+    pt = "Coluna {.val {col}} com valores inv\u00e1lidos em {n_bad} munic\u00edpio(s) (ex.: {.val {ids}}). Casos devem ser >= 0 com total > 0; popula\u00e7\u00e3o e esperados devem ser > 0 e sem NA.",
+    en = "Column {.val {col}} has invalid values in {n_bad} municipality(ies) (e.g. {.val {ids}}). Cases must be >= 0 with total > 0; population and expected must be > 0 with no NA.",
+    es = "Columna {.val {col}} con valores inv\u00e1lidos en {n_bad} municipio(s) (ej.: {.val {ids}}). Los casos deben ser >= 0 con total > 0; poblaci\u00f3n y esperados deben ser > 0 y sin NA."
   ),
 
   err_col_missing = list(
@@ -134,38 +152,54 @@ utils::globalVariables(c(
 #'
 #' @section Methodology:
 #' The scan statistic imposes circular windows of variable radius over the
-#' map. For each window the likelihood ratio (LR) under a Poisson model
-#' (observed vs. expected cases inside vs. outside the window) is computed.
+#' map. For each window with more cases than expected (high-rate clusters
+#' only; low-rate clusters are not searched) the likelihood ratio (LR) of the
+#' window against the rest of the map is computed. The likelihood is
+#' **binomial** (cases out of `population`) when `expected = NULL`, and
+#' **Poisson** (cases against `expected`) when an expected column is given;
+#' for rare outcomes both give nearly the same LR.
 #' The window with the maximum LR is the most-likely cluster. Its p-value is
 #' obtained by comparing to the empirical distribution of max-LR under
-#' `n_simulations` Monte Carlo permutations. Secondary clusters are non-
-#' overlapping windows with LR > the `alpha`-level critical value from the
-#' same Monte Carlo distribution.
+#' `n_simulations` Monte Carlo data sets with the same total number of cases:
+#' `(1 + #{simulated max-LR >= observed}) / (n_simulations + 1)`, which already
+#' accounts for the many windows tested. Secondary clusters do not overlap the
+#' most-likely cluster nor each other, and their LR is compared with that same
+#' max-LR distribution, so their p-values are conservative.
 #'
-#' Computations are delegated to `SpatialEpi::kulldorff()`. Municipality
-#' centroids are derived from the polygon geometry using
-#' [sf::st_centroid()] after reprojecting to WGS 84 (EPSG 4326) so that
-#' longitude/latitude coordinates are passed to `kulldorff()`.
+#' Under the Poisson model the `expected` column is rescaled so that its total
+#' over the scanned municipalities equals the total number of cases (the scan
+#' is conditional on that total). This does not change the LR or the p-values;
+#' it makes `expected` and `RR` relative to the study area rather than to the
+#' external population the expected counts may come from.
+#'
+#' Computations are delegated to `SpatialEpi::kulldorff()`. Windows are grown
+#' by distance between municipality centroids, measured in metres on an
+#' azimuthal equidistant projection centred on the study area (in raw
+#' longitude/latitude degrees a "circle" would be an ellipse on the ground,
+#' ever more so away from the Equator). The simulations follow the session
+#' seed: call [set.seed()] first for reproducible p-values.
 #'
 #' @param df A `data.frame` (or `climasus_df`) with one row per municipality
-#'   and a `code_muni` column (character or numeric; coerced to character),
+#'   and a `code_muni` column (character or numeric, 6 or 7 digits),
 #'   plus the columns named by `cases`, `population` and optionally
-#'   `expected`. Municipalities in `municipalities` without a row in `df` are
-#'   dropped with a warning; if none match the function errors.
+#'   `expected`. Row order is irrelevant. Repeated codes error. Polygons
+#'   without a row in `df`, and rows of `df` without a polygon, are dropped
+#'   with a warning; if none match the function errors.
 #' @param cases Character scalar. Column in `df` with case counts
 #'   (non-negative numeric), e.g. `"deaths"`. Rows with `NA` cases are dropped.
 #' @param population Character scalar. Column in `df` with the at-risk
 #'   population (positive numeric), e.g. `"population"`.
 #' @param municipalities An `sf` object (required) with POLYGON or
 #'   MULTIPOLYGON geometry and a `code_muni` column used to join to `df`;
-#'   errors if not `sf` or if `code_muni` is missing. Centroids are computed
-#'   after reprojecting to EPSG:4326.
+#'   errors if not `sf`, or if `code_muni` is missing or repeated. Needs a CRS.
 #' @param expected Character scalar or `NULL`. Column in `df` with expected
 #'   cases under the null. `NULL` (default) lets `SpatialEpi::kulldorff()`
-#'   derive them from the overall rate. A name not found in `df` only warns
+#'   derive them from the overall rate. Use e.g. age-standardised expected
+#'   counts to adjust for confounders. A name not found in `df` only warns
 #'   and is ignored.
 #' @param max_pop_frac Numeric scalar in (0, 1]. Maximum share of the total
 #'   population a cluster window may contain (e.g. `0.25`). Default `0.5`.
+#'   A municipality with more than this share cannot belong to any cluster.
 #' @param n_simulations Positive integer scalar. Monte Carlo replications,
 #'   e.g. `999L` (default); `9999L` for publication-quality p-values.
 #' @param alpha Numeric scalar in (0, 1). Significance level used to retain
@@ -179,7 +213,10 @@ utils::globalVariables(c(
 #' \describe{
 #'   \item{`$most_likely_cluster`}{Named list:
 #'     `location_ids` (character vector of `code_muni` in the cluster),
-#'     `observed` (numeric), `expected` (numeric), `RR` (relative risk),
+#'     `observed` (numeric), `expected` (numeric),
+#'     `RR` (observed / expected in the cluster, with the whole study area,
+#'     cluster included, as reference; it is therefore closer to 1 than the
+#'     inside-versus-outside relative risk that SaTScan calls RR),
 #'     `log_lik` (log-likelihood ratio), `p_value` (Monte Carlo p-value).}
 #'   \item{`$secondary_clusters`}{List of lists with the same structure as
 #'     `most_likely_cluster`, one per significant secondary cluster. Empty
@@ -188,7 +225,7 @@ utils::globalVariables(c(
 #'     (1 + length of `secondary_clusters`), or 0 if the most-likely cluster
 #'     itself is not significant.}
 #'   \item{`$data`}{Tibble with one row per municipality: `code_muni`,
-#'     `cases`, `population`, `expected`, and a logical column `in_mlc`
+#'     `cases`, `population`, `expected` (summing to the total cases), and a logical column `in_mlc`
 #'     indicating membership in the most-likely cluster.}
 #'   \item{`$meta`}{Named list of analysis parameters.}
 #'   \item{`$call`}{The matched call.}
@@ -213,7 +250,6 @@ utils::globalVariables(c(
 #'
 #' # Download municipality polygons for Minas Gerais (state code 31)
 #' muni_sf <- geobr::read_municipality(code_muni = 31, year = 2020)
-#' muni_sf <- dplyr::rename(muni_sf, code_muni = code_muni)
 #'
 #' # Build a synthetic data.frame
 #' set.seed(42)
@@ -307,22 +343,40 @@ sus_mod_spatial_scan <- function(
   df             <- tibble::as_tibble(df)
   df$code_muni   <- as.character(df$code_muni)
   municipalities$code_muni <- as.character(municipalities$code_muni)
+  key_df   <- .muni_key(df$code_muni)
+  key_muni <- .muni_key(municipalities$code_muni)
+  for (where in c("df", "municipalities")) {
+    n_dup <- sum(duplicated(if (where == "df") key_df else key_muni))
+    if (n_dup > 0L)
+      cli::cli_abort(.sscan_msg("err_dup_muni", lang, n_dup = n_dup, where = where))
+  }
 
   # -- Join df to municipalities -----------------------------------------------
   n_df <- nrow(df)
   if (verbose)
     cli::cli_alert_info(.sscan_msg("step_join", lang, n = n_df))
 
-  muni_joined <- dplyr::left_join(
-    municipalities,
-    df,
-    by = "code_muni"
-  )
+  no_poly <- !key_df %in% key_muni
+  if (any(no_poly) && !all(no_poly))
+    cli::cli_alert_warning(
+      .sscan_msg("warn_missing_muni", lang, n_miss = sum(no_poly),
+                 n_cases = sum(as.numeric(df[[cases]][no_poly]), na.rm = TRUE))
+    )
+
+  # Keep only code + geometry from the polygons, so that their own attribute
+  # columns can never shadow the ones in df
+  muni_joined <- municipalities["code_muni"]
+  row_df <- match(key_muni, key_df)
+  for (col in c(cases, population, expected_col)) {
+    v <- df[[col]][row_df]
+    # as.numeric() on a factor would give level numbers, not values
+    muni_joined[[col]] <- as.numeric(if (is.factor(v)) as.character(v) else v)
+  }
 
   n_miss <- sum(is.na(muni_joined[[cases]]))
-  if (n_miss > 0L)
+  if (n_miss > 0L && n_miss < nrow(muni_joined))
     cli::cli_alert_warning(
-      .sscan_msg("warn_missing_muni", lang, n_miss = n_miss)
+      .sscan_msg("warn_missing_data", lang, n_miss = n_miss, col = cases)
     )
 
   # Drop rows where cases is NA (municipalities in geometry not in df)
@@ -337,8 +391,14 @@ sus_mod_spatial_scan <- function(
   # -- Compute centroids -------------------------------------------------------
   if (verbose) cli::cli_alert_info(.sscan_msg("step_centroids", lang))
 
-  centroids <- sf::st_centroid(sf::st_transform(muni_joined, 4326L))
-  coords    <- sf::st_coordinates(centroids)   # matrix [lon, lat]
+  # kulldorff() ranks neighbours by Euclidean distance: use metres, not degrees
+  bb <- sf::st_bbox(sf::st_transform(sf::st_geometry(muni_joined), 4326L))
+  aeqd <- sprintf(
+    "+proj=aeqd +lat_0=%.6f +lon_0=%.6f +datum=WGS84 +units=m",
+    mean(bb[c("ymin", "ymax")]), mean(bb[c("xmin", "xmax")])
+  )
+  centroids <- sf::st_centroid(sf::st_transform(sf::st_geometry(muni_joined), aeqd))
+  coords    <- sf::st_coordinates(centroids)   # matrix [x, y] in metres
 
   # -- Prepare vectors ---------------------------------------------------------
   cases_vec      <- as.numeric(muni_joined[[cases]])
@@ -349,6 +409,22 @@ sus_mod_spatial_scan <- function(
     NULL
   }
   code_muni_vec  <- as.character(muni_joined$code_muni)
+
+  .check_values <- function(bad, col) {
+    if (any(bad))
+      cli::cli_abort(
+        .sscan_msg("err_bad_values", lang, col = col, n_bad = sum(bad),
+                   ids = paste(utils::head(code_muni_vec[bad], 3L), collapse = ", "))
+      )
+  }
+  .check_values(!is.finite(cases_vec) | cases_vec < 0 | sum(cases_vec) <= 0, cases)
+  .check_values(!is.finite(pop_vec) | pop_vec <= 0, population)
+  if (!is.null(expected_vec)) {
+    .check_values(!is.finite(expected_vec) | expected_vec <= 0, expected_col)
+    # The scan conditions on the total number of cases. kulldorff() truncates
+    # sum(expected) to an integer: 1e-9 keeps 4483.9999... from becoming 4483
+    expected_vec <- expected_vec * sum(cases_vec) / sum(expected_vec) * (1 + 1e-9)
+  }
 
   # -- Run Kulldorff scan ------------------------------------------------------
   if (verbose)
@@ -362,7 +438,7 @@ sus_mod_spatial_scan <- function(
     geo             = coords,
     cases           = cases_vec,
     population      = pop_vec,
-    expected         = expected_vec,
+    expected.cases  = expected_vec,
     pop.upper.bound = max_pop_frac,
     n.simulations   = as.integer(n_simulations),
     alpha.level     = alpha,
@@ -413,8 +489,8 @@ sus_mod_spatial_scan <- function(
   # -- Build data tibble -------------------------------------------------------
   in_mlc_flag <- code_muni_vec %in% mlc$location_ids
 
-  exp_values <- if (!is.null(expected_col)) {
-    as.numeric(muni_joined[[expected_col]])
+  exp_values <- if (!is.null(expected_vec)) {
+    expected_vec
   } else {
     # Replicate what kulldorff uses internally: rate * pop
     total_rate <- sum(cases_vec, na.rm = TRUE) / sum(pop_vec, na.rm = TRUE)

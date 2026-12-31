@@ -45,9 +45,9 @@ utils::globalVariables(c(
     es = "Ejecutando diagnosticos del modelo..."
   ),
   done = list(
-    pt = "DLNM ajustado. RR cumulativo (p75 vs mediana): {rr} [{lo}, {hi}] -- lag pico: {lag_pk} dias",
-    en = "DLNM fitted. Cumulative RR (p75 vs median): {rr} [{lo}, {hi}] -- peak lag: {lag_pk} days",
-    es = "DLNM ajustado. RR acumulado (p75 vs mediana): {rr} [{lo}, {hi}] -- lag pico: {lag_pk} dias"
+    pt = "DLNM ajustado. RR cumulativo (p75 vs referencia): {rr} [{lo}, {hi}] -- lag pico: {lag_pk} dias",
+    en = "DLNM fitted. Cumulative RR (p75 vs reference): {rr} [{lo}, {hi}] -- peak lag: {lag_pk} days",
+    es = "DLNM ajustado. RR acumulado (p75 vs referencia): {rr} [{lo}, {hi}] -- lag pico: {lag_pk} dias"
   ),
   err_not_climasus = list(
     pt = "{.arg df} deve ser um {.cls climasus_df}. Use {.fn sus_climate_aggregate} para crialo.",
@@ -89,10 +89,30 @@ utils::globalVariables(c(
     en = "Data type {.val {current_type}} is not {.val distributed_lag}. Check that {.val _lagN} columns are present.",
     es = "Tipo de datos {.val {current_type}} no es {.val distributed_lag}. Verifique que las columnas {.val _lagN} esten presentes."
   ),
+  err_cov_type = list(
+    pt = "Covariaveis devem ser numericas: {.val {not_num}}. Converta categorias em colunas 0/1.",
+    en = "Covariates must be numeric: {.val {not_num}}. Turn categories into 0/1 columns.",
+    es = "Las covariables deben ser numericas: {.val {not_num}}. Convierta categorias en columnas 0/1."
+  ),
+  warn_gaps = list(
+    pt = "[METODOLOGIA] {absent} data(s) ausente(s) na serie. Se forem dias sem casos, o efeito fica subestimado: use {.code sus_data_aggregate(complete_dates = TRUE)}.",
+    en = "[METODOLOGIA] {absent} date(s) absent from the series. If they are days without cases, the effect is underestimated: use {.code sus_data_aggregate(complete_dates = TRUE)}.",
+    es = "[METODOLOGIA] {absent} fecha(s) ausente(s) en la serie. Si son dias sin casos, el efecto queda subestimado: use {.code sus_data_aggregate(complete_dates = TRUE)}."
+  ),
+  warn_dropped = list(
+    pt = "[METODOLOGIA] {dropped} dia(s) fora do modelo por falta de casos, exposicao em alguma defasagem ou covariavel.",
+    en = "[METODOLOGIA] {dropped} day(s) left out of the model: missing count, exposure at some lag or covariate.",
+    es = "[METODOLOGIA] {dropped} dia(s) fuera del modelo por falta de casos, exposicion en algun rezago o covariable."
+  ),
+  warn_partial = list(
+    pt = "[METODOLOGIA] {partial_days} dia(s) com contagem ausente em parte das linhas: o total desses dias esta incompleto.",
+    en = "[METODOLOGIA] {partial_days} day(s) with a missing count in some rows: their total is incomplete.",
+    es = "[METODOLOGIA] {partial_days} dia(s) con conteo ausente en parte de las filas: su total esta incompleto."
+  ),
   warn_negbin = list(
-    pt = "Binomial negativa nao e suportada com {.fn dlnm::crossbasis}. Usando {.val quasipoisson} (alternativa robusta recomendada por Gasparrini, 2014).",
-    en = "Negative binomial is not supported with {.fn dlnm::crossbasis}. Using {.val quasipoisson} (robust alternative recommended by Gasparrini, 2014).",
-    es = "Binomial negativa no es soportada con {.fn dlnm::crossbasis}. Usando {.val quasipoisson} (alternativa robusta recomendada por Gasparrini, 2014)."
+    pt = "Binomial negativa nao esta implementada nesta funcao. Usando {.val quasipoisson} (alternativa robusta recomendada por Gasparrini, 2014).",
+    en = "Negative binomial is not implemented in this function. Using {.val quasipoisson} (robust alternative recommended by Gasparrini, 2014).",
+    es = "Binomial negativa no esta implementada en esta funcion. Usando {.val quasipoisson} (alternativa robusta recomendada por Gasparrini, 2014)."
   ),
   warn_autocorr = list(
     pt = "Autocorrelacao residual detectada (Ljung-Box p = {p_lb}). Aumente {.arg ns_df} ou {.arg dof_per_year} para melhor controle temporal (Bhaskaran et al., 2013).",
@@ -135,9 +155,9 @@ utils::globalVariables(c(
     es = "ns_df calculado automaticamente: {ns_df} ({dof_per_year} gl/ano x {n_yrs} anos)"
   ),
   info_ref_mmt = list(
-    pt = "Valor de referencia (RR = 1): temperatura de minima mortalidade (MMT) = {ref_val}",
-    en = "Reference value (RR = 1): minimum-mortality temperature (MMT) = {ref_val}",
-    es = "Valor de referencia (RR = 1): temperatura de minima mortalidad (MMT) = {ref_val}"
+    pt = "Valor de referencia (RR = 1): exposicao de risco minimo (MMT) = {ref_val}",
+    en = "Reference value (RR = 1): minimum-risk exposure (MMT) = {ref_val}",
+    es = "Valor de referencia (RR = 1): exposicion de riesgo minimo (MMT) = {ref_val}"
   ),
   info_ref_value = list(
     pt = "Valor de referencia (RR = 1): mediana = {ref_val}",
@@ -193,8 +213,8 @@ utils::globalVariables(c(
 #'   Recommended when `disp_ratio > 1.5` (Armstrong, 2006).
 #' - **`"poisson"`**: Valid only when \eqn{\hat\phi \approx 1}. Provides
 #'   AIC/BIC but underestimates SE under overdispersion.
-#' - **`"negbin"`**: Redirects to `"quasipoisson"` with a warning —
-#'   negative binomial is incompatible with `dlnm::crossbasis()`.
+#' - **`"negbin"`**: Redirects to `"quasipoisson"` with a warning — not
+#'   implemented here (it is possible with `MASS::glm.nb()`).
 #'
 #' @section Basis selection (`argvar`, `arglag`):
 #'
@@ -209,7 +229,7 @@ utils::globalVariables(c(
 #' |----------|-------------|
 #' | `list(fun = "ns", df = 3)` | Smooth decay; temperature mortality |
 #' | `list(fun = "ns", df = 4)` | Bimodal lag; cold effect |
-#' | `list(fun = "poly", df = 2)` | Conservative; small samples |
+#' | `list(fun = "poly", degree = 2)` | Conservative; small samples |
 #'
 #' @section Temporal confounding (`ns_df`, `dof_per_year`):
 #'
@@ -222,6 +242,20 @@ utils::globalVariables(c(
 #' - `dof_per_year = 8`: Arboviral diseases; sub-seasonal variation.
 #' - `ns_df = NULL` with `dof_per_year = 0`: suppress time control
 #'   (use only when exposure is already an anomaly from climatology).
+#'
+#' @section Limits:
+#'
+#' - **Complete series.** Days absent from the data are not zeros for the model.
+#'   Aggregate the cases with `complete_dates = TRUE`; a warning says how many
+#'   dates are absent.
+#' - **Several municipalities** become one series: cases are added up and the
+#'   exposure is their plain mean, not weighted by population. If climate and
+#'   population differ much between them, fit each one and use [sus_mod_pool()].
+#' - **Infectious diseases.** Transmission makes the cases of one day depend on
+#'   the previous ones. The standard errors assume independent residuals, so
+#'   with residual autocorrelation (`$diagnostics$has_autocorr`, always warned)
+#'   the intervals are too narrow, and associations can appear where there are
+#'   none. More `dof_per_year` may not solve it; treat the results as exploratory.
 #'
 #' @param df A `climasus_df` (Arrow-backed inputs are collected) at stage
 #'   `"climate"`, normally with type `"distributed_lag"`, produced by
@@ -310,7 +344,7 @@ utils::globalVariables(c(
 #'       `lag_peak`, `disp_ratio`, `aic_poisson`.}
 #'     \item{`$data_daily`}{Aggregated daily tibble used for model
 #'       fitting (outcome summed; climate averaged across municipalities).}
-#'     \item{`$diagnostics`}{List: `disp_ratio`, `disp_category`,
+#'     \item{`$diagnostics`}{List: `disp_ratio` (Pearson), `disp_category`,
 #'       `autocorr_pval`, `has_autocorr`, `aic_poisson`, `deviance`,
 #'       `null_deviance`, `df_residual`.}
 #'     \item{`$meta`}{List of modelling parameters plus the input
@@ -328,9 +362,9 @@ utils::globalVariables(c(
 #' the package dlnm. *Journal of Statistical Software*, 43(8), 1-20.
 #' \doi{10.18637/jss.v043.i08}
 #'
-#' Gasparrini, A., Armstrong, B., & Kenward, M.G. (2014). Reducing and
-#' meta-analysing estimates from distributed lag non-linear models.
-#' *BMC Medical Research Methodology*, 14, 70. \doi{10.1186/1471-2288-14-70}
+#' Gasparrini, A., & Armstrong, B. (2013). Reducing and meta-analysing
+#' estimates from distributed lag non-linear models. *BMC Medical Research
+#' Methodology*, 13, 1. \doi{10.1186/1471-2288-13-1}
 #'
 #' Armstrong, B. (2006). Models for the relationship between ambient
 #' temperature and daily mortality. *Epidemiology*, 17(6), 624-631.
@@ -497,6 +531,10 @@ sus_mod_dlnm <- function(
       bad_cov_str <- paste(bad_cov, collapse = ", ")
       cli::cli_abort(.mdll("err_bad_cov", lang))
     }
+    not_num <- covariates[!vapply(covariates, function(v) {
+      is.numeric(df[[v]]) || is.logical(df[[v]])
+    }, logical(1))]
+    if (length(not_num) > 0L) cli::cli_abort(.mdll("err_cov_type", lang))
   }
 
   # ── Step 2: Aggregate by date ──────────────────────────────────────────────
@@ -511,19 +549,39 @@ sus_mod_dlnm <- function(
       dplyr::any_of(covariates)
     ) |>
     dplyr::summarise(
-      y = sum(y, na.rm = TRUE),
+      # no count at all on a date is missing, not zero
+      n_missing = sum(is.na(y)),
+      y = if (all(is.na(y))) NA_real_ else sum(y, na.rm = TRUE),
       dplyr::across(dplyr::all_of(lag_col_names), ~ mean(.x, na.rm = TRUE)),
       dplyr::across(dplyr::any_of(covariates),   ~ mean(.x, na.rm = TRUE)),
       .by = date
     ) |>
-    dplyr::arrange(date) |>
-    tidyr::drop_na(y, dplyr::all_of(lag_col_names))
+    dplyr::arrange(date)
+  partial_days <- sum(df_agg$n_missing > 0 & !is.na(df_agg$y))
+  if (partial_days > 0) cli::cli_warn(.mdll("warn_partial", lang))
+  all_dates <- df_agg$date
+
+  df_agg <- df_agg |>
+    dplyr::select(-"n_missing") |>
+    # covariates too: glm() drops those days, and `data_daily` must match the fit
+    tidyr::drop_na(y, dplyr::all_of(lag_col_names), dplyr::any_of(covariates))
 
   n_obs     <- nrow(df_agg)
   min_need  <- lag_max + 10L
   if (n_obs < min_need) {
     cli::cli_abort(.mdll("err_insufficient_obs", lang))
   }
+
+  # Days that are not in the data are usually days with zero cases: without them
+  # the model only sees the days with cases and the effect shrinks towards none
+  gap_step <- if (length(all_dates) > 1) min(as.numeric(diff(all_dates))) else NA
+  if (!is.na(gap_step) && gap_step < 28) {
+    absent <- as.integer(round(as.numeric(diff(range(all_dates))) / gap_step)) + 1L -
+      length(all_dates)
+    if (absent > 0) cli::cli_warn(.mdll("warn_gaps", lang))
+  }
+  dropped <- length(all_dates) - n_obs
+  if (dropped > 0) cli::cli_warn(.mdll("warn_dropped", lang))
 
   # Warn if series is short
   n_days <- as.numeric(diff(range(df_agg$date, na.rm = TRUE)))
@@ -629,10 +687,9 @@ sus_mod_dlnm <- function(
   p_lb <- round(diagnostics$autocorr_pval, 4L)
   phi  <- round(diagnostics$disp_ratio, 2L)
 
+  # affects every interval of the model: said even with verbose = FALSE
+  if (isTRUE(diagnostics$has_autocorr)) cli::cli_warn(.mdll("warn_autocorr", lang))
   if (verbose) {
-    if (isTRUE(diagnostics$has_autocorr)) {
-      cli::cli_alert_warning(.mdll("warn_autocorr", lang))
-    }
     if (diagnostics$disp_ratio > 1.5) {
       cli::cli_alert_info(.mdll("warn_overdispersion", lang))
     }
@@ -848,7 +905,9 @@ tidy.climasus_dlnm <- function(x, ...) {
 #' @noRd
 .sdl_diagnostics <- function(model, df_agg, alpha) {
   resid_dev  <- stats::residuals(model, type = "deviance")
-  disp_ratio <- model$deviance / model$df.residual
+  # Pearson, as used in the quasi-Poisson standard errors; deviance/df is far
+  # below 1 for sparse counts and hides overdispersion
+  disp_ratio <- sum(stats::residuals(model, type = "pearson")^2) / model$df.residual
 
   disp_cat <- if (disp_ratio < 1.5)       "adequate"
               else if (disp_ratio < 3.0)  "moderate"

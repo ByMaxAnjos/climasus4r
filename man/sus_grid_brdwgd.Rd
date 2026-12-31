@@ -2,7 +2,7 @@
 % Please edit documentation in R/sus_grid_brdwgd.R
 \name{sus_grid_brdwgd}
 \alias{sus_grid_brdwgd}
-\title{Daily municipal climate from BR-DWGD}
+\title{Daily or aggregated municipal climate from BR-DWGD}
 \usage{
 sus_grid_brdwgd(
   years,
@@ -10,14 +10,18 @@ sus_grid_brdwgd(
   vars = c("tmax", "tmin", "pr"),
   municipalities = NULL,
   uf = NULL,
+  source = c("auto", "zenodo", "grid"),
   use_cache = TRUE,
   cache_dir = "~/.climasus4r_cache/brdwgd",
   lang = "pt",
-  verbose = TRUE
+  verbose = TRUE,
+  time_unit = "day",
+  parallel = FALSE,
+  workers = 2
 )
 }
 \arguments{
-\item{years}{Integer vector, from 1961 to 2024 (2024 ends on 20 March).}
+\item{years}{Integer vector, from 1961 to 2025.}
 
 \item{months}{Integer vector of months (1-12).}
 
@@ -39,37 +43,93 @@ data frame with a \code{code_muni} column.}
 \item{uf}{Optional character vector of state abbreviations, e.g. \code{"MG"}.
 With neither \code{uf} nor \code{municipalities}, the whole country is read.}
 
+\item{source}{One of \code{"auto"} (default), \code{"zenodo"} or \code{"grid"}:
+\itemize{
+\item \code{"auto"} -- Zenodo v3.2.3 for years <= 2023, v3.2.4 grid if any
+year is 2024 or 2025.
+\item \code{"zenodo"} -- zonal Parquet statistics v3.2.3 (1961 to 2024-03-20).
+\item \code{"grid"} -- annual NetCDF v3.2.4 processed locally (1961-2025).
+}}
+
 \item{use_cache}{Logical. Reuse states and years already saved in \code{cache_dir}.}
 
-\item{cache_dir}{Directory for the cache (one Parquet per variable, state and year).}
+\item{cache_dir}{Directory for the cache (Parquet per variable/state/year for
+Zenodo; annual NetCDF per variable/year for the grid).}
 
 \item{lang}{Language of messages: \code{"pt"} (default), \code{"en"} or \code{"es"}.}
 
 \item{verbose}{Logical. Print progress.}
+
+\item{time_unit}{Temporal unit of the result. Daily sources default to
+\code{"day"}; the others default to \code{NULL}, which keeps the resolution of the
+source (as \code{NULL} does everywhere). Coarser units summarise to that period,
+with the same names and period dates as \code{\link[=sus_data_aggregate]{sus_data_aggregate()}}:
+\itemize{
+\item \code{"day"}, \code{"week"} (Sunday to Saturday) or \code{"epiweek"} (same weeks,
+plus \code{epi_year} and \code{epi_week}, the Brazilian epidemiological week).
+\item \code{"month"}, \code{"bimonth"}, \code{"quarter"}, \code{"halfyear"}, \code{"year"}.
+\item \code{"season"}: DJF, MAM, JJA, SON (December starts the summer of the
+following January and February).
+\item Multiples such as \code{"5 days"}, \code{"14 days"} or \code{"3 months"}.
+}
+Totals (rainfall, ETo, fire counts) are summed and the other variables
+averaged; \code{date} is the first day of the period and \code{n_days} (or
+\code{n_months}) how many were summarised. Periods cut by the requested
+\code{years}/\code{months} are kept, so check that column before comparing totals. A
+unit finer than the source (e.g. weekly from monthly data) is an error. Use
+daily data for \code{lag_days} in \code{\link[=sus_grid_join]{sus_grid_join()}}.}
+
+\item{parallel}{Logical scalar. If \code{TRUE}, files are processed in parallel with
+\code{future::multisession} (requires \code{furrr}): one task per variable and year for
+the grid source, one per variable for Zenodo. Each worker uses its own
+memory. Default \code{FALSE}.}
+
+\item{workers}{Number of parallel workers when \code{parallel = TRUE}. Default \code{2}.}
 }
 \value{
 A \code{climasus_df} at stage \code{"climate"}, type \code{"brdwgd"}, with \code{code_muni}
 (6 digits), \code{date} and one column per variable, ready for \code{\link[=sus_grid_join]{sus_grid_join()}}.
 }
 \description{
-Daily series per Brazilian municipality from the Brazilian Daily Weather
-Gridded Data (BR-DWGD 3.2.3), using the zonal statistics already computed by
-R. Saldanha and published on Zenodo. No raster is downloaded: only the parts
-of the remote Parquet files that hold the requested states and years are read
-(with DuckDB), so it is much faster than processing gridded files.
+Daily series (or weekly, monthly, seasonal... summaries, see \code{time_unit}) per Brazilian municipality from the Brazilian Daily Weather
+Gridded Data (BR-DWGD), covering 1961 to 2025. Two sources are used:
+\itemize{
+\item Up to 2023 (and 2024 only through 20 March): the zonal statistics
+already computed by R. Saldanha for v3.2.3 on Zenodo. Only the parts of
+the remote Parquet files that hold the requested states and years are
+read (with DuckDB), so nothing is downloaded.
+\item 2024 (full year) and 2025: BR-DWGD v3.2.4 annual NetCDF files,
+cropped and aggregated to the requested municipalities with
+\code{exactextractr}. This needs \code{terra}, \code{exactextractr} and \code{sf}.
+}
 }
 \details{
+\code{source = "auto"} (default) uses the v3.2.4 grid whenever any requested year
+is 2024 or later, so one call never mixes versions; older years use Zenodo.
+The v3.2.4 grid files are read from the public annual NetCDF releases of
+\code{fcoliveira-utfpr/dados_met} (exported from the official BR-DWGD Google Earth
+Engine asset); they are cached in \verb{cache_dir/v3.2.4/}.
+
 The value of each municipality is the mean of the grid cells inside it.
 BR-DWGD interpolates weather stations, while ERA5-Land is a reanalysis: do
 not mix both sources in one series.
 
-Reading the remote files needs the DuckDB \code{httpfs} extension, which
-DuckDB installs once (under \verb{~/.duckdb}) on first use.
+Reading the Zenodo files needs the DuckDB \code{httpfs} extension, which
+DuckDB installs once (under \verb{~/.duckdb}) on first use. The grid source
+needs municipality polygons (the same cached \code{geobr} layer used by
+\code{\link[=sus_spatial_join]{sus_spatial_join()}}) and the Suggested packages \code{terra}, \code{exactextractr}
+and \code{sf}.
 }
 \examples{
 \dontrun{
 mg <- sus_grid_brdwgd(years = 2014:2023, uf = "MG", vars = c("tmax", "tmin", "pr"))
 combined <- sus_grid_join(health_data, mg, lag_days = 7)
+
+# 2024-2025 from the v3.2.4 grid
+ro_2025 <- sus_grid_brdwgd(years = 2025, uf = "RO", vars = c("pr", "tmax"))
+
+# monthly totals and means
+ro_month <- sus_grid_brdwgd(years = 2025, uf = "RO", time_unit = "month")
 }
 
 }
@@ -77,6 +137,9 @@ combined <- sus_grid_join(health_data, mg, lag_days = 7)
 Xavier, A. C., Scanlon, B. R., King, C. W., & Alves, A. I. (2022). New improved
 Brazilian daily weather gridded data (1961-2020). \emph{International Journal of
 Climatology}, 42(16), 8390-8404. \doi{10.1002/joc.7731}
+
+Xavier, A. C. Brazilian Daily Weather Gridded Data (BR-DWGD), v3.2.4
+(1961-2025). \url{https://sites.google.com/site/alexandrecandidoxavierufes/brazilian-daily-weather-gridded-data}
 
 Saldanha, R. F. (2024). Zonal statistics of weather indicators for Brazilian
 municipalities from the BR-DWGD project (CC BY 4.0). \doi{10.5281/zenodo.13906834}

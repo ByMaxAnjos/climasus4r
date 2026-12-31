@@ -113,10 +113,13 @@ municipal:
 
 O acesso programático a esses arquivos `.dbc` é mediado pelo pacote `microdatasus`
 (Saldanha, Bastos & Barcellos, 2019). O `climasus4r` encapsula esse acesso em
-`sus_data_import()`, acrescentando **cache** (para não rebaixar os mesmos dados a
-cada execução), **paralelismo** (para acelerar downloads de muitas UFs/anos) e
-mensagens multilíngues. Importar de forma reprodutível — registrando sistema, ano
-e recorte espacial — é o que torna um estudo auditável e replicável.
+`sus_data_import()`, acrescentando **cache** (para não baixar novamente os mesmos
+dados a cada execução), **paralelismo** (para acelerar downloads de muitas UFs/anos)
+e mensagens multilíngues. Importar de forma reprodutível — registrando sistema, ano
+e recorte espacial — é o que torna um estudo auditável e replicável. Depois da
+importação, `sus_data_check()` permite inspecionar a consistência dos registros
+(datas impossíveis, municípios inválidos, meses incompletos etc.) sem alterar os
+dados; o diagnóstico é detalhado no Tutorial 4.
 
 > **Caso condutor.** Ao longo de toda a série de tutoriais investigamos a
 > **temperatura e os desfechos de saúde em idosos (60+) na Região Metropolitana de
@@ -268,6 +271,24 @@ obitos <- sus_data_read("output/sim_sp_2014_2019.parquet")
 Ao final desta etapa temos `obitos`, `internacoes` e `dengue` — a **base bruta
 multi-sistema** que alimentará os próximos tutoriais.
 
+## (Opcional) Diagnóstico de qualidade dos registros importados
+
+`sus_data_check()` resume, em uma tabela, os problemas que mais distorcem
+contagens e séries temporais (cobranças repetidas de internações longas, datas
+fora do período pedido, datas ou idades impossíveis, municípios inválidos e meses
+de faturamento ainda incompletos). A função **não altera** `df`: informa quantos
+registros foram afetados, o percentual, o status (`"ok"`, `"corrected"` ou
+`"review"`) e a explicação. Ela foi pensada para ser aplicada à base padronizada
+(quando sistema, nomes de colunas e datas canônicas já estão definidos), como no
+Tutorial 4; depois da importação bruta, o diagnóstico essencial desta etapa é
+observar as mensagens de cache, arquivos encontrados e downloads com falha
+emitidas por `sus_data_import()`.
+
+```{r check}
+# Depois de sus_data_standardize() (Tutorial 2), antes de filtrar ou agregar:
+# sus_data_check(obitos_padr, lang = "pt")
+```
+
 # Características das funções
 
 ## `sus_data_import()`
@@ -283,21 +304,28 @@ paralelismo.
 | `system` | sim | Sistema/subsistema (ver tabela de sistemas abaixo) |
 | `month` | só mensais | Mês(es) 1–12; **obrigatório** para SIH, CNES e SIA; ignorado em SIM, SINAN e SINASC |
 | `backend` | opcional | `"arrow"` (lazy, padrão, muito rápido) ou `"tibble"` (em memória) |
-| `city` / `municipality_code` | opcional | Restringe a municípios (nome ou código IBGE de 6/7 dígitos) |
+| `city` / `municipality_code` | opcional | Restringe a municípios (nome ou código IBGE de 6/7 dígitos), resolvidos antes do download |
 | `use_cache` | recomendado | `TRUE` reaproveita downloads; `cache_dir` define a pasta |
-| `force_redownload` | opcional | `TRUE` ignora o cache e rebaixa tudo |
+| `cache_max_age_days` | opcional | Idade máxima (dias) do arquivo em cache antes de baixar de novo; padrão `30`; use `Inf` para **nunca expirar** |
+| `force_redownload` | opcional | `TRUE` ignora o cache e baixa tudo novamente |
+| `filter_residence_uf` | opcional | `TRUE` (padrão) mantém apenas registros cujo município pertence à `uf` pedida; `FALSE` mantém todos os registros do arquivo estadual (ex.: internações de residentes de outro estado) |
 | `parallel` / `workers` | opcional | Paraleliza combinações UF/ano; respeita o `future::plan()` do usuário |
 | `lang` / `verbose` | opcional | Idioma (`"pt"`, `"en"`, `"es"`) e nível de mensagens |
 
-**Retorno:** um `tibble`/`data.frame` (ou objeto Arrow, se `backend = "arrow"`) com
-as variáveis originais do sistema, mais `source_system` e `download_timestamp`,
-datas como objetos `Date` e texto em UTF-8.
+**Retorno:** com `backend = "arrow"` (padrão), um dataset Arrow preguiçoso
+(`climasus_dataset`) com as variáveis originais do sistema, que pode ser coletado
+com `dplyr::collect()`; com `backend = "tibble"`, um `climasus_df` em memória com
+os mesmos conteúdo e metadados (`stage = "import"`). As mensagens de download
+informam falhas e meses indisponíveis.
 
-**Cache inteligente.** As chamadas são identificadas por uma chave **SHA-256** dos
-parâmetros (UF, ano, mês, sistema). Os resultados ficam em `cache_dir`
-(`~/.climasus4r_cache/data` por padrão) como RDS comprimido e são reaproveitados
-automaticamente. O cache expira em ~30 dias para sistemas **dinâmicos** (CNES, SIA,
-SIH) e ~365 dias para os **estáticos** (SIM, SINAN, SINASC).
+**Cache inteligente.** As chamadas são identificadas por uma chave derivada dos
+parâmetros (UF, ano, mês, sistema; arquivos nacionais do SINAN não incluem a UF, e
+`filter_residence_uf = FALSE` acrescenta um sufixo próprio). Os resultados ficam em
+`cache_dir` (`~/.climasus4r_cache/data` por padrão): Parquet no backend `arrow`
+(subpasta `raw`) ou RDS no backend `tibble`, e são reaproveitados automaticamente.
+Um arquivo em cache é considerado válido enquanto sua idade não exceder
+`cache_max_age_days` (padrão **30 dias**, o mesmo limite para todos os sistemas);
+use `cache_max_age_days = Inf` para arquivos de anos encerrados que não mudam mais.
 
 ## `sus_data_read()`
 
@@ -354,7 +382,7 @@ fig_ou_nota("figuras/import_bench_cache.png",
 ```
 
 **Figura 1.** Benchmark de cache. A primeira chamada baixa os dados da rede; a
-segunda lê do cache local, tipicamente ordens de grandeza mais rápida — sem
+segunda lê do cache local, tipicamente ordens de grandeza mais rápido — sem
 qualquer mudança no código de análise.
 
 ```{r fig-parallel, eval=TRUE, echo=FALSE}
@@ -373,8 +401,8 @@ fig_ou_nota("figuras/import_registros_por_sistema.png", .nota_gerar)
 ```
 
 **Figura 3.** Número de registros importados por sistema para São Paulo, 2014–2019
-(o SIH-RD foi restrito ao inverno, junho–agosto, para manter o exemplo leve). A
-ordem de grandeza muito diferente entre sistemas ajuda a dimensionar memória e
+(o SIH-RD foi restrito ao inverno, junho–agosto, para manter o exemplo leve). As
+ordens de grandeza tão diferentes entre sistemas ajudam a dimensionar memória e
 tempo de download.
 
 ```{r fig-serie, eval=TRUE, echo=FALSE}
@@ -398,5 +426,5 @@ partida para os recortes (idosos, causas respiratórias) dos próximos tutoriais
 # Navegação
 
 - [Voltar ao hub de tutoriais](tutorials.html)
-- **Próximo:** [Tutorial 2 — Encoding e Padronização](01-importacao.html)
+- **Próximo:** [Tutorial 2 — Encoding e Padronização](02-encoding-padronizacao.html)
 

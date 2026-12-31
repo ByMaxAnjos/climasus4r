@@ -170,19 +170,19 @@ output:
 ```{=html}
 <p><a href="https://bymaxanjos.github.io/climasus4r/pt/articles/tutorials.html">← Voltar para Tutoriais</a></p>
 
-<p class="section-intro">Secao dedicada a modelagem epidemiologica com o climasus4r. Cada cartao cobre uma familia de desenhos analiticos — DLNM, carga atribuivel, case-crossover, series interrompidas, pooling multicidade, modelos espaciais, aprendizado de maquina e vulnerabilidade — sempre conectando a funcao de ajuste aos diagnosticos e visualizacoes correspondentes.</p>
+<p class="section-intro">Seção dedicada à modelagem epidemiológica com o climasus4r. Cada cartão cobre uma família de desenhos analíticos — DLNM, carga atribuível, case-crossover, séries interrompidas, pooling multi-cidade, modelos espaciais e bayesianos, aprendizado de máquina e vulnerabilidade — sempre conectando a função de ajuste aos diagnósticos e visualizações correspondentes.</p>
 
 <table>
-<thead><tr><th>Modelo</th><th>Funcoes</th><th>Foco</th></tr></thead>
+<thead><tr><th>Modelo</th><th>Funções</th><th>Foco</th></tr></thead>
 <tbody>
-<tr><td>1</td><td>sus_mod_dlnm(), sus_mod_plot_dlnm()</td><td>Relacao exposicao-resposta com defasagem</td></tr>
-<tr><td>2</td><td>sus_mod_af(), sus_mod_burden(), sus_mod_excess()</td><td>Fracao atribuivel, carga atribuivel e excesso de eventos</td></tr>
-<tr><td>3</td><td>sus_mod_casecrossover(), sus_mod_its()</td><td>Case-crossover condicional e series interrompidas</td></tr>
-<tr><td>4</td><td>sus_mod_pool(), sus_mod_metaregression()</td><td>Pooling multivariado e meta-regressao</td></tr>
-<tr><td>5</td><td>sus_mod_ml(), sus_mod_plot_ml()</td><td>Machine learning e predicao</td></tr>
-<tr><td>6</td><td>sus_mod_spatial_moran(), sus_mod_spatial_reg(), sus_mod_spatial_scan()</td><td>Autocorrelacao, regressao espacial e deteccao de clusters</td></tr>
-<tr><td>7</td><td>sus_mod_spatial_bayes(), sus_mod_spacetime_bayes()</td><td>Modelos CAR/BYM e espaco-temporais bayesianos</td></tr>
-<tr><td>8</td><td>sus_mod_vulnerability_index(), sus_mod_swot()</td><td>Indices de vulnerabilidade e analise SWOT</td></tr>
+<tr><td>1</td><td>sus_mod_dlnm(), sus_mod_plot_dlnm()</td><td>Relação exposição-resposta com defasagem</td></tr>
+<tr><td>2</td><td>sus_mod_af(), sus_mod_burden(), sus_mod_excess(), sus_mod_plot_af(), sus_mod_plot_burden()</td><td>Fração e número atribuíveis, carga e excesso de eventos</td></tr>
+<tr><td>3</td><td>sus_mod_casecrossover(), sus_mod_its()</td><td>Case-crossover estratificado e séries temporais interrompidas</td></tr>
+<tr><td>4</td><td>sus_mod_pool(), sus_mod_metaregression(), sus_mod_sensitivity()</td><td>Pooling multi-cidade, meta-regressão e sensibilidade</td></tr>
+<tr><td>5</td><td>sus_mod_ml(), sus_mod_plot_ml()</td><td>Machine learning (XGBoost) e predição</td></tr>
+<tr><td>6</td><td>sus_mod_spatial_weights(), sus_mod_spatial_moran(), sus_mod_spatial_reg(), sus_mod_spatial_scan()</td><td>Pesos espaciais, autocorrelação (Moran/LISA), regressão espacial (SAR/SEM/SDM/SAC) e varredura de Kulldorff</td></tr>
+<tr><td>7</td><td>sus_mod_spatial_bayes(), sus_mod_spacetime_bayes(), sus_mod_spacetime_exceedance(), sus_mod_spacetime_predict()</td><td>Modelos BYM/BYM2, espaço-temporais bayesianos, excedência e previsão</td></tr>
+<tr><td>8</td><td>sus_mod_vulnerability_index(), sus_mod_swot()</td><td>Índices de vulnerabilidade e análise SWOT</td></tr>
 </tbody>
 </table>
 
@@ -196,7 +196,7 @@ output:
       <span class="card-badge is-model">Modelo 1</span>
     </div>
     <h3 class="card-title">DLNM</h3>
-    <p class="card-description">Modelos de Defasagem Distribuida Nao-Linear. Estime relacoes exposicao-resposta com estrutura de defasagem entre temperatura e desfechos de saude.</p>
+    <p class="card-description">Modelos de Defasagem Distribuída Não-Linear. Estime relações exposição-resposta com estrutura de defasagem entre temperatura e desfechos de saúde.</p>
     <a href="https://bymaxanjos.github.io/climasus4r/pt/articles/mod-01-dlnm.html" class="card-cta-button">Ver Tutorial →</a>
   </div>
 
@@ -207,8 +207,8 @@ output:
       </div>
       <span class="card-badge is-model">Modelo 2</span>
     </div>
-    <h3 class="card-title">Carga Atribuivel &amp; Excesso</h3>
-    <p class="card-description">Calcule fracoes atribuiveis (AF), numero atribuivel (AN), excesso de mortalidade e carga de doenca imputavel a exposicao climatica.</p>
+    <h3 class="card-title">Carga Atribuível &amp; Excesso</h3>
+    <p class="card-description">Calcule a fração atribuível (FA%) e o número atribuível (NA), o excesso de mortalidade e a carga de doença atribuível à exposição climática.</p>
     <a href="https://bymaxanjos.github.io/climasus4r/pt/articles/mod-02-atribuivel.html" class="card-cta-button">Ver Tutorial →</a>
   </div>
 
@@ -220,7 +220,7 @@ output:
       <span class="card-badge is-model">Modelo 3</span>
     </div>
     <h3 class="card-title">Case-Crossover &amp; ITS</h3>
-    <p class="card-description">Controles de confundimento na serie temporal: delineamento case-crossover condicional e analise de series temporais interrompidas (ITS).</p>
+    <p class="card-description">Controle de confundimento na série temporal: delineamento case-crossover estratificado e análise de séries temporais interrompidas (ITS).</p>
     <a href="https://bymaxanjos.github.io/climasus4r/pt/articles/mod-03-crossover-its.html" class="card-cta-button">Ver Tutorial →</a>
   </div>
 
@@ -231,8 +231,8 @@ output:
       </div>
       <span class="card-badge is-model">Modelo 4</span>
     </div>
-    <h3 class="card-title">Pooling &amp; Meta-regressao</h3>
-    <p class="card-description">Combine resultados de multiplas cidades com pooling multivariado, explore heterogeneidade com meta-regressao e avalie robustez com analise de sensibilidade.</p>
+    <h3 class="card-title">Pooling &amp; Meta-regressão</h3>
+    <p class="card-description">Combine resultados de múltiplas cidades com pooling multi-cidade, explore a heterogeneidade com meta-regressão e avalie a robustez com análise de sensibilidade.</p>
     <a href="https://bymaxanjos.github.io/climasus4r/pt/articles/mod-04-multicidade.html" class="card-cta-button">Ver Tutorial →</a>
   </div>
 
@@ -244,7 +244,7 @@ output:
       <span class="card-badge is-model">Modelo 5</span>
     </div>
     <h3 class="card-title">Machine Learning</h3>
-    <p class="card-description">Aplique XGBoost e outros algoritmos de ML para previsao de desfechos de saude e identificacao de preditores climaticos e socioeconomicos.</p>
+    <p class="card-description">Aplique XGBoost com validação cruzada out-of-fold para previsão de desfechos de saúde e identificação de preditores climáticos, de calendário e socioeconômicos.</p>
     <a href="https://bymaxanjos.github.io/climasus4r/pt/articles/mod-05-ml.html" class="card-cta-button">Ver Tutorial →</a>
   </div>
 
@@ -256,7 +256,7 @@ output:
       <span class="card-badge is-model">Modelo 6</span>
     </div>
     <h3 class="card-title">Modelagem Espacial</h3>
-    <p class="card-description">Autocorrelacao espacial (Moran), regressao espacial (SAR/CAR frequentista) e varredura espacial para deteccao de clusters de risco.</p>
+    <p class="card-description">Pesos espaciais, autocorrelação espacial (I de Moran global e LISA), regressão espacial (SAR, SEM, SDM e SAC) e varredura espacial de Kulldorff para detecção de clusters de risco.</p>
     <a href="https://bymaxanjos.github.io/climasus4r/pt/articles/mod-06-espacial.html" class="card-cta-button">Ver Tutorial →</a>
   </div>
 
@@ -267,8 +267,8 @@ output:
       </div>
       <span class="card-badge is-model">Modelo 7</span>
     </div>
-    <h3 class="card-title">Bayes Espacial &amp; Espaco-temporal</h3>
-    <p class="card-description">Modelos BYM2/CAR bayesianos para suavizacao espacial de risco, modelos espaco-temporais e probabilidade de excedencia via CARBayes/INLA.</p>
+    <h3 class="card-title">Bayes Espacial &amp; Espaço-temporal</h3>
+    <p class="card-description">Modelos BYM/BYM2 com efeitos CAR para suavização espacial de risco, modelos espaço-temporais hierárquicos, probabilidades de excedência e previsões, via CARBayes/INLA.</p>
     <a href="https://bymaxanjos.github.io/climasus4r/pt/articles/mod-07-bayes.html" class="card-cta-button">Ver Tutorial →</a>
   </div>
 
@@ -280,7 +280,7 @@ output:
       <span class="card-badge is-model">Modelo 8</span>
     </div>
     <h3 class="card-title">Vulnerabilidade &amp; SWOT</h3>
-    <p class="card-description">Construa indices de vulnerabilidade climatica (framework IPCC) integrando exposicao, sensibilidade e capacidade adaptativa, e sintetize com analise SWOT.</p>
+    <p class="card-description">Construa índices de vulnerabilidade climática (estrutura do IPCC) integrando exposição, sensibilidade e capacidade adaptativa, e sintetize o diagnóstico com análise SWOT.</p>
     <a href="https://bymaxanjos.github.io/climasus4r/pt/articles/mod-08-vulnerabilidade-swot.html" class="card-cta-button">Ver Tutorial →</a>
   </div>
 

@@ -3,8 +3,8 @@
 # Ranked Attributable-Fraction / Excess-Count Table Across Cities or Strata
 #
 # Theory:
-#   Gasparrini et al. (2017, Lancet Planet Health) \u2014 multi-city burden approach
-#   Gasparrini & Armstrong (2013, Epidemiology) \u2014 attributable fraction
+#   Gasparrini et al. (2015, Lancet) \u2014 multi-city burden approach
+#   Gasparrini & Leone (2014, BMC Med Res Methodol) \u2014 attributable fraction
 # Input : Named list of climasus_af, climasus_excess, or climasus_dlnm objects
 # Output: climasus_burden with ranked burden table, concentration curve,
 #         and aggregate burden statistics
@@ -34,14 +34,24 @@ utils::globalVariables(c(
     es = "Clasificando por '{rank_by}'..."
   ),
   done_af = list(
-    pt = "Concluido. AN total = {an_total} | FA media = {af_avg}% | Cidade lider: {top_city}",
-    en = "Done. Total AN = {an_total} | Mean AF = {af_avg}% | Top city: {top_city}",
-    es = "Listo. AN total = {an_total} | FA media = {af_avg}% | Ciudad principal: {top_city}"
+    pt = "Concluido. AN total = {an_total} | FA geral = {af_pct_total}% | Cidade lider: {top_city}",
+    en = "Done. Total AN = {an_total} | Overall AF = {af_pct_total}% | Top city: {top_city}",
+    es = "Listo. AN total = {an_total} | FA global = {af_pct_total}% | Ciudad principal: {top_city}"
   ),
   done_excess = list(
-    pt = "Concluido. Excesso total = {exc_total} | Media = {exc_avg}% | Cidade lider: {top_city}",
-    en = "Done. Total excess = {exc_total} | Mean = {exc_avg}% | Top city: {top_city}",
-    es = "Listo. Exceso total = {exc_total} | Media = {exc_avg}% | Ciudad principal: {top_city}"
+    pt = "Concluido. Excesso total = {exc_total} | Geral = {excess_pct_total}% | Cidade lider: {top_city}",
+    en = "Done. Total excess = {exc_total} | Overall = {excess_pct_total}% | Top city: {top_city}",
+    es = "Listo. Exceso total = {exc_total} | Global = {excess_pct_total}% | Ciudad principal: {top_city}"
+  ),
+  warn_mixed = list(
+    pt = "{.field {mixed}} difere entre os ajustes: somar ou ordenar a carga dessas cidades pode nao fazer sentido.",
+    en = "{.field {mixed}} differs across fits: adding up or ranking the burden of these cities may be meaningless.",
+    es = "{.field {mixed}} difiere entre los ajustes: sumar u ordenar la carga de estas ciudades puede no tener sentido."
+  ),
+  warn_negative = list(
+    pt = "Carga negativa em: {.val {negative}}. {.field pct_of_total} e a curva de concentracao nao sao proporcoes e nao devem ser interpretadas (NA se o total nao for positivo).",
+    en = "Negative burden in: {.val {negative}}. {.field pct_of_total} and the concentration curve are not proportions and should not be interpreted (NA if the total is not positive).",
+    es = "Carga negativa en: {.val {negative}}. {.field pct_of_total} y la curva de concentracion no son proporciones y no deben interpretarse (NA si el total no es positivo)."
   )
 )
 
@@ -69,15 +79,17 @@ utils::globalVariables(c(
 #'
 #' @param fits Named list of `climasus_af`, `climasus_excess`, or
 #'   `climasus_dlnm` objects, e.g. `list(sp = af_sp, rj = af_rj)`. Names become
-#'   city/stratum labels (`city` column); unnamed or partly named lists get
-#'   `"city_1"`, `"city_2"`, ... for the missing names. All elements must be
+#'   city/stratum labels (`city` column) and must be unique; fits without a name
+#'   are labelled by position (`"city_1"`, `"city_2"`, ...). All elements must be
 #'   the same class (mixing errors) and the list must be non-empty. A single
-#'   object must still be wrapped in a list.
+#'   object must still be wrapped in a list. A warning is given when the exposure,
+#'   outcome, lags, CI level or method differ across fits. The totals are only
+#'   meaningful for populations that do not overlap.
 #' @param component Character scalar. For `climasus_af` (and `climasus_dlnm`)
 #'   inputs: which component to display, one of `"total"` (default), `"heat"`,
-#'   `"cold"`, or `"all"` (three rows per city). Ranking and `$concentration`
-#'   are always derived from the `"total"` component. Ignored for
-#'   `climasus_excess` inputs. Other values error.
+#'   `"cold"`, or `"all"` (three rows per city). Ranking, `$concentration` and
+#'   `$total_burden` refer to the chosen component (`"total"` when `"all"`).
+#'   Ignored for `climasus_excess` inputs. Other values error.
 #' @param rank_by Character scalar or `NULL`. Ranking metric. AF inputs:
 #'   `"an"` (attributable number; default) or `"af_pct"` (attributable fraction,
 #'   percent). Excess inputs: `"excess"` (default) or `"excess_pct"`. `NULL`
@@ -85,8 +97,9 @@ utils::globalVariables(c(
 #'   input type falls back to the default with a warning; any other value
 #'   errors.
 #' @param top_n Positive integer or `NULL` (default). Keep only the `top_n`
-#'   highest-ranked cities (e.g. `5L`); values larger than the number of cities
-#'   keep all. `NULL`, non-numeric or non-positive values keep all cities
+#'   highest-ranked cities (e.g. `5L`) in the tables; percentages and
+#'   `$total_burden` still refer to all cities. Values larger than the number of
+#'   cities keep all. `NULL`, non-numeric or non-positive values keep all cities
 #'   (no error).
 #' @param nsim Non-negative integer. Monte Carlo draws passed to [sus_mod_af()]
 #'   when `fits` are `climasus_dlnm` objects; ignored for AF/excess inputs.
@@ -105,13 +118,19 @@ utils::globalVariables(c(
 #'       `n_cases`, `an`, `an_lo`, `an_hi`, `af_pct`, `af_pct_lo`,
 #'       `af_pct_hi`, `rank`, `pct_of_total`. For excess inputs: `city`,
 #'       `n_days`, `observed`, `expected`, `excess`, `excess_lo`,
-#'       `excess_hi`, `excess_pct`, `rank`, `pct_of_total`.}
+#'       `excess_hi`, `excess_pct`, `rank`, `pct_of_total`. `pct_of_total` is
+#'       the share of the attributable number (or excess count) of all cities,
+#'       whatever `rank_by` is. The CI limits belong to each city: their sum is
+#'       not the CI of the total.}
 #'     \item{`$concentration`}{City-level tibble with `city`, `rank`,
 #'       `pct_of_total`, and `cumulative_pct` for Lorenz-style concentration
-#'       analysis. Always one row per city, based on the total component.}
-#'     \item{`$total_burden`}{Named list with aggregate statistics: `an_total`
-#'       and `af_pct_avg` for AF inputs; `excess_total` and `excess_pct_avg`
-#'       for excess inputs. Also contains `top_city` and the top city's metric.}
+#'       analysis. Always one row per city.}
+#'     \item{`$total_burden`}{Named list with statistics of all cities:
+#'       `an_total`, `af_pct_total` (overall AF, sum of AN / sum of cases) and
+#'       `af_pct_avg` (unweighted mean of the city AFs) for AF inputs;
+#'       `excess_total`, `excess_pct_total` (sum of excess / sum of expected) and
+#'       `excess_pct_avg` for excess inputs. Also contains `top_city` and the top
+#'       city's metric. Point estimates only.}
 #'     \item{`$meta`}{Named list of all parameters used in this call.}
 #'   }
 #'
@@ -140,6 +159,15 @@ utils::globalVariables(c(
 #' )
 #' sus_mod_burden(exc_list, rank_by = "excess_pct")
 #' }
+#'
+#' @references
+#' Gasparrini, A., & Leone, M. (2014). Attributable risk from distributed lag
+#' models. *BMC Medical Research Methodology*, 14, 55.
+#' \doi{10.1186/1471-2288-14-55}
+#'
+#' Gasparrini, A., et al. (2015). Mortality risk attributable to high and low
+#' ambient temperature: a multicountry observational study. *The Lancet*,
+#' 386(9991), 369-375. \doi{10.1016/S0140-6736(14)62114-0}
 #'
 #' @seealso [sus_mod_af()], [sus_mod_excess()], [sus_mod_pool()],
 #'   [sus_mod_metaregression()], [sus_mod_dlnm()], [sus_mod_plot_burden()]
@@ -176,11 +204,7 @@ sus_mod_burden <- function(
   if (length(fits) == 0L)
     cli::cli_abort("{.arg fits} cannot be empty.")
 
-  city_names <- names(fits)
-  if (is.null(city_names) || any(city_names == "")) {
-    city_names <- paste0("city_", seq_along(fits))
-    names(fits) <- city_names
-  }
+  names(fits) <- city_names <- .mc_names(fits, lang)
   n_cities <- length(fits)
 
   if (verbose)
@@ -220,6 +244,12 @@ sus_mod_burden <- function(
     names(fits) <- city_names
     input_type  <- "climasus_af"
   }
+
+  fields <- c("climate_col", "outcome_col", "lag_max", "alpha", "method")
+  mixed  <- fields[vapply(fields, function(k) {
+    length(unique(lapply(fits, function(f) as.character(f$meta[[k]])))) > 1L
+  }, logical(1L))]
+  if (length(mixed) > 0L) cli::cli_alert_warning(.sbrl("warn_mixed", lang))
 
   # 5. Validate component
   if (!component %in% c("total", "heat", "cold", "all"))
@@ -267,6 +297,16 @@ sus_mod_burden <- function(
   burden_tbl <- ranked$burden
   conc_tbl   <- ranked$concentration
 
+  count    <- if (input_type == "climasus_af") "an" else "excess"
+  # the component that was ranked; $total_burden always refers to all cities
+  all_rows <- if (component == "all" && input_type == "climasus_af") {
+    burden_tbl[burden_tbl$component == "total", ]
+  } else {
+    burden_tbl
+  }
+  negative <- all_rows$city[which(all_rows[[count]] < 0)]
+  if (length(negative) > 0L) cli::cli_alert_warning(.sbrl("warn_negative", lang))
+
   # 9. Apply top_n filter
   if (!is.null(top_n) && is.numeric(top_n) && top_n > 0L) {
     top_n_int   <- as.integer(top_n)
@@ -277,18 +317,15 @@ sus_mod_burden <- function(
 
   # 10. Compute aggregate totals and top-city summary
   if (input_type == "climasus_af") {
-    total_rows <- if ("component" %in% names(burden_tbl)) {
-      burden_tbl[burden_tbl$component == "total", ]
-    } else {
-      burden_tbl
-    }
-    an_total <- round(sum(total_rows$an,      na.rm = TRUE))
-    af_avg   <- round(mean(total_rows$af_pct, na.rm = TRUE), 2L)
+    an_total <- round(sum(all_rows$an,      na.rm = TRUE))
+    af_avg   <- round(mean(all_rows$af_pct, na.rm = TRUE), 2L)
+    af_pct_total <- round(sum(all_rows$an) / sum(all_rows$n_cases) * 100, 2L)
     top_city <- conc_tbl$city[[1L]]
-    top_an   <- total_rows$an[match(top_city, total_rows$city)][[1L]]
+    top_an   <- all_rows$an[match(top_city, all_rows$city)][[1L]]
 
     total_burden <- list(
       an_total    = an_total,
+      af_pct_total = af_pct_total,
       af_pct_avg  = af_avg,
       top_city    = top_city,
       top_city_an = round(top_an)
@@ -298,13 +335,15 @@ sus_mod_burden <- function(
       cli::cli_alert_success(glue::glue(.sbrl("done_af", lang)))
 
   } else {
-    exc_total <- round(sum(burden_tbl$excess,     na.rm = TRUE))
-    exc_avg   <- round(mean(burden_tbl$excess_pct, na.rm = TRUE), 2L)
+    exc_total <- round(sum(all_rows$excess,     na.rm = TRUE))
+    exc_avg   <- round(mean(all_rows$excess_pct, na.rm = TRUE), 2L)
+    excess_pct_total <- round(sum(all_rows$excess) / sum(all_rows$expected) * 100, 2L)
     top_city  <- conc_tbl$city[[1L]]
-    top_exc   <- burden_tbl$excess[match(top_city, burden_tbl$city)][[1L]]
+    top_exc   <- all_rows$excess[match(top_city, all_rows$city)][[1L]]
 
     total_burden <- list(
       excess_total    = exc_total,
+      excess_pct_total = excess_pct_total,
       excess_pct_avg  = exc_avg,
       top_city        = top_city,
       top_city_excess = round(top_exc)
@@ -384,23 +423,24 @@ sus_mod_burden <- function(
 #'
 #' For component = "all", ranking is derived from the "total" component and
 #' spread to all three component rows of the same city. The concentration curve
-#' is always city-level (one row per city) based on the total/primary metric.
-#' pct_of_total = val / sum(val) * 100 — always sums to 100 regardless of sign.
+#' is always city-level (one row per city). pct_of_total is the share of the
+#' counts (AN or excess) even when ranking by a percentage, because percentages
+#' of different cities do not add up; NA when the total is not positive.
 #' @keywords internal
 #' @noRd
 .sbrd_rank <- function(burden_tbl, rank_by, component, input_type) {
-  eps <- .Machine$double.eps
+  count <- if (input_type == "climasus_af") "an" else "excess"
 
   .pct <- function(vals) {
     s <- sum(vals, na.rm = TRUE)
-    if (abs(s) < eps) rep(NA_real_, length(vals)) else vals / s * 100
+    if (s <= 0) rep(NA_real_, length(vals)) else vals / s * 100
   }
 
   if (input_type == "climasus_af" && component == "all") {
     total_rows <- burden_tbl[burden_tbl$component == "total", ] |>
       dplyr::arrange(dplyr::desc(.data[[rank_by]])) |>
       dplyr::mutate(rank = seq_len(dplyr::n()))
-    total_rows$pct_of_total <- .pct(total_rows[[rank_by]])
+    total_rows$pct_of_total <- .pct(total_rows[[count]])
 
     burden_out <- dplyr::left_join(
       burden_tbl,
@@ -416,7 +456,7 @@ sus_mod_burden <- function(
     burden_out <- burden_tbl |>
       dplyr::arrange(dplyr::desc(.data[[rank_by]])) |>
       dplyr::mutate(rank = seq_len(dplyr::n()))
-    burden_out$pct_of_total <- .pct(burden_out[[rank_by]])
+    burden_out$pct_of_total <- .pct(burden_out[[count]])
 
     conc <- burden_out[, c("city", "rank", "pct_of_total")] |>
       dplyr::mutate(cumulative_pct = cumsum(pct_of_total))
@@ -451,11 +491,11 @@ print.climasus_burden <- function(x, ...) {
 
   if (m$input_type == "climasus_af") {
     cli::cli_text("{.strong Total AN}    : {tb$an_total}")
-    cli::cli_text("{.strong Mean AF}     : {tb$af_pct_avg}%")
+    cli::cli_text("{.strong Overall AF}  : {tb$af_pct_total}%  (unweighted city mean: {tb$af_pct_avg}%)")
     cli::cli_text("{.strong Top city}    : {tb$top_city} (AN = {tb$top_city_an})")
   } else {
     cli::cli_text("{.strong Total excess}: {tb$excess_total}")
-    cli::cli_text("{.strong Mean excess%}: {tb$excess_pct_avg}%")
+    cli::cli_text("{.strong Overall excess%}: {tb$excess_pct_total}%  (unweighted city mean: {tb$excess_pct_avg}%)")
     cli::cli_text("{.strong Top city}    : {tb$top_city} (excess = {tb$top_city_excess})")
   }
 

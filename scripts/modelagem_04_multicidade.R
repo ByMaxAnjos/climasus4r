@@ -221,6 +221,17 @@ dfs_lags <- lapply(seq_along(series_municipios), function(i) {
 })
 names(dfs_lags) <- MUNICIPIOS
 
+# Mesma base de exposicao para todas as cidades. Com ns(df = 4), os nos ficariam
+# nos quantis de CADA cidade, os coeficientes descreveriam curvas diferentes e
+# sus_mod_pool() / sus_mod_metaregression() parariam com erro.
+temp_regiao <- unlist(lapply(series_municipios, `[[`, VAR_TEMP), use.names = FALSE)
+ARGVAR <- list(
+  fun            = "ns",
+  knots          = round(unname(stats::quantile(temp_regiao, c(0.25, 0.50, 0.75), na.rm = TRUE)), 1),
+  Boundary.knots = c(floor(min(temp_regiao, na.rm = TRUE)), ceiling(max(temp_regiao, na.rm = TRUE)))
+)
+message("   Nos comuns (graus C): ", paste(ARGVAR$knots, collapse = ", "))
+
 
 # =============================================================================
 # BLOCO 3 - Ajustar DLNM individual por municipio (Estagio 1 do pooling)
@@ -240,7 +251,7 @@ if (tem_dlnm) {
         outcome_col  = DESFECHO,
         climate_col  = VAR_TEMP,
         lag_max      = LAG_MAX,
-        argvar       = list(fun = "ns", df = 4L),
+        argvar       = ARGVAR,
         arglag       = list(fun = "ns", df = 3L),
         family       = "quasipoisson",
         dof_per_year = DOF_ANO,
@@ -438,7 +449,8 @@ if (!is.null(mod_pool)) {
 # =============================================================================
 # Covariavel cidade-nivel: IDH (padronizado internamente pelo sus_mod_metaregression).
 # O intercepto representa a associacao para um municipio medio da RMSP.
-# Testa se a heterogeneidade no efeito da temperatura e explicada pelo IDH.
+# Demonstra a API: com 6 cidades nao e possivel testar o IDH (p-valor NA); o teste
+# exige mais cidades do que coeficientes do cross-basis + covariaveis + 1.
 message(">> Bloco 8: sus_mod_metaregression() com covariavel IDH...")
 
 mod_meta <- NULL
@@ -469,7 +481,9 @@ if (!is.null(fits_cidades) && length(fits_cidades) >= 2L && tem_mvmeta) {
   )
   if (!is.null(mod_meta)) {
     message("   Meta-regressao concluida. R^2_het = ",
-            mod_meta$heterogeneity[mod_meta$heterogeneity$model == "full", "r2_het"])
+            mod_meta$heterogeneity$r2_het[mod_meta$heterogeneity$model == "full"])
+    # Com 6 cidades e 12 coeficientes nao ha graus de liberdade para o teste: p = NA
+    print(mod_meta$covariate_tests)
   }
 } else {
   message("   Meta-regressao nao executada: requer fits validos e mvmeta.")
@@ -511,7 +525,7 @@ if (tem_dlnm) {
       outcome_col  = DESFECHO,
       climate_col  = VAR_TEMP,
       lag_max      = LAG_MAX,
-      argvar       = list(fun = "ns", df = 4L),
+      argvar       = ARGVAR,
       arglag       = list(fun = "ns", df = 3L),
       family       = "quasipoisson",
       dof_per_year = DOF_ANO,
@@ -527,7 +541,7 @@ if (tem_dlnm) {
       outcome_col  = DESFECHO,
       climate_col  = VAR_TEMP,
       lag_max      = LAG_MAX,
-      argvar       = list(fun = "ns", df = 4L),
+      argvar       = ARGVAR,
       arglag       = list(fun = "ns", df = 3L),
       family       = "quasipoisson",
       dof_per_year = DOF_ANO,

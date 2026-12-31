@@ -15,7 +15,11 @@ sus_grid_chirps(
   use_cache = TRUE,
   cache_dir = "~/.climasus4r_cache/chirps",
   lang = "pt",
-  verbose = TRUE
+  verbose = TRUE,
+  version = "2.0",
+  parallel = FALSE,
+  workers = 2,
+  time_unit = NULL
 )
 }
 \arguments{
@@ -43,8 +47,11 @@ monthly resolutions; ignored for \code{"annual"}. Values outside 1-12 or \code{N
 error.}
 
 \item{municipalities}{An \code{sf} POLYGON object (e.g., from
-\code{\link[geobr:read_municipality]{geobr::read_municipality()}}) with a municipality-code column (detected
-automatically, e.g. \code{code_muni}). Non-\code{sf} input errors. When provided,
+\code{\link[geobr:read_municipality]{geobr::read_municipality()}}), or the health data itself: a \code{climasus_df},
+data.frame or lazy Arrow/DuckDB table with \code{code_muni} or a residence
+municipality column (6 or 7 digits), or the \code{sf} output of
+\code{\link[=sus_spatial_join]{sus_spatial_join()}}. Without geometry, the municipality polygons of
+\code{\link[=sus_spatial_join]{sus_spatial_join()}} are used (cached) and \code{code_muni} has 7 digits. When provided,
 rasters are aggregated and a \code{climasus_df} is returned. If \code{NULL}
 (default), cached file paths or a \code{SpatRaster} are returned instead (see
 \code{raster_area}). Aggregated results are cached per set of municipalities.}
@@ -72,8 +79,8 @@ area-weighted mean), \code{"sum"}, \code{"median"}, \code{"min"}, \code{"max"}. 
 error. Only used when \code{municipalities} is provided.}
 
 \item{crop_brazil}{Logical scalar. Crop global rasters to Brazil's bounding
-box before aggregation or before building the \code{SpatRaster}. Reduces
-memory usage significantly. Default \code{TRUE}.}
+box when building the \code{SpatRaster} with \code{raster_area = TRUE}. Areas and
+municipalities are always read by their own bounding box. Default \code{TRUE}.}
 
 \item{use_cache}{Logical scalar. Reuse previously downloaded raster files and
 aggregated Parquet caches (\code{FALSE} forces re-download). Default \code{TRUE}.}
@@ -85,6 +92,37 @@ Default \code{"~/.climasus4r_cache/chirps"}.}
 or \code{"es"}; other values error.}
 
 \item{verbose}{Logical scalar. Print progress messages. Default \code{TRUE}.}
+
+\item{version}{Character scalar. CHIRPS version: \code{"2.0"} (default) or
+\code{"3.0"}. CHC announced that v2.0 is produced through 2026 only. Version 3.0
+daily data are the final \code{rnl} product (daily values disaggregated with
+ERA5); \code{resolution = "annual"} is not available for it yet. The two
+versions give different values, so do not mix them in one time series.}
+
+\item{parallel}{Logical scalar. Read/download the files in parallel R
+sessions (needs \code{furrr} and \code{future}). Default \code{FALSE}.}
+
+\item{workers}{Integer. Number of sessions when \code{parallel = TRUE}. Default
+\code{2}; more may be refused or throttled by the CHC server.}
+
+\item{time_unit}{Temporal unit of the result. Daily sources default to
+\code{"day"}; the others default to \code{NULL}, which keeps the resolution of the
+source (as \code{NULL} does everywhere). Coarser units summarise to that period,
+with the same names and period dates as \code{\link[=sus_data_aggregate]{sus_data_aggregate()}}:
+\itemize{
+\item \code{"day"}, \code{"week"} (Sunday to Saturday) or \code{"epiweek"} (same weeks,
+plus \code{epi_year} and \code{epi_week}, the Brazilian epidemiological week).
+\item \code{"month"}, \code{"bimonth"}, \code{"quarter"}, \code{"halfyear"}, \code{"year"}.
+\item \code{"season"}: DJF, MAM, JJA, SON (December starts the summer of the
+following January and February).
+\item Multiples such as \code{"5 days"}, \code{"14 days"} or \code{"3 months"}.
+}
+Totals (rainfall, ETo, fire counts) are summed and the other variables
+averaged; \code{date} is the first day of the period and \code{n_days} (or
+\code{n_months}) how many were summarised. Periods cut by the requested
+\code{years}/\code{months} are kept, so check that column before comparing totals. A
+unit finer than the source (e.g. weekly from monthly data) is an error. Use
+daily data for \code{lag_days} in \code{\link[=sus_grid_join]{sus_grid_join()}}.}
 }
 \value{
 \itemize{
@@ -92,13 +130,13 @@ or \code{"es"}; other values error.}
 \code{code_muni} (character), \code{date} (Date), and \code{rainfall_chirps_mm}
 (numeric). Metadata: \code{stage = "climate"}, \code{type = "chirps"}.
 \item If \code{municipalities = NULL}: a named character vector of paths to
-the cached GeoTIFF/gz files, or (per \code{raster_area}) an in-memory
+the cached GeoTIFF/gz files (only those obtained), or (per \code{raster_area}) an in-memory
 \code{terra::SpatRaster} with one layer per date, optionally cropped and
 masked to an area of interest.
 }
 }
 \description{
-\code{sus_grid_chirps()} downloads CHIRPS v2.0 precipitation data, crops it to
+\code{sus_grid_chirps()} downloads CHIRPS (v2.0 or v3.0) precipitation data, crops it to
 Brazil, spatially aggregates to municipalities, and returns a \code{climasus_df}
 compatible with \code{\link[=sus_mod_dlnm]{sus_mod_dlnm()}} and \code{\link[=sus_climate_anomaly]{sus_climate_anomaly()}}.
 
@@ -111,6 +149,26 @@ analyses where precipitation is the key exposure.
 
 No authentication is required.
 }
+\section{Downloads}{
+
+With \code{municipalities} (or an area in \code{raster_area}), only the pixels of the
+area's bounding box are tried first from the server (Cloud Optimized
+GeoTIFFs and HTTP range requests), so nothing global is stored on disk.
+If reading the COG fails (missing COG for a recent day/month, connection
+error, or a server/proxy that blocks range requests), the global \code{.tif.gz}
+file is downloaded instead, with retries, and read locally.
+
+If the server stays unreachable after the retries, the function stops; completed
+months remain cached, so running again resumes from there. Downloaded
+\code{.tif.gz} files can also be placed manually in
+\verb{cache_dir/<resolution>/} (e.g.
+\verb{~/.climasus4r_cache/chirps/monthly/chirps-v2.0.2025.01.tif.gz}).
+
+Dates that could not be obtained are listed in a single warning and stored in
+\code{sus_meta(x, "user")$missing_dates}. A month with missing days is not written to
+the Parquet cache, so running again completes it.
+}
+
 \section{Units}{
 
 \itemize{
@@ -126,7 +184,9 @@ CHIRPS missing/no-data value (-9999) is automatically converted to \code{NA}.
 Funk, C. et al. (2015). The climate hazards infrared precipitation with
 stations -- a new environmental record for monitoring extremes.
 \emph{Scientific Data}, 2, 150066. \doi{10.1038/sdata.2015.66}\cr
-Data: \url{https://data.chc.ucsb.edu/products/CHIRPS-2.0/}
+Data: \url{https://data.chc.ucsb.edu/products/CHIRPS/v2.0/} and
+\url{https://data.chc.ucsb.edu/products/CHIRPS/v3.0/} (CHIRPS v3:
+\doi{10.15780/G2JQ0P})
 }
 
 \section{Packages required}{

@@ -85,13 +85,14 @@ tbl_ou_nota <- function(path, nota, caption = NULL) {
 Ao final deste tutorial você será capaz de **atribuir uma geometria a cada
 registro de saúde** — ligando a série temporal construída na etapa anterior às
 **unidades geográficas oficiais do Brasil** (municípios, biomas, regiões de
-saúde, regiões metropolitanas, áreas urbanas, terras indígenas, CEP) — com
-`sus_spatial_join()`, e a **integrar dados ambientais em grade** ao pipeline de
-saúde com `sus_grid_join()`.
+saúde, regiões metropolitanas, áreas urbanas, terras indígenas) ou a **códigos
+postais (CEP)** — com `sus_spatial_join()`, e a **integrar dados ambientais em
+grade** ao pipeline de saúde com `sus_grid_join()`.
 
 A junção espacial é a **quinta etapa** do pipeline do `climasus4r`. Ela
-transforma uma tabela "comum" (saúde × data × código municipal) em um objeto
-**`sf`** com geometria explícita, requisito para mapear, calcular vizinhança e —
+transforma uma tabela "comum" (saúde × data × código municipal) em um
+`climasus_df` com **coluna de geometria** explícita — ou em um objeto **`sf`**,
+com `sf_object = TRUE` —, requisito para mapear, calcular vizinhança e —
 fundamental no caso condutor — cruzar com indicadores socioeconômicos (Tutorial
 6) e com clima em grade (Tutorial 8).
 
@@ -114,17 +115,26 @@ códigos** — um ponto sensível, pois o código municipal do IBGE tem **7 díg
 costumam gravar **6 dígitos**. A função alinha as duas representações
 automaticamente. O sistema de referência de coordenadas adotado é o **SIRGAS
 2000** (EPSG:4674), padrão oficial brasileiro, reprojetado para WGS84
-(EPSG:4326) quando se calculam centroides.
+(EPSG:4326) quando se calculam centroides de municípios para atribuir camadas
+sem código municipal (biomas, regiões de saúde, Amazônia Legal e unidades de
+conservação).
 
 > **Chapéu do geógrafo.** Três cuidados atravessam esta etapa: (i) o **CRS**
-> (use sempre SIRGAS 2000 / WGS84 de forma consistente); (ii) a diferença entre
-> código IBGE de **6 e 7 dígitos** (resolvida pela função); e (iii) o **MAUP** —
-> a escala e o recorte escolhidos afetam a inferência, então documente-os.
+> (use sempre SIRGAS 2000 / WGS84 de forma consistente; para distâncias e
+> vizinhança métrica, reprojete antes de calcular); (ii) a diferença entre
+> código IBGE de **6 e 7 dígitos** (resolvida pela função, mas que precisa ser
+> conferida ao encadear com o Censo no Tutorial 6); e (iii) o **MAUP** — a
+> escala e o recorte escolhidos afetam a inferência, então documente-os. Na
+> junção por área, todos os eventos do município recebem o polígono municipal;
+> com CEP, o evento é localizado no centroide do CEP, uma aproximação da
+> residência que pode cruzar setores censitários quando o CEP é extenso.
 
 > **Caso condutor.** Investigamos **temperatura e desfechos em idosos (60+) na
 > Região Metropolitana de São Paulo, 2014–2019**. Nesta etapa, ligamos a série
 > de óbitos respiratórios (saída do Tutorial 4) aos **municípios da RMSP**,
-> obtendo o objeto espacial que o Tutorial 6 (Socioeconômico) usará.
+> obtendo o objeto espacial que o Tutorial 6 (Socioeconômico) usará. O vínculo
+> socioeconômico seguinte acessa o Censo pelo pacote `censobr` (Pereira &
+> Barbosa, 2023).
 
 # Dados utilizados
 
@@ -151,40 +161,65 @@ library(climasus4r)
 
 ```{r carregar-entrada}
 # A etapa anterior salvou a série agregada (óbitos respiratórios × município × data).
-caso_serie  <- readRDS("dados/caso_serie.rds")
-serie_saude <- if (is.data.frame(caso_serie)) caso_serie else caso_serie$serie
+# O objeto pode ser um data.frame ou uma lista com a série em "serie_municipio".
+caso_serie <- readRDS("dados/caso_serie.rds")
+serie_saude <- if (is.data.frame(caso_serie)) {
+  caso_serie
+} else if (!is.null(caso_serie$serie_municipio)) {
+  caso_serie$serie_municipio
+} else if (!is.null(caso_serie$serie)) {
+  caso_serie$serie
+} else {
+  caso_serie[[1]]
+}
 ```
 
 ## Ligar a série aos municípios com `sus_spatial_join()`
 
 `sus_spatial_join()` **detecta automaticamente** a coluna de código municipal
 (`join_col = NULL`), baixa as geometrias do `geobr` (com cache) e devolve um
-objeto **`sf`** em `stage = "spatial"`. O nível padrão é `"munic"`:
+`climasus_df` em `stage = "spatial"` com uma coluna de geometria. Por padrão
+(`sf_object = FALSE`) o resultado **não** tem a classe `sf`, o que mantém o
+encadeamento tabular e evita cópias desnecessárias; com `sf_object = TRUE` a
+função devolve também um objeto `sf`, pronto para `plot()`, `sf::st_*()` ou
+`ggplot2::geom_sf()`. O nível padrão é `"munic"`:
 
 ```{r spatial-join-munic}
 caso_espacial <- sus_spatial_join(
-  df        = serie_saude,
-  level     = "munic",     # município (padrão)
-  join_col  = NULL,         # auto-detecção da coluna geográfica
-  lang      = "pt",
-  use_cache = TRUE,         # reaproveita geometrias já baixadas
-  cache_dir = "~/.climasus4r_cache/spatial",
-  verbose   = TRUE
+  df         = serie_saude,
+  level      = "munic",      # município (padrão)
+  join_col   = NULL,         # auto-detecção da coluna geográfica
+  lang       = "pt",
+  use_cache  = TRUE,         # reaproveita geometrias já baixadas
+  cache_dir  = "~/.climasus4r_cache/spatial",
+  verbose    = TRUE,
+  sf_object  = TRUE          # devolve também objeto sf (classe sf)
 )
 ```
 
 A função aceita muitos **outros níveis** geográficos — basta trocar `level`:
 
 ```{r spatial-join-niveis}
-# Bioma (chapéu ambiental):
-sf_bioma <- sus_spatial_join(serie_saude, level = "biomes", lang = "pt")
+# Bioma (chapéu ambiental; atribuição pelo centroide do município):
+geo_bioma <- sus_spatial_join(serie_saude, level = "biomes", lang = "pt")
 
-# Região metropolitana:
-sf_metro <- sus_spatial_join(serie_saude, level = "metro_area", lang = "pt")
+# Região metropolitana (junção pelo código municipal):
+geo_metro <- sus_spatial_join(serie_saude, level = "metro_area", lang = "pt")
 
-# Geocodificação por CEP (somente sistemas SIH e CNES, gera POINTs):
-sf_cep   <- sus_spatial_join(df_sih, level = "cep", lang = "pt")
+# Geocodificação por CEP (somente sistemas SIH e CNES, gera POINTs);
+# df_sih: saída de sus_data_import(..., system = "SIH-RD") |> sus_data_standardize()
+geo_cep   <- sus_spatial_join(df_sih, level = "cep", sf_object = TRUE, lang = "pt")
 ```
+
+> **Como cada nível é atribuído.** A maioria dos níveis de área é ligada pelo
+> código municipal (6 ou 7 dígitos), com possibilidade de **muitos-para-muitos**
+> quando um município pertence a mais de uma unidade (por exemplo, vários
+> biomas): nesses casos as linhas podem ser repetidas. `health_region`,
+> `biomes`, `amazon` e `conservation_units` não trazem código municipal e são
+> atribuídos pelo **centroide** do município; `schools` é ligado por
+> `name_muni` e `abbrev_state`; `health_facilities` é ligado pelo código CNES
+> (exclusivo do sistema CNES); `neighborhood` é exclusivo de SIH/CNES; e `cep`
+> é geocodificado em pontos com `geocodebr` (exclusivo de SIH/CNES).
 
 ## Integrar dados ambientais em grade com `sus_grid_join()`
 
@@ -199,7 +234,8 @@ caso_clima <- sus_grid_join(
   health_data = caso_espacial,
   grid_data   = grid_clim,
   by          = c("code_muni", "date"),  # chave espaço-temporal
-  type_out    = NULL,                      # herda o type do grid
+  lag_days    = NULL,                      # ex.: 21 gera <var>_lag0 ... <var>_lag21
+  type_out    = NULL,                      # herda o type do grid (ou "distributed_lag")
   lang        = "pt",
   verbose     = TRUE
 )
@@ -207,42 +243,65 @@ caso_clima <- sus_grid_join(
 sus_meta(caso_clima, "stage")  # "climate"
 ```
 
+Para modelagem com defasagens distribuídas (**DLNM**), `lag_days` gera as
+colunas `<var>_lag<N>` a partir da série da grade (por município). Use um número
+para o atraso máximo — `lag_days = 21` cria `lag0` a `lag21` — ou um vetor para
+lags específicos. A série de `grid_data` precisa começar antes de
+`health_data`; caso contrário, os primeiros dias ficam sem defasagem e a função
+avisa quantos dias faltam. Com `lag_days`, o `type` do resultado passa a ser
+`"distributed_lag"`, salvo se `type_out` for informado.
+
 > **Granularidade temporal.** Se a saúde for **mensal** e a grade **diária**, o
 > join por `date` gera muitos `NA`. Nesse caso, agregue a grade antes (com
 > `sus_climate_aggregate()`) ou, para grades **anuais** (ex.: PRODES), una só por
-> `by = c("code_muni")` — o valor anual é replicado para todos os meses.
+> `by = c("code_muni")` — o valor anual é replicado para todos os meses. Como
+> `code_muni` é comparado pelos **6 primeiros dígitos**, códigos de 6 dígitos
+> (DATASUS) e de 7 dígitos (IBGE/`geobr`) também se encontram.
 
-Ao final desta etapa temos `caso_espacial` — a série de saúde **com geometria**,
-salva para o Tutorial 6.
+Ao final desta etapa temos `caso_espacial` — a série de saúde **com geometria**
+(objeto `sf` neste exemplo), salva para o Tutorial 6.
 
 # Características das funções
 
 ## `sus_spatial_join()`
 
-Liga dados de saúde a geometrias oficiais do Brasil (`geobr`) ou geocodifica CEP.
-Exige um `climasus_df` em `stage` mínimo `"stand"` e devolve um objeto `sf` em
-`stage = "spatial"`.
+Liga dados de saúde a geometrias oficiais do Brasil (`geobr`) ou geocodifica
+CEP (`geocodebr`). Exige um `climasus_df` em `stage` mínimo `"stand"` (ou uma
+tabela lazy Arrow/DuckDB do pipeline) e devolve um `climasus_df` em
+`stage = "spatial"`, com coluna de geometria; com `sf_object = TRUE`, devolve
+também um objeto `sf`.
 
 | Argumento | Essencial? | Descrição |
 |-----------|------------|-----------|
-| `df` | sim | `climasus_df` (mín. padronizado) com coluna de identificador geográfico |
+| `df` | sim | `climasus_df` (mín. padronizado) com coluna de identificador geográfico, ou tabela lazy Arrow/DuckDB (as linhas são filtradas a municípios conhecidos antes de carregar) |
 | `level` | sim | Unidade geográfica. `"munic"` (padrão); `"biomes"`, `"health_region"`, `"amazon"`, `"semiarid"`, `"conservation_units"`, `"disaster_risk_area"`, `"indigenous_land"`, `"urban_area"`, `"metro_area"`, `"urban_concentrations"`, `"pop_arrangements"`, `"schools"`, `"health_facilities"`, `"neighborhood"`, `"cep"` |
-| `join_col` | opcional | Coluna com o código geográfico; `NULL` (padrão) auto-detecta |
+| `join_col` | opcional | Coluna com o código geográfico; `NULL` (padrão) auto-detecta (para `"munic"`, prioriza `codigo_municipio_ocorrencia`, `codigo_municipio_residencia`, `codigo_municipio`, ...; para `"cep"`, a coluna de CEP) |
 | `use_cache` / `cache_dir` | recomendado | Cache de geometrias em `~/.climasus4r_cache/spatial` |
+| `sf_object` | opcional | `FALSE` (padrão): `climasus_df` com a coluna de geometria; `TRUE`: devolve também um objeto `sf` (classe `sf`) |
 | `lang` / `verbose` | opcional | Idioma (`"pt"`, `"en"`, `"es"`) e mensagens de progresso |
 
-**Restrições por sistema:** `"cep"` e `"neighborhood"` só para **SIH/CNES**;
-`"health_facilities"` só para **CNES**.
+**Restrições por sistema:** `"cep"`, `"neighborhood"` e `"health_facilities"`
+exigem compatibilidade com o sistema: `"cep"` e `"neighborhood"` só para
+**SIH/CNES**; `"health_facilities"` só para **CNES** (junção pelo código CNES).
 
-**Retorno:** objeto `sf` (`climasus_df`, `stage = "spatial"`, `type = level`) com
-as colunas originais mais `geometry` — **POLYGON/MULTIPOLYGON** para níveis de
-área, **POINT** para `"cep"`/`"health_facilities"`.
+**Retorno:** `climasus_df` (`stage = "spatial"`, `type = level`,
+`spatial = TRUE`, `system` preservado e histórico acrescentado) com as colunas
+originais mais a geometria — **POLYGON/MULTIPOLYGON** para níveis de área,
+**POINT** para `"cep"`/`"health_facilities"`. Com `sf_object = TRUE`, o objeto
+também herda a classe `sf`. Para `level = "munic"`, são criadas as colunas
+`code_muni` (6 dígitos) e `code_muni_7` (7 dígitos, usada no vínculo com o
+Censo no Tutorial 6).
 
-**Normalização de códigos.** Aceita códigos municipais de **6 ou 7 dígitos** (o
-verificador é tratado automaticamente); CEP é preenchido com zeros à esquerda
-(8 caracteres); todas as chaves são coagidas a texto. A junção de área é um
-`inner_join` — códigos sem geometria correspondente são **descartados** (veja a
-Figura 3).
+**Normalização de códigos.** Aceita códigos municipais de **6 ou 7 dígitos**: a
+junção municipal compara os **6 primeiros dígitos** (o 7º dígito é o verificador
+do código IBGE); CEP é preenchido com zeros à esquerda (8 caracteres); a coluna
+de junção é coagida a texto. A junção de área é um `inner_join` — códigos sem
+geometria correspondente são **descartados** (veja a Figura 3) — e pode ser
+**muitos-para-muitos** em níveis em que um município pertence a várias unidades
+(linhas repetidas). Portanto, confira sempre `nrow()` antes e depois (Tabela 1)
+e, em níveis atribuídos pelo centroide, lembre que o ponto representativo do
+município pode cair em outra unidade quando o município é dividido entre biomas
+ou regiões.
 
 ## `sus_grid_join()`
 
@@ -252,17 +311,22 @@ produzindo um `climasus_df` em `stage = "climate"`.
 
 | Argumento | Essencial? | Descrição |
 |-----------|------------|-----------|
-| `health_data` | sim | `climasus_df` de saúde com `code_muni` e `date` |
+| `health_data` | sim | `climasus_df` de saúde com `code_muni` e `date` (ou apenas `code_muni` para grade anual) |
 | `grid_data` | sim | `climasus_df` em `stage = "climate"` (saída de `sus_grid_*`) |
-| `by` | opcional | Chave de junção; padrão `c("code_muni", "date")`; use `c("code_muni")` para grade anual |
-| `type_out` | opcional | Sobrescreve o `type` do resultado; `NULL` herda do grid |
+| `by` | opcional | Chave de junção; padrão `c("code_muni", "date")`; use `c("code_muni")` para grade anual/invariante no tempo. `code_muni` é comparado pelos 6 primeiros dígitos |
+| `type_out` | opcional | Sobrescreve o `type` do resultado; `NULL` herda do grid, exceto com `lag_days` (define `"distributed_lag"`) |
+| `lag_days` | opcional | `NULL` (padrão) ou inteiros não negativos. Um número é o atraso máximo (`21` cria `lag0` a `lag21`); um vetor escolhe lags específicos. Gera colunas `<var>_lag<N>` para DLNM e exige `date` em `by` |
 | `lang` / `verbose` | opcional | Idioma e mensagens |
 
 **Retorno:** `climasus_df` (`stage = "climate"`) com as colunas de saúde mais as
 variáveis ambientais; usa **`left_join`**, então linhas de saúde sem grade
-correspondente recebem `NA`. A geometria `sf` é descartada antes do join (a
-junção é tabular, pela chave). A função **avisa** sobre colisão de nomes de
-coluna e sobre **descasamento de granularidade temporal**.
+correspondente recebem `NA`. Colunas com o mesmo nome nos dois objetos recebem
+os sufixos `.x`/`.y` do `dplyr` (com aviso). A(s) coluna(s) de geometria são
+descartadas antes do join (a junção é tabular, pela chave). A função **avisa**
+sobre colisão de nomes de coluna, sobre **descasamento de granularidade
+temporal** e, com `lag_days`, sobre o início tardio da série da grade. O
+`health_data` mantém seus próprios códigos e metadados, avançando apenas o
+`stage` para `"climate"` e acrescentando o histórico.
 
 # Formalização
 
@@ -287,9 +351,12 @@ $$
 $$
 
 a fração dos códigos de entrada $\mathcal{K}_{\text{entrada}}$ que encontram
-geometria em $\mathcal{K}_{\text{geobr}}$. Para `sus_grid_join()`, a fração de
-linhas com clima ausente é $\frac{1}{n}\sum_{i=1}^{n} \mathbf{1}\{x_i = \text{NA}\}$,
-diretamente reportada na mensagem de conclusão.
+geometria em $\mathcal{K}_{\text{geobr}}$. Essa cobertura é calculada sobre
+códigos **distintos**; ela não detecta duplicação de linhas em junções
+muitos-para-muitos, por isso o número de linhas antes/depois também precisa ser
+monitorado. Para `sus_grid_join()`, a fração de linhas com clima ausente é
+$\frac{1}{n}\sum_{i=1}^{n} \mathbf{1}\{x_i = \text{NA}\}$, diretamente reportada
+na mensagem de conclusão (para a primeira coluna da grade).
 
 # Resultados ilustrados
 
@@ -307,8 +374,9 @@ fig_ou_nota("figuras/geo_serie.png", .nota_gerar)
 ```
 
 **Figura 2.** Série mensal preservada após a junção. A junção espacial **adiciona
-geometria sem alterar a estrutura temporal**: a dimensão tempo segue intacta para
-a modelagem (Tutorial 9).
+geometria sem alterar a estrutura temporal** (exceto pela remoção de linhas sem
+geometria correspondente e por possíveis duplicações em joins muitos-para-muitos):
+a dimensão tempo segue intacta para a modelagem (Tutorial 9).
 
 ```{r fig-cobertura, eval=TRUE, echo=FALSE}
 fig_ou_nota("figuras/geo_cobertura.png", .nota_gerar)
@@ -321,12 +389,12 @@ perda silenciosa de registros).
 
 ```{r tab-resumo, eval=TRUE, echo=FALSE}
 tbl_ou_nota("dados/geo_resumo.rds", .nota_gerar,
-            caption = "Tabela 1. Resumo da junção espacial (nível, CRS, linhas antes/depois, geometria).")
+            caption = "Tabela 1. Resumo da junção espacial (nível, CRS, linhas antes/depois, geometria). O CRS é registrado quando o objeto espacial o traz; no geobr, SIRGAS 2000 (EPSG:4674).")
 ```
 
 ```{r tab-amostra, eval=TRUE, echo=FALSE}
 tbl_ou_nota("dados/geo_amostra.rds", .nota_gerar,
-            caption = "Tabela 2. Amostra das colunas-chave do objeto sf resultante (geometria omitida).")
+            caption = "Tabela 2. Amostra das colunas-chave do objeto espacial resultante (geometria omitida).")
 ```
 
 # Referências
@@ -346,7 +414,5 @@ tbl_ou_nota("dados/geo_amostra.rds", .nota_gerar,
 # Navegação
 
 - [Voltar ao hub de tutoriais](tutorials.html)
-- **Anterior:** [Tutorial 4 — Criação de Variáveis e Agregação]()
+- **Anterior:** [Tutorial 4 — Criação de Variáveis e Agregação](04-variaveis-agregacao.html)
 - **Próximo:** [Tutorial 6 — Vínculo Socioeconômico](06-socioeconomico.html)
-
-```

@@ -163,42 +163,42 @@ title: "Tutoriais"
 ```
 
 ```{=html}
-<p class="section-intro">O climasus4r oferece uma ecossistema completo de tutoriais para pesquisadores em epidemiologia ambiental e saude publica. Explore as cinco trilhas abaixo — cada uma leva a um hub dedicado com tutoriais aprofundados.</p>
+<p class="section-intro">O climasus4r oferece um ecossistema completo de tutoriais para pesquisadores em epidemiologia ambiental e saúde pública. Explore as cinco trilhas abaixo — cada uma leva a um hub dedicado com tutoriais aprofundados.</p>
 
 <div class="section-grid">
 
   <a class="section-card" href="https://bymaxanjos.github.io/climasus4r/pt/articles/hub-pipeline.html">
     <span class="section-count">9 tutoriais</span>
     <h3>Trilha do Pipeline em 9 Etapas</h3>
-    <p>Da importacao dos dados do DATASUS ate a modelagem epidemiologica. Cada etapa corresponde a uma fase do pipeline integrado de saude, clima e ambiente — siga na ordem para construir seu pipeline completo.</p>
+    <p>Da importação dos dados do DATASUS até a modelagem epidemiológica. Cada etapa corresponde a uma fase do pipeline integrado de saúde, clima e ambiente — siga na ordem para construir seu pipeline completo.</p>
     <span class="section-cta">Explorar Trilha →</span>
   </a>
 
   <a class="section-card" href="https://bymaxanjos.github.io/climasus4r/pt/articles/hub-modelagem.html">
     <span class="section-count">8 tutoriais</span>
-    <h3>Modelagem Avancada (<code>sus_mod_*</code>)</h3>
-    <p>DLNM, carga atribuivel, case-crossover, pooling multi-cidade, machine learning, modelos espaciais bayesianos e analise de vulnerabilidade SWOT. Pre-requisito recomendado: Etapa 9 da Trilha.</p>
+    <h3>Modelagem Avançada (<code>sus_mod_*</code>)</h3>
+    <p>DLNM, carga atribuível, case-crossover, pooling multi-cidade, machine learning, modelos espaciais e bayesianos, vulnerabilidade e análise SWOT. Pré-requisito recomendado: Etapa 9 da Trilha.</p>
     <span class="section-cta">Explorar Modelagem →</span>
   </a>
 
   <a class="section-card" href="https://bymaxanjos.github.io/climasus4r/pt/articles/hub-tematicos.html">
-    <span class="section-count">8 tutoriais</span>
-    <h3>Tutoriais Tematicos</h3>
-    <p>Tutorial introdutorio, dados INMET e preenchimento via ML, indices bioclimaticos, estrategias de agregacao clima-saude, ondas de calor e frio. Perfeito para aprofundar competencias especificas.</p>
-    <span class="section-cta">Explorar Tematicos →</span>
+    <span class="section-count">7 tutoriais</span>
+    <h3>Tutoriais Temáticos</h3>
+    <p>Tutorial introdutório, dados INMET e preenchimento via machine learning, índices bioclimáticos, estratégias de agregação clima-saúde, ondas de calor e ondas de frio. Perfeito para aprofundar competências específicas.</p>
+    <span class="section-cta">Explorar Temáticos →</span>
   </a>
 
   <a class="section-card" href="https://bymaxanjos.github.io/climasus4r/pt/articles/tutorial_estudos_casos.html">
-    <span class="section-count">4 estudos</span>
-    <h3>Estudos de Caso em Epidemiologia Climatica</h3>
-    <p>Pipelines completos com dados reais do DATASUS + INMET: mortalidade respiratoria pediatrica (SIM-DO), dengue no Nordeste (SINAN), mortalidade cardiovascular em idosos e ondas de calor, hospitalizacoes e ondas de frio no Sul (SIH).</p>
+    <span class="section-count">5 estudos</span>
+    <h3>Estudos de Caso em Epidemiologia Climática</h3>
+    <p>Cinco pipelines completos com dados reais do DATASUS e de fontes ambientais: mortalidade respiratória pediátrica (SIM-DO), dengue no Nordeste (SINAN), mortalidade cardiovascular em idosos e ondas de calor (SIM-DO), hospitalizações e ondas de frio no Sul (SIH) e arborização urbana, PM2.5 e internações respiratórias em Juiz de Fora (SIH).</p>
     <span class="section-cta">Ver Estudos de Caso →</span>
   </a>
 
   <a class="section-card" href="https://bymaxanjos.github.io/climasus4r/pt/articles/hub-rap.html">
     <span class="section-count">3 tutoriais</span>
-    <h3>Pipelines Reprodutiveis (<code>sus_rap_*</code>)</h3>
-    <p>Exporte, compartilhe e reexecute analises como Reproducible Analytical Pipelines. Cobre exportacao, integracao com <code>targets</code>, receitas YAML, GUI Shiny e scaffolding completo de projetos.</p>
+    <h3>Pipelines Reprodutíveis (<code>sus_rap_*</code>)</h3>
+    <p>Exporte, compartilhe e reexecute análises como Reproducible Analytical Pipelines. Cobre exportação, integração com <code>targets</code>, receitas YAML, GUI Shiny e scaffolding completo de projetos.</p>
     <span class="section-cta">Explorar RAPs →</span>
   </a>
 
@@ -207,9 +207,9 @@ title: "Tutoriais"
 
 ---
 
-## 🌲 Tem feedback ou sugestoes?
+## 🌲 Tem feedback ou sugestões?
 
-Voce tem alguma ideia de melhoria ou encontrou algum erro? Adorariamos ouvir voce! Clique no botao abaixo para abrir uma nova *issue* no GitHub.
+Você tem alguma ideia de melhoria ou encontrou algum erro? Adoraríamos ouvir você! Clique no botão abaixo para abrir uma nova *issue* no GitHub.
 
 ```{=html}
 <a href='https://github.com/ByMaxAnjos/climasus4r/issues/new'>

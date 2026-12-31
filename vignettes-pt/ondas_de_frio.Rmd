@@ -277,6 +277,10 @@ tr:hover {
 ```
 
 ```{r setup, include=FALSE}
+# Estratégia de pré-renderização: os chunks de ensino usam eval = FALSE.
+# Apenas a leitura leve de artefatos (figuras e tabelas geradas pelo script
+# scripts/tutorial_ondas_frio.R) é executada no knit, com guardas para o caso
+# de o artefato ainda não existir.
 knitr::opts_chunk$set(
   echo      = TRUE,
   eval      = FALSE,
@@ -287,13 +291,23 @@ knitr::opts_chunk$set(
   out.width = "100%",
   fig.retina = 2
 )
+
+fig_ou_nota <- function(path, nota) {
+  if (file.exists(path)) knitr::include_graphics(path)
+  else knitr::asis_output(paste0("> *", nota, "*"))
+}
+tbl_ou_nota <- function(path, nota, caption = NULL) {
+  if (file.exists(path)) knitr::kable(readRDS(path), caption = caption)
+  else knitr::asis_output(paste0("> *", nota, "*"))
+}
+.nota_gerar <- "Artefato indisponível — rode `Rscript scripts/tutorial_ondas_frio.R` (a partir da raiz do pacote) para gerá-lo."
 ```
 
 ---
 
 # Introdução
 
-Ondas de frio são eventos climáticos extremos frequentemente subestimados na agenda de saúde pública brasileira. Embora o Brasil seja conhecido por seu clima quente, o Sul e o Sudeste do país experimentam episódios periódicos de frio intenso associados à penetração de massas polares atlânticas, causando excesso de mortalidade cardiovascular e respiratória — em especial entre idosos, crianças e trabalhadores ao ar livre (Gasparrini et al., 2015; Huynen et al., 2001). Estudos globais estimam que o risco atribuível ao frio supera o do calor em muitas regiões, inclusive em zonas subtropicais (Gasparrini et al., 2015).
+Ondas de frio são eventos climáticos extremos frequentemente subestimados na agenda de saúde pública brasileira. Embora o Brasil seja conhecido por seu clima quente, o Sul e o Sudeste do país experimentam episódios periódicos de frio intenso associados à penetração de massas polares atlânticas, causando excesso de mortalidade cardiovascular e respiratória — em especial entre idosos, crianças e trabalhadores ao ar livre (Gasparrini et al., 2015; Huynen et al., 2001). Estudos globais estimam que o risco atribuível ao frio supera o do calor em muitas regiões, inclusive em zonas subtropicais (Gasparrini et al., 2015; revisão em Basu & Samet, 2002). Condições habitacionais precárias e desconforto térmico também ampliam a vulnerabilidade (Vasconcelos et al., 2013), e a dinâmica temporal dos óbitos relacionados ao clima exige modelos com defasagens adequadas (Braga et al., 2001).
 
 No Rio Grande do Sul, frentes frias polares podem reduzir a temperatura em 10–15 °C em menos de 24 horas durante o inverno austral (junho–agosto). Em Porto Alegre, episódios com temperaturas mínimas abaixo de 5 °C duram frequentemente 5 a 10 dias consecutivos, impondo carga adicional sobre o sistema respiratório e cardiovascular de populações vulneráveis. A ausência de sistemas de vigilância de ondas de frio comparáveis aos de ondas de calor contribui para que esse risco permaneça subdiagnosticado nas análises do SUS.
 
@@ -371,14 +385,15 @@ A função `sus_climate_inmet()` automatiza o download, o parsing e a padroniza�
 # Estrutura da chamada completa
 df_inmet <- sus_climate_inmet(
   years        = 2020:2023,   # Vetor de anos
-  uf           = "",        # UF (sigla) para filtrar estações
-  station_code = NULL,        # Código(s) específico(s) de estação (opcional)
+  uf           = "RS",        # UF (sigla) para filtrar estações
+  station_code = "A801",      # Estação específica (opcional; filtro após o download)
   use_cache    = TRUE,        # Reutilizar arquivos já baixados
   cache_dir    = "~/.climasus4r_cache/climate",
   parallel     = FALSE,       # TRUE habilita download paralelo via furrr/future
-  workers      = NULL,        # NULL = detectar automaticamente via parallelly
+  workers      = NULL,        # NULL = detectar automaticamente
   lang         = "pt",
-  verbose      = TRUE
+  verbose      = TRUE,
+  time_unit    = NULL         # NULL = série horária (recomendado para ondas)
 )
 ```
 
@@ -386,10 +401,11 @@ df_inmet <- sus_climate_inmet(
 |-----------|------|-----------|
 | `years` | inteiro ou vetor | Anos a baixar (ex.: `2020:2023`) |
 | `uf` | character | Sigla do estado para filtrar estações (ex.: `"RS"`, `"SC"`) |
-| `station_code` | character | Código(s) específico(s) de estação INMET (ex.: `"A801"`) |
+| `station_code` | character | Código(s) específico(s) de estação INMET (ex.: `"A801"`); filtro aplicado após o download |
 | `use_cache` | lógico | Se `TRUE`, reaproveita arquivos já baixados em `cache_dir` |
-| `parallel` | lógico | Habilita download paralelo via `furrr`/`future` (requer múltiplos núcleos) |
-| `workers` | inteiro ou `NULL` | Número de workers; `NULL` detecta automaticamente via `parallelly` |
+| `parallel` | lógico | Habilita download paralelo via `furrr`/`future` |
+| `workers` | inteiro ou `NULL` | Número de workers; `NULL` detecta automaticamente |
+| `time_unit` | character ou `NULL` | `NULL` (padrão) devolve a série horária; valores como `"day"` ou `"month"` agregam por período |
 
 ## Exemplo: estação de Porto Alegre (RS)
 
@@ -400,9 +416,10 @@ Neste tutorial, utilizamos dados da estação automática de Porto Alegre (códi
 # A primeira execução pode levar alguns minutos; execuções subsequentes usam cache.
 df_inmet <- sus_climate_inmet(
   years        = 2020:2023,
-  uf = "RS",   # Porto Alegre - RS
+  uf           = "RS",      # Rio Grande do Sul
+  station_code = "A801",    # Porto Alegre (filtro aplicado após o download)
   use_cache    = TRUE,
-  parallel     = FALSE,    # Use TRUE com workers = NULL em máquinas multicore
+  parallel     = FALSE,     # Use TRUE com workers em máquinas multicore
   lang         = "pt",
   verbose      = TRUE
 )
@@ -411,31 +428,30 @@ df_inmet <- sus_climate_inmet(
 glimpse(df_inmet)
 ```
 
-A saída é um `data.frame` com resolução horária e colunas padronizadas pelo `climasus4r`:
+A saída é um `data.frame` com resolução horária (timestamps em UTC) e colunas padronizadas pelo `climasus4r`:
 
-```{r estrutura-inmet, eval=TRUE, echo=FALSE}
-# Colunas típicas do output de sus_climate_inmet()
-cat(
-  "Rows: ~35,064  (4 anos x 365 dias x 24 horas)\n",
-  "Columns: ~20\n\n",
-  "$ date               <POSIXct>  2020-01-01 00:00:00, 2020-01-01 01:00:00 ...\n",
-  "$ station_code       <chr>      'A801', 'A801', ...\n",
-  "$ station_name       <chr>      'PORTO ALEGRE', 'PORTO ALEGRE', ...\n",
-  "$ federal_unit       <chr>      'RS', 'RS', ...\n",
-  "$ region             <chr>      'Sul', 'Sul', ...\n",
-  "$ latitude           <dbl>      -30.05, -30.05, ...\n",
-  "$ longitude          <dbl>      -51.17, -51.17, ...\n",
-  "$ tair_dry_bulb_c    <dbl>      14.2, 13.8, ...\n",
-  "$ tair_max_c         <dbl>      16.1, 15.4, ...\n",
-  "$ tair_min_c         <dbl>      12.5, 12.1, ...\n",
-  "$ rh_pct             <dbl>      78.0, 80.0, ...\n",
-  "$ wind_speed_ms      <dbl>      2.1, 1.8, ...\n",
-  "$ precip_mm          <dbl>      0.0, 0.0, ...\n"
-)
+```text
+# Colunas típicas do output de sus_climate_inmet() (saída ilustrativa)
+Rows: ~35,064  (4 anos, incluindo 2020 bissexto: 1.461 dias × 24 horas)
+Columns: ~20
+
+$ date               <POSIXct>  2020-01-01 00:00:00, 2020-01-01 01:00:00 ...
+$ station_code       <chr>      'A801', 'A801', ...
+$ station_name       <chr>      'PORTO ALEGRE', 'PORTO ALEGRE', ...
+$ UF                 <chr>      'RS', 'RS', ...
+$ region             <chr>      'Sul', 'Sul', ...
+$ latitude           <dbl>      -30.05, -30.05, ...
+$ longitude          <dbl>      -51.17, -51.17, ...
+$ tair_dry_bulb_c    <dbl>      14.2, 13.8, ...
+$ tair_max_c         <dbl>      16.1, 15.4, ...
+$ tair_min_c         <dbl>      12.5, 12.1, ...
+$ rh_mean_porc       <dbl>      78.0, 80.0, ...
+$ ws_2_m_s           <dbl>      2.1, 1.8, ...
+$ rainfall_mm        <dbl>      0.0, 0.0, ...
 ```
 
 <div class="callout callout-info">
-**Origem dos dados:** Os dados brutos são os arquivos CSV disponibilizados publicamente pelo INMET em `https://portal.inmet.gov.br/dadoshistoricos`. O `climasus4r` faz o parsing automático de cada arquivo anual, aplica controle de qualidade e padroniza os nomes de colunas. Nenhuma interpolação ou modificação de valores é realizada nesta etapa.
+**Origem dos dados:** Os dados brutos são os arquivos CSV disponibilizados publicamente pelo INMET em `https://portal.inmet.gov.br/dadoshistoricos`. O `climasus4r` faz o parsing automático de cada arquivo anual, aplica controle de qualidade (faixas físicas, consistência do ponto de orvalho, radiação noturna) e padroniza os nomes de colunas. Nenhuma interpolação é realizada nesta etapa. Os horários são registrados em **UTC**.
 </div>
 
 ---
@@ -446,24 +462,24 @@ cat(
 
 Estações automáticas do INMET frequentemente apresentam lacunas causadas por falhas de transmissão, manutenção de equipamentos ou eventos climáticos extremos. A presença de valores ausentes (`NA`) em colunas de temperatura pode inviabilizar o cálculo de índices de conforto térmico e comprometer as estimativas percentílicas utilizadas na detecção de ondas de frio.
 
-A função `sus_climate_fill_inmet()` implementa um preenchimento inteligente baseado em modelos de regressão treinados com covariáveis meteorológicas correlacionadas (temperatura do ar, umidade relativa, velocidade do vento, hora do dia, sazonalidade). O preenchimento é realizado variável por variável e respeita um limiar máximo de lacunas (`gap_percentage`): se a proporção de valores ausentes em determinada série superar esse limiar, a estação é marcada como de baixa qualidade e nenhum preenchimento é aplicado.
+A função `sus_climate_fill_inmet()` implementa um preenchimento baseado em modelos **XGBoost**, treinados separadamente por estação e por variável com características temporais (defasagens, médias móveis, hora do dia e sazonalidade). O preenchimento é interpolação — as características podem usar horas passadas e futuras — e não previsão. A função respeita um limiar máximo de faltantes por estação e variável (`quality_threshold`, padrão 40%): estações acima desse limiar **não são imputadas, mas permanecem na saída com as lacunas**. Na integração, `sus_climate_aggregate()` casa apenas estações com até 40% de faltantes na variável climática selecionada.
 
 ## Parâmetros principais
 
 ```{r fill-args, eval=FALSE}
 df_filled <- sus_climate_fill_inmet(
-  df               = df_inmet,
-  target_var       = "tair_dry_bulb_c",  # Variável a preencher
-  datetime_col     = NULL,     # Detectado automaticamente
-  station_col      = NULL,     # Detectado automaticamente
-  quality_threshold = 0.4,    # Máximo de NAs para aceitar a série (40%)
-  run_evaluation   = FALSE,   # Se TRUE: avalia métricas de ajuste
-  gap_percentage   = 0.2,     # Intervalo máximo de gap contínuo a preencher (20%)
-  keep_features    = FALSE,   # Manter covariáveis auxiliares no output
-  parallel         = TRUE,
-  workers          = NULL,    # NULL = detectar automaticamente
-  verbose          = TRUE,
-  lang             = "pt"
+  df                = df_inmet,
+  target_var        = "tair_dry_bulb_c",  # Variável(is) a preencher; "all" = todas as conhecidas
+  datetime_col      = NULL,     # Detectado automaticamente
+  station_col       = NULL,     # Detectado automaticamente
+  quality_threshold = 0.4,      # Máximo de NAs por estação/variável para imputar (40%)
+  run_evaluation    = FALSE,    # Se TRUE: modo avaliação (métricas de ajuste)
+  gap_percentage    = 0.2,      # Só no modo avaliação: proporção de valores ocultados
+  keep_features     = FALSE,    # Manter features temporais engenheiradas no output
+  parallel          = TRUE,
+  workers           = NULL,     # NULL = detectar automaticamente
+  verbose           = TRUE,
+  lang              = "pt"
 )
 ```
 
@@ -485,7 +501,7 @@ df_filled <- sus_climate_fill_inmet(df_filled, target_var = "tair_max_c",  lang 
 df_filled <- sus_climate_fill_inmet(df_filled, target_var = "tair_min_c",  lang = "pt")
 
 # Preencher umidade relativa (necessária para UTCI, WBGT, HI)
-df_filled <- sus_climate_fill_inmet(df_filled, target_var = "rh_pct",       lang = "pt")
+df_filled <- sus_climate_fill_inmet(df_filled, target_var = "rh_mean_porc", lang = "pt")
 
 # Verificar proporção de NAs remanescentes
 df_filled |>
@@ -494,12 +510,12 @@ df_filled |>
     na_tmax    = mean(is.na(tair_max_c)),
     na_tmin    = mean(is.na(tair_min_c)),
     na_tair    = mean(is.na(tair_dry_bulb_c)),
-    na_rh      = mean(is.na(rh_pct))
+    na_rh      = mean(is.na(rh_mean_porc))
   )
 ```
 
 <div class="callout callout-warning">
-**Boa prática:** Sempre aplique `sus_climate_fill_inmet()` antes de `sus_climate_compute_coldwaves()`. A função de detecção emite um aviso (`cli_warn`) se encontrar `NA`s nas colunas de temperatura, mas **não** os preenche automaticamente — essa decisão cabe ao analista, pois diferentes estratégias de imputação podem influenciar os resultados.
+**Boa prática:** Sempre aplique `sus_climate_fill_inmet()` antes de `sus_climate_compute_coldwaves()`. A função de detecção emite um aviso (`cli_warn`) se encontrar `NA`s nas colunas de temperatura, mas **não** os preenche automaticamente — essa decisão cabe ao analista, pois diferentes estratégias de imputação podem influenciar os resultados. Cada variável imputada recebe uma coluna lógica `is_imputed_<var>`, útil para avaliar a proporção de valores estimados.
 </div>
 
 ---
@@ -516,22 +532,22 @@ A função `sus_climate_compute_indicators()` calcula os principais índices uti
   <div class="feature-card">
     <div class="feature-icon">🌬️</div>
     <h3>UTCI</h3>
-    <p><strong>Universal Thermal Climate Index.</strong> Modelo biometeorológico de referência da ISO 15743. Integra temperatura, umidade, vento e radiação em uma temperatura equivalente fisiológica (°C). Em frio extremo, UTCI abaixo de −13 °C indica estresse frio forte.</p>
+    <p><strong>Universal Thermal Climate Index.</strong> Modelo biometeorológico multinodal (Bröde et al., 2012) que integra temperatura, umidade, vento e radiação em uma temperatura equivalente fisiológica (°C). Em frio extremo, UTCI abaixo de −13 °C indica estresse frio forte; a ISO 15743:2008 trata da avaliação de risco em ambientes de trabalho frios.</p>
   </div>
   <div class="feature-card">
     <div class="feature-icon">❄️</div>
     <h3>WBGT</h3>
-    <p><strong>Wet Bulb Globe Temperature.</strong> Índice operacional amplamente utilizado em saúde ocupacional. Em regimes frios, valores baixos de WBGT indicam risco de hipotermia e lesões por congelamento em trabalhadores ao ar livre.</p>
+    <p><strong>Wet Bulb Globe Temperature.</strong> Índice operacional de saúde ocupacional (Liljegren et al., 2008). Em regimes frios, valores baixos do mínimo diário de WBGT indicam estresse por frio em trabalhadores ao ar livre.</p>
   </div>
   <div class="feature-card">
     <div class="feature-icon">🧊</div>
     <h3>HI</h3>
-    <p><strong>Heat Index (Índice de Calor).</strong> Embora concebido para calor, valores baixos do HI mínimo diário podem ser usados como indicador de conforto térmico precário em condições de frio e alta umidade.</p>
+    <p><strong>Heat Index (Índice de Calor).</strong> Embora concebido para calor (Steadman, 1979, 1984; Rothfusz, 1990), valores baixos do HI mínimo diário podem compor a caracterização das condições térmicas em dias frios; sua interpretação fisiológica em frio é limitada e deve ser feita com cautela.</p>
   </div>
   <div class="feature-card">
     <div class="feature-icon">🌿</div>
     <h3>PET</h3>
-    <p><strong>Physiological Equivalent Temperature.</strong> Temperatura de um ambiente de referência com as mesmas trocas de calor do corpo. Em valores negativos, indica desconforto fisiológico intenso por frio.</p>
+    <p><strong>Physiological Equivalent Temperature.</strong> Temperatura de um ambiente de referência com as mesmas trocas de calor do corpo (Matzarakis et al., 1999). Em valores negativos, indica desconforto fisiológico intenso por frio.</p>
   </div>
 </div>
 
@@ -540,11 +556,12 @@ A função `sus_climate_compute_indicators()` calcula os principais índices uti
 ```{r compute-indicators, eval=FALSE}
 df_indicators <- sus_climate_compute_indicators(
   df                   = df_filled,
-  indicators           = "all",      # Calcular todos os indicadores disponíveis
-  region               = "auto",     # Detectar região automaticamente por metadados
-  apply_validity_mask  = TRUE,       # Mascarar valores fora dos limites físicos
-  verify_physics       = TRUE,       # Verificar consistência física (Tmin <= Tmean <= Tmax)
-  keep_source_vars     = TRUE,       # Manter variáveis originais no output
+  indicators           = "all",   # Todos os indicadores disponíveis (15 códigos)
+  region               = "auto",  # Adaptação regional (biomas/regiões brasileiras)
+  apply_validity_mask  = FALSE,   # Só tem efeito com region = "none"
+  confidence_flags     = TRUE,    # Colunas _flag_extreme/_flag_high/_flag_low
+  verify_physics       = TRUE,    # Verificar radiação solar contra limite extraterrestre
+  keep_source_vars     = TRUE,    # Manter temperatura do ar e demais entradas no output
   verbose              = TRUE,
   lang                 = "pt"
 )
@@ -553,7 +570,12 @@ df_indicators <- sus_climate_compute_indicators(
 names(df_indicators) |> grep("utci|wbgt|hi_c|pet", x = _, value = TRUE)
 ```
 
-Após esta etapa, o `data.frame` contém as colunas adicionais necessárias para a detecção de ondas de frio pelos métodos UTCI, WBGT e HI:
+Com `region = "auto"`, o pacote aplica correções regionais aos índices
+(por exemplo, UTCI e PET) e gera os sinalizadores de confiança; com
+`region = "none"`, aplica os limites padrão e só então o mascaramento de
+validade (`apply_validity_mask`) tem efeito. Após esta etapa, o `data.frame`
+contém as colunas adicionais necessárias para a detecção de ondas de frio
+pelos métodos UTCI, WBGT e HI:
 
 | Coluna nova | Índice | Unidade |
 |-------------|--------|---------|
@@ -561,12 +583,19 @@ Após esta etapa, o `data.frame` contém as colunas adicionais necessárias para
 | `wbgt_c` | WBGT | °C |
 | `hi_c` | Heat Index | °C |
 | `pet_c` | PET | °C |
-| `utci_c_flag_extreme` | Horas com UTCI > 38 °C | lógico |
-| `wbgt_c_flag_extreme` | Horas com WBGT > 32 °C | lógico |
-| `hi_c_flag_extreme` | Horas com HI > 51 °C | lógico |
+| `utci_c_flag_extreme` | Horas com UTCI > 46 °C (calor extremo) | lógico |
+| `wbgt_c_flag_extreme` | Horas com WBGT > 31 °C (calor extremo) | lógico |
+| `hi_c_flag_extreme` | Horas com HI > 54 °C (perigo extremo) | lógico |
+
+Os sinalizadores `_flag_extreme`, `_flag_high` e `_flag_low` são definidos
+pelos limiares de **calor** ou de estresse térmico de cada índice (por
+exemplo, `utci_c_flag_low` marca UTCI < 9 °C e `wbgt_c_flag_low` marca
+WBGT < 15 °C; o HI não tem limiar de frio). Por isso, a detecção de ondas de
+frio pelos métodos UTCI, WBGT e HI **não usa esses sinalizadores**: usa o
+mínimo diário de cada índice (`utci_min`, `wbgt_min`, `hi_min`).
 
 <div class="callout callout-info">
-**Faixas frias do UTCI:** A norma ISO 15743 define categorias de estresse frio pelo UTCI: sem estresse térmico (≥ 9 °C), leve estresse frio (0–9 °C), estresse frio moderado (−13 a 0 °C), forte estresse frio (−27 a −13 °C) e estresse frio muito forte (< −27 °C). Na detecção de ondas de frio, o método UTCI no `climasus4r` utiliza o **UTCImin diário** — o menor valor horário de UTCI registrado naquele dia — comparado com o P10 histórico desse mesmo indicador.
+**Faixas frias do UTCI:** A escala de avaliação do UTCI (Bröde et al., 2012) classifica o estresse por frio em: sem estresse térmico (≥ 9 °C), leve estresse frio (0–9 °C), estresse frio moderado (−13 a 0 °C), forte estresse frio (−27 a −13 °C) e estresse frio muito forte (< −27 °C). Na detecção de ondas de frio, o método UTCI no `climasus4r` utiliza o **UTCImin diário** — o menor valor horário de UTCI registrado naquele dia — comparado com o P10 histórico desse mesmo indicador.
 </div>
 
 ---
@@ -575,7 +604,7 @@ Após esta etapa, o `data.frame` contém as colunas adicionais necessárias para
 
 ## A função `sus_climate_compute_coldwaves()`
 
-Esta é a função central do módulo de detecção de frio do `climasus4r`. Ela recebe dados horários (produto de `sus_climate_compute_indicators()`), os agrega para escala diária, calcula limiares históricos percentílicos por estação do ano (usando uma janela deslizante de ±15 dias ao redor de cada dia do ano), aplica cada metodologia de detecção selecionada e retorna uma lista estruturada com três componentes.
+Esta é a função central do módulo de detecção de frio do `climasus4r`. Ela recebe dados horários (produto de `sus_climate_compute_indicators()`, ou dados `inmet`/`filled`), os agrega para escala diária, calcula limiares históricos percentílicos e médias climatológicas por estação e dia do ano (com janela deslizante de ±15 dias ao redor de cada dia do ano para os métodos percentílicos e INMET; o ECF usa P5 e P85 fixos da série), aplica cada metodologia de detecção selecionada e retorna uma lista estruturada com três componentes.
 
 ### Assinatura completa
 
@@ -596,6 +625,21 @@ cw_result <- sus_climate_compute_coldwaves(
 **Nota sobre o argumento `method = "EHF"`:** O identificador `"EHF"` é mantido por consistência com a API de ondas de calor, mas internamente a função aplica o algoritmo do **Excess Cold Factor (ECF)** — o análogo frio do EHF. O ECF foi proposto por Nairn & Fawcett (2015) e adaptado aqui para detectar eventos de frio extremo com base em temperatura média diária e fator de aclimatação.
 </div>
 
+::: {.callout .callout-warning}
+**Temperatura do ar na saída de indicadores:** por padrão,
+`sus_climate_compute_indicators()` devolve apenas identificadores,
+metadados das estações e os indicadores calculados. Como os métodos WHO,
+WMO, INMET e ECF dependem de temperatura do ar (`tair_*`), chamar
+`sus_climate_compute_coldwaves()` com essa saída sem preservar as variáveis
+de origem interrompe a execução com uma mensagem pedindo
+`keep_source_vars = TRUE`. Use, portanto,
+`sus_climate_compute_indicators(..., keep_source_vars = TRUE)` sempre que
+pretender combinar esses métodos com UTCI/WBGT/HI. Se, após a detecção,
+nenhum evento for encontrado, a função **não falha**: retorna `events` e
+`summary` como tabelas vazias (com as colunas esperadas) e `daily` com os
+sinalizadores em `FALSE`/`NA`.
+:::
+
 ## Metodologias implementadas
 
 A Tabela 1 apresenta as sete metodologias implementadas, incluindo a variável-base, o critério de limiar e a duração mínima padrão.
@@ -607,15 +651,25 @@ A Tabela 1 apresenta as sete metodologias implementadas, incluindo a variável-b
 | **WHO** | Tmin diária | Tmin < P10(Tmin) | 3 dias | WMO & WHO (2015) |
 | **WMO** | Tmin **e** Tmax diárias | Tmin < P10(Tmin) **E** Tmax < P10(Tmax) | 5 dias | Perkins & Alexander (2013) |
 | **INMET** | Tmin diária | Tmin < média histórica − 5 °C | 5 dias | INMET (2009) |
-| **ECF** | Tmean diária | ECF > 0 (fórmula composta; ver abaixo) | 3 dias | Nairn & Fawcett (2015)* |
-| **UTCI** | UTCImin diário | UTCImin < P10(UTCImin) | 3 dias | ISO 15743 |
+| **EHF** (ECF) | Tmean diária | ECF > 0 (fórmula composta; ver abaixo) | 3 dias | Nairn & Fawcett (2015)* |
+| **UTCI** | UTCImin diário | UTCImin < P10(UTCImin) | 3 dias | Bröde et al. (2012) |
 | **WBGT** | WBGTmin diário | WBGTmin < P10(WBGTmin) | 3 dias | Liljegren et al. (2008) |
-| **HI** | HImin diário | HImin < P10(HImin) | 3 dias | Steadman (1979) |
+| **HI** | HImin diário | HImin < P10(HImin) | 3 dias | Steadman (1979, 1984); Rothfusz (1990) |
 
-*Adaptação para frio: ECF (Excess Cold Factor) em vez de EHF (Excess Heat Factor).
+*Adaptação para frio: ECF (Excess Cold Factor) em vez de EHF (Excess Heat Factor). Na API, o método é selecionado como `"EHF"` (o mesmo algoritmo ECF).
+
+**Tabela 1 (continuação) — observações sobre os limiares**
+
+- `percentile` (padrão 10) é aplicado aos métodos WHO, WMO, UTCI, WBGT e
+  HI. O método INMET usa sempre `média − 5 °C` e o ECF usa sempre P5 de
+  Tmean; ambos ignoram `percentile`.
+- `min_duration`, quando informado, substitui a duração mínima de **todos**
+  os métodos selecionados.
+- A detecção é feita por estação e os limiares são calculados por dia do
+  ano (ver caixa abaixo).
 
 <div class="callout callout-info">
-**Suavização sazonal dos percentis:** Para todos os métodos baseados em percentil, o `climasus4r` utiliza uma janela deslizante de ±15 dias em torno de cada dia do ano (calculada sobre o período de referência), e não um percentil fixo calculado sobre toda a série. Essa abordagem, recomendada por Fischer & Schär (2010), elimina o viés sazonal e garante que o mesmo nível de extremidade relativa seja detectado em qualquer época do ano. Para ondas de frio, o percentil é calculado na **cauda inferior** da distribuição (P10), em oposição ao P90 usado para ondas de calor.
+**Suavização sazonal dos percentis:** Para os métodos percentílicos WHO, WMO, UTCI, WBGT e HI, o `climasus4r` utiliza uma janela deslizante de ±15 dias em torno de cada dia do ano (calculada sobre o período de referência), e não um percentil fixo calculado sobre toda a série. A mesma janela é usada para a média climatológica do método INMET. Essa abordagem, recomendada por Fischer & Schär (2010) e discutida por Perkins (2015), reduz o viés sazonal e garante que o mesmo nível de extremidade relativa seja detectado em qualquer época do ano. Para ondas de frio, o percentil é calculado na **cauda inferior** da distribuição (P10 por padrão), em oposição ao P90 usado para ondas de calor. O ECF é a exceção: usa o P5 fixo de Tmean por estação e classifica a intensidade pelo P85 dos valores de ECF dos dias de onda; esses limiares são calculados sobre toda a série diária fornecida, sem recorte por `baseline_start`/`baseline_end`.
 </div>
 
 ### Fundamentos do Excess Cold Factor (ECF)
@@ -626,12 +680,26 @@ $$\text{ECF} = \text{ECI}_{sig} \times \max(1, \text{ECI}_{acc})$$
 
 Onde:
 
-- **ECI_sig** (índice de significância do frio): $P_5(\bar{T}_{mean}) - \bar{T}_3$, mede o quanto a temperatura média dos últimos 3 dias está **abaixo** do percentil 5 climatológico da temperatura média. Valores positivos indicam frio fisiologicamente relevante.
-- **ECI_acc** (índice de aclimatação): $\bar{T}_{30} - \bar{T}_3$, mede o quanto a temperatura média dos últimos 3 dias está abaixo da média dos 30 dias anteriores. Positivo quando o período recente é mais frio que o mês anterior — ou seja, o organismo estava aclimatado ao calor e foi subitamente exposto ao frio, amplificando o estresse fisiológico.
+- **ECI_sig** (índice de significância do frio): $T_5 - \bar{T}_3$, em que
+  $\bar{T}_3$ é a média da temperatura média diária dos últimos 3 dias
+  (incluindo o dia corrente) e $T_5$ é o percentil 5 da temperatura média
+  diária da estação ao longo de toda a série diária fornecida. Valores
+  positivos indicam frio fisiologicamente relevante.
+- **ECI_acc** (índice de aclimatação): $\bar{T}_{30} - \bar{T}_3$, em que
+  $\bar{T}_{30}$ é a média de 30 dias que antecede a janela de 3 dias (dias
+  t−32 a t−3). Positivo quando o período recente é mais frio que o mês
+  anterior — ou seja, o organismo estava aclimatado ao calor e foi submetido
+  subitamente ao frio, amplificando o estresse fisiológico.
 
-O multiplicador $\max(1, \text{ECI}_{acc})$ garante que eventos de frio que ocorrem após período relativamente quente recebam maior peso — exatamente o inverso da lógica do EHF, onde o aquecimento súbito amplifica o risco de calor.
+O multiplicador $\max(1, \text{ECI}_{acc})$ amplifica o ECF quando
+$\text{ECI}_{acc} > 1$ (frio abrupto após período mais quente) e não reduz o
+fator quando $\text{ECI}_{acc} < 1$, pois o mínimo é 1.
 
-Dias com ECF > 0 são classificados como dias de onda de frio. A intensidade do evento é classificada em três categorias com base no percentil 85 (ECF85) de todos os valores positivos de ECF observados na estação:
+Dias com ECF > 0 são candidatos a dia de onda de frio; a rotina agrega a
+condição em janelas de 3 dias e exige pelo menos `min_duration` dias
+consecutivos (3 por padrão). A intensidade do evento é classificada em três
+categorias com base no percentil 85 (ECF85) dos valores positivos de ECF
+observados nos dias de onda da estação:
 
 - **Baixa Intensidade (LICW):** 0 < ECF_peak < ECF85
 - **Severa (SCW):** ECF85 ≤ ECF_peak < 3 × ECF85
@@ -649,6 +717,7 @@ A média climatológica da Tmin é calculada sobre o período de referência def
 
 ```{r cw-temperature-methods, eval=FALSE}
 # Métodos que requerem apenas temperatura do ar (Tmax, Tmin, Tmean)
+# Também aceitam diretamente df_inmet ou df_filled (tipos "inmet"/"filled").
 cw_temp <- sus_climate_compute_coldwaves(
   df             = df_indicators,
   method         = c("WHO", "WMO", "INMET", "EHF"),
@@ -663,7 +732,8 @@ cw_temp <- sus_climate_compute_coldwaves(
 ### Exemplo 2: todos os métodos (incluindo índices de conforto)
 
 ```{r cw-all-methods, eval=FALSE}
-# Todos os métodos — requer colunas utci_c, wbgt_c, hi_c
+# Todos os métodos — requer colunas utci_c, wbgt_c, hi_c e, para WHO/WMO/INMET/EHF,
+# temperatura do ar (df_indicators foi criado com keep_source_vars = TRUE)
 cw_all <- sus_climate_compute_coldwaves(
   df             = df_indicators,
   method         = "all",          # Equivale a c("WHO","WMO","INMET","EHF","UTCI","WBGT","HI")
@@ -678,7 +748,8 @@ cw_all <- sus_climate_compute_coldwaves(
 ### Exemplo 3: critério conservador
 
 ```{r cw-custom-params, eval=FALSE}
-# Critério mais conservador: P5 e mínimo de 5 dias para todos os métodos
+# Critério mais conservador: P5 para os métodos percentílicos e mínimo de 5 dias
+# para todos; INMET e ECF mantêm seus limiares fixos (média − 5 °C e P5).
 cw_strict <- sus_climate_compute_coldwaves(
   df             = df_indicators,
   method         = c("WHO", "INMET"),
@@ -692,26 +763,32 @@ cw_strict <- sus_climate_compute_coldwaves(
 ```
 
 <div class="callout callout-tip">
-**Análise de sensibilidade:** Recomenda-se executar a detecção com diferentes combinações de percentil (P5, P10, P15) e duração mínima (3, 5, 7 dias) e comparar o número de eventos detectados. Isso permite avaliar a robustez dos resultados epidemiológicos em relação às escolhas metodológicas.
+**Análise de sensibilidade:** Recomenda-se executar a detecção com diferentes combinações de percentil (P5, P10, P15) e duração mínima (3, 5, 7 dias) e comparar o número de eventos detectados. Isso permite avaliar a robustez dos resultados epidemiológicos em relação às escolhas metodológicas (WMO, 2021).
 </div>
 
 <div class="callout callout-warning">
-**Baseline curto neste tutorial:** Este tutorial usa apenas 4 anos de dados (2020–2023) para agilizar o download. O `climasus4r` emite um aviso quando o baseline tem menos de 20 anos, o que é esperado aqui. Para pesquisa real, recomenda-se usar pelo menos 1981–2010 ou 1991–2020 como período de referência climatológica.
+**Baseline curto neste tutorial:** Este tutorial usa apenas 4 anos de dados (2020–2023) para agilizar o download, com linha de base de 2020–2022 (3 anos). O `climasus4r` emite um aviso quando o baseline tem menos de 10 anos (a mensagem recomenda ao menos 20 anos), o que é esperado aqui. Para pesquisa real, recomenda-se usar 1981–2010 ou 1991–2020 (ou pelo menos 30 anos) como período de referência climatológica.
 </div>
 
 ## Estrutura do output
 
-A função retorna uma lista nomeada com três componentes — mesma estrutura do output de `sus_climate_compute_heatwaves()`, mas com nomenclatura adaptada para frio:
+A função retorna uma lista nomeada com três componentes (classe
+`climasus_cw`, com atributo `sus_meta` no estágio `climate` e tipo
+`coldwaves`) — mesma estrutura do output de
+`sus_climate_compute_heatwaves()`, mas com nomenclatura adaptada para frio:
 
 ```{r cw-output-structure, eval=FALSE}
 # Inspecionar o output
 names(cw_all)
 #> [1] "events"  "daily"   "summary"
+
+# Sem eventos detectados, events e summary têm 0 linhas (não é erro)
+nrow(cw_all$events)
 ```
 
 ### `$events` — tabela de eventos
 
-Um `data.frame` com uma linha por evento de onda de frio detectado. Cada linha representa um episódio contínuo de dias com a condição de onda de frio ativa para um determinado método e estação.
+Um `data.frame` com uma linha por evento de onda de frio detectado. Cada linha representa um episódio contínuo de dias com a condição de onda de frio ativa para um determinado método e estação. Se nenhum evento for encontrado, a tabela é devolvida com zero linhas e as colunas abaixo (sem erro).
 
 ```{r cw-events, eval=FALSE}
 # Primeiros eventos detectados
@@ -736,6 +813,7 @@ head(cw_all$events)
 | `intensity_class` | character | Classificação: LICW, SCW, ECW (apenas EHF/ECF) |
 | `region` | character | Região geográfica da estação |
 | `federal_unit` | character | UF da estação |
+| `station_name`, `zona_climatica`, `latitude`, `longitude` | character/double | Metadados da estação |
 
 <div class="callout callout-warning">
 **Diferenças importantes em relação ao output de ondas de calor:**
@@ -748,6 +826,12 @@ head(cw_all$events)
 | ECF-específico | `ehf_peak`, `ehf_mean` | `ecf_peak`, `ecf_mean` |
 | Resumo anual | `total_days_hw` | `total_days_cw` |
 | Classes de intensidade | LIHW, SHW, EHW | LICW, SCW, ECW |
+
+Para o método `"EHF"`/ECF, `anomaly_mean` e
+`severity_index` resultam em 0 porque a variável-base e a referência são
+ambas `tmean`; nesse método, interprete `ecf_peak`, `ecf_mean` e
+`intensity_class`. Para WMO, a anomalia é calculada em relação ao limiar de
+Tmin.
 </div>
 
 ```{r cw-events-filter, eval=FALSE}
@@ -768,12 +852,18 @@ cw_all$events |>
 
 ### `$daily` — série diária com flags
 
-O `data.frame` diário contém uma linha por estação por dia, com as variáveis agregadas e colunas lógicas (`TRUE`/`FALSE`) indicando se aquele dia pertence a uma onda de frio segundo cada método:
+O `data.frame` diário contém uma linha por estação por dia, com as
+variáveis agregadas (`tmax`, `tmin`, `tmean`, `utci_min`, `wbgt_min`,
+`hi_min`, `pet_min`, ...), os limiares climatológicos por dia do ano
+(`tmax_p`, `tmin_p`, `utci_p`, `wbgt_p`, `hi_p`), o índice ECF (`ecf`,
+`ecf_value`) e colunas lógicas (`TRUE`/`FALSE`) indicando se aquele dia
+pertence a uma onda de frio segundo cada método. Métodos cujas colunas de
+entrada não existiam ficam com o sinalizador `NA` e são omitidos dos eventos:
 
 ```{r cw-daily, eval=FALSE}
 # Inspecionar colunas de flags
 cw_all$daily |>
-  select(station_code, date_day, tmin, tmean, starts_with("cw_")) |>
+  select(station_code, date_day, tmin, tmean, ecf, starts_with("cw_")) |>
   head(10)
 ```
 
@@ -829,6 +919,33 @@ cw_all$summary |>
 | `mean_anomaly` | Anomalia média nos eventos |
 | `severity_total` | Soma dos índices de severidade dos eventos no ano |
 
+Além dessas colunas, o resumo mantém `region`, `federal_unit` e
+`zona_climatica`. Sem eventos, `$summary` retorna uma tabela vazia com
+essas colunas.
+
+## Funções auxiliares exportadas
+
+| Função | Retorno |
+|--------|---------|
+| `cw_get_events(cw_result, method_filter = NULL)` | Tabela de eventos (`$events`), opcionalmente filtrada por um ou mais métodos (ex.: `c("WHO", "INMET")`) |
+| `cw_count_by_year(cw_result)` | Colunas disponíveis do resumo anual por ano, estação e método: `year`, `station_code`, `method`, `n_events`, `total_days_cw`, `mean_duration` |
+| `cw_active_days(cw_result)` | Dias com `cw_any == TRUE`: `station_code`, `date_day`, `tmin`, `tmean` e todas as colunas `cw_*` |
+
+```{r cw-helpers, eval=FALSE}
+# Eventos apenas dos métodos WHO e INMET
+cw_get_events(cw_all, method_filter = c("WHO", "INMET"))
+
+# Número de eventos e dias de onda por ano, estação e método
+cw_count_by_year(cw_all)
+
+# Dias em que pelo menos um método detectou onda de frio
+cw_active_days(cw_all)
+```
+
+Com tabelas vazias (nenhum evento), `cw_get_events()` devolve um tibble
+sem linhas, `cw_count_by_year()` devolve um tibble vazio com as colunas do
+resumo e `cw_active_days()` devolve zero linhas.
+
 ---
 
 # Etapa 5 — Visualização de ondas de frio
@@ -846,7 +963,7 @@ A visualização transforma o output estruturado de `sus_climate_compute_coldwav
   <div class="feature-card">
     <div class="feature-icon">🗓️</div>
     <h3>calendar</h3>
-    <p>Mapa de calor calendário que exibe a ocorrência diária de ondas de frio ao longo dos meses. Revela a concentração sazonal (inverno austral) e padrões interanuais associados a La Niña.</p>
+    <p>Mapa de calor calendário que exibe a ocorrência diária de ondas de frio ao longo dos meses. Revela a concentração sazonal (inverno austral) e padrões interanuais potencialmente modulados pelo ENSO.</p>
   </div>
   <div class="feature-card">
     <div class="feature-icon">❄️</div>
@@ -879,14 +996,31 @@ p <- sus_climate_plot_coldwaves(
 | Parâmetro | Opções | Efeito |
 |-----------|--------|--------|
 | `type` | `"timeline"`, `"calendar"`, `"intensity"`, `"trend"` | Tipo de gráfico |
+| `method` | vetor de métodos ou `NULL` | Filtra métodos; em `calendar`, usa `cw_any` se `NULL` ou apenas o primeiro método informado |
+| `year` | vetor numérico ou `NULL` | Filtra anos (útil para `calendar`) |
 | `interactive` | `TRUE` (plotly), `FALSE` (ggplot2) | Interatividade |
-| `color_palette` | qualquer paleta do pacote `ggsci` | Esquema de cores (aplicado sobre paleta base de azuis) |
-| `lang` | `"pt"`, `"en"`, `"es"` | Idioma dos rótulos |
-| `save_plot` | caminho `.html` ou `.png` | Salvar o gráfico em disco |
+| `color_palette` | qualquer paleta do pacote `ggsci` | Argumento aceito por compatibilidade; a paleta de frio usa tons fixos de azul e violeta |
+| `lang` | `"pt"`, `"en"`, `"es"` | Idioma dos rótulos (padrão `"pt"`) |
+| `save_plot` | caminho `.html` ou `.png` | Salvar o gráfico em disco (`htmlwidgets` para HTML; `ggsave` 10 × 6 pol., 300 dpi, para imagem) |
+
+A função devolve um objeto `ggplot` (`interactive = FALSE`) ou `plotly`
+(`interactive = TRUE`). Se nenhum evento restar após os filtros, emite um
+aviso e retorna `NULL`.
+
+::: {.callout .callout-note}
+**Sobre as figuras pré-renderizadas:** as figuras desta seção foram geradas
+pelo script `scripts/tutorial_ondas_frio.R` a partir das estações automáticas
+do Rio Grande do Sul (múltiplas estações) e de uma linha de base curta
+(2020), para ilustrar os tipos de gráfico. Elas **não** devem ser lidas como
+resultados exclusivos de Porto Alegre (A801) nem como contagens definitivas.
+O script foi atualizado para filtrar `station_code = "A801"` e usar
+`baseline_start = "2020-01-01"`/`baseline_end = "2022-12-31"`; execute-o
+novamente para regenerar os artefatos apenas com A801.
+:::
 
 ## Plot 1: Linha do tempo (timeline)
 
-O gráfico de linha do tempo apresenta cada evento como um segmento horizontal (estilo Gantt), com espessura proporcional à duração e cor indicando a classe de intensidade ECF (para o método EHF/ECF; para outros métodos, eventos são exibidos em azul uniforme).
+O gráfico de linha do tempo apresenta cada evento como um segmento horizontal (estilo Gantt), com espessura proporcional à duração e cor indicando a classe de intensidade ECF (para o método EHF/ECF; para os demais métodos, `intensity_class` é `NA` e os eventos aparecem em cinza, na categoria "Desconhecida" da legenda de intensidade).
 
 ```{r plot-timeline, eval=FALSE}
 # Linha do tempo de todos os eventos — todos os métodos
@@ -923,10 +1057,10 @@ p_timeline <- sus_climate_plot_coldwaves(
 print(p_timeline)
 ```
 
-**Interpretação:** Segmentos mais longos indicam eventos mais duradouros; a espessura reforça visualmente a duração. Observe a concentração de eventos em junho–agosto (inverno austral). O método WMO (duplo limiar: Tmin **e** Tmax < P10) tende a gerar menos eventos e de maior duração que o WHO (apenas Tmin), pois exige que tanto o dia quanto a noite sejam excepcionalmente frios.
+**Interpretação:** Segmentos mais longos indicam eventos mais duradouros; a espessura reforça visualmente a duração. Em Porto Alegre, espera-se concentração de eventos em junho–agosto (inverno austral). O método WMO (duplo limiar: Tmin **e** Tmax < P10) tende a gerar menos eventos que o WHO (apenas Tmin), pois exige que tanto o dia quanto a noite sejam excepcionalmente frios; a duração de cada episódio depende das condições observadas.
 
-```{r fig-timeline, echo=FALSE, out.width="100%", fig.cap="**Figura 1.** Linha do tempo de ondas de frio em Porto Alegre (A801), 2020–2023 — todos os métodos."}
-knitr::include_graphics("figuras/cw_timeline_A801.png")
+```{r fig-timeline, echo=FALSE, eval=TRUE, out.width="100%", fig.cap="**Figura 1.** Linha do tempo de ondas de frio nas estações automáticas do Rio Grande do Sul, 2020–2023 — todos os métodos (artefato pré-renderizado; ver nota)."}
+fig_ou_nota("figuras/cw_timeline_A801.png", .nota_gerar)
 ```
 
 ## Plot 2: Calendário (calendar)
@@ -956,10 +1090,10 @@ sus_climate_plot_coldwaves(
 )
 ```
 
-**Interpretação:** Observe a concentração de dias de onda de frio em junho, julho e agosto no Sul do Brasil. Anos com eventos La Niña (que tendem a intensificar frentes frias no RS) apresentam calendários com mais blocos azuis consecutivos. Esses períodos merecem atenção especial na análise de mortalidade respiratória e cardiovascular no SUS.
+**Interpretação:** Em Porto Alegre, a maior frequência de dias de onda de frio concentra-se no inverno austral (junho–agosto). A fase do ENSO pode modular a frequência de massas frias no Sul do Brasil, mas a associação deve ser avaliada no período analisado. Períodos com blocos consecutivos merecem atenção na análise de mortalidade respiratória e cardiovascular no SUS.
 
-```{r fig-calendar, echo=FALSE, out.width="100%", fig.cap="**Figura 2.** Calendário de ondas de frio em Porto Alegre (A801), 2020–2023 — `cw_any` (qualquer método)."}
-knitr::include_graphics("figuras/cw_calendar_any_A801.png")
+```{r fig-calendar, echo=FALSE, eval=TRUE, out.width="100%", fig.cap="**Figura 2.** Calendário de ondas de frio nas estações automáticas do Rio Grande do Sul, 2020–2023 — `cw_any` (qualquer método; artefato pré-renderizado; ver nota)."}
+fig_ou_nota("figuras/cw_calendar_any_A801.png", .nota_gerar)
 ```
 
 ## Plot 3: Intensidade vs. duração (intensity)
@@ -988,10 +1122,10 @@ sus_climate_plot_coldwaves(
 )
 ```
 
-**Interpretação:** Eventos no quadrante superior direito (longa duração + temperatura muito baixa) são os mais perigosos do ponto de vista de saúde pública. O ECF captura a nuance de aclimatação: um evento com Tmin de 5 °C após um período de inverno consolidado é menos estressante do que a mesma temperatura ocorrendo imediatamente após dias quentes — exatamente o que o componente ECI_acc mede.
+**Interpretação:** Eventos no quadrante superior direito (longa duração + temperatura muito baixa) são os mais perigosos do ponto de vista de saúde pública. O ECF captura a nuance de aclimatação: o mesmo frio tende a ser fisiologicamente menos estressante após um inverno consolidado do que após dias quentes; o componente ECI_acc amplifica o ECF quando o período recente é mais frio que o mês anterior.
 
-```{r fig-intensity, echo=FALSE, out.width="100%", fig.cap="**Figura 3.** Intensidade vs. duração de ondas de frio em Porto Alegre (A801), 2020–2023 — todos os métodos."}
-knitr::include_graphics("figuras/cw_intensity_all_A801.png")
+```{r fig-intensity, echo=FALSE, eval=TRUE, out.width="100%", fig.cap="**Figura 3.** Intensidade vs. duração de ondas de frio nas estações automáticas do Rio Grande do Sul, 2020–2023 — todos os métodos (artefato pré-renderizado; ver nota)."}
+fig_ou_nota("figuras/cw_intensity_all_A801.png", .nota_gerar)
 ```
 
 ## Plot 4: Tendência anual (trend)
@@ -1020,10 +1154,10 @@ sus_climate_plot_coldwaves(
 )
 ```
 
-**Interpretação:** A variabilidade interanual de ondas de frio é grande e fortemente influenciada pelo ENSO (El Niño–Oscilação Sul): La Niña tende a aumentar a frequência e intensidade de frentes frias no Sul do Brasil. Compare os padrões entre métodos: o método INMET tende a ser mais restritivo (exige desvio de −5 °C sobre a Tmin histórica), enquanto os métodos percentílicos capturam a relatividade do evento em relação ao histórico local.
+**Interpretação:** A variabilidade interanual de ondas de frio é grande e pode ser modulada pelo ENSO (El Niño–Oscilação Sul). Compare os padrões entre métodos: o método INMET tende a ser mais restritivo (exige desvio de −5 °C sobre a Tmin climatológica), enquanto os métodos percentílicos capturam a relatividade do evento em relação ao histórico local do dia do ano.
 
-```{r fig-trend, echo=FALSE, out.width="100%", fig.cap="**Figura 4.** Tendência anual de ondas de frio em Porto Alegre (A801), 2020–2023 — todos os métodos."}
-knitr::include_graphics("figuras/cw_trend_A801.png")
+```{r fig-trend, echo=FALSE, eval=TRUE, out.width="100%", fig.cap="**Figura 4.** Tendência anual de ondas de frio nas estações automáticas do Rio Grande do Sul, 2020–2023 — todos os métodos (artefato pré-renderizado; ver nota)."}
+fig_ou_nota("figuras/cw_trend_A801.png", .nota_gerar)
 ```
 
 ## Salvando gráficos
@@ -1054,23 +1188,27 @@ sus_climate_plot_coldwaves(
 
 ## Integrando eventos ao calendário epidemiológico
 
-O componente `$daily` com a coluna `cw_any` pode ser diretamente cruzado com dados de mortalidade e morbidade do SUS para calcular excesso de óbitos e internações durante ondas de frio:
+O componente `$daily` com a coluna `cw_any` pode ser cruzado com dados de
+mortalidade e morbidade do SUS para calcular excesso de óbitos e internações
+durante ondas de frio. Como `$daily` tem uma linha por estação e dia, o
+vínculo com dados municipais deve ser feito pelo município correspondente à
+estação (ou com `sus_climate_aggregate()`); o exemplo abaixo mantém apenas o
+vínculo por data para fins ilustrativos:
 
 ```{r integracao-sus, eval=FALSE}
 # Exemplo conceitual: cruzamento com dados de mortalidade SIM
 # (após completar o pipeline de importação dos dados SIM)
 
 # 1. Preparar a série diária de mortalidade respiratória em idosos
-# df_sim_diario <- sus_data_aggregate(df_sim, by = "day") |>
-#   filter(
-#     cid_grupo %in% c("J"),   # Doenças respiratórias (CIDs J00-J99)
-#     idade >= 65               # Idosos - grupo mais vulnerável ao frio
-#   )
+# df_sim_diario <- df_sim |>
+#   sus_data_filter_cid(disease_group = "respiratory") |>      # J00-J99
+#   sus_data_filter_demographics(age_range = c(65, Inf), lang = "pt") |>
+#   sus_data_aggregate(time_unit = "day", complete_dates = TRUE, lang = "pt")
 
 # 2. Adicionar flag de onda de frio
 # df_analise <- df_sim_diario |>
 #   left_join(
-#     cw_all$daily |> select(date_day, cw_any, cw_inmet, tmin),
+#     cw_all$daily |> select(station_code, date_day, cw_any, cw_inmet, tmin),
 #     by = c("date" = "date_day")
 #   )
 
@@ -1156,7 +1294,7 @@ A análise de concordância responde a uma pergunta central da epidemiologia amb
 
 **UTCI (Universal Thermal Climate Index) — regime frio**
 
-- Broede, P., Fiala, D., Blazejczyk, K., Holmer, I., Jendritzky, G., Kampmann, B., Tinz, B. & Havenith, G. (2012). Deriving the operational procedure for the Universal Thermal Climate Index (UTCI). *International Journal of Biometeorology*, 56(3), 481–494. https://doi.org/10.1007/s00484-011-0454-1
+- Bröde, P., Fiala, D., Blazejczyk, K., Holmer, I., Jendritzky, G., Kampmann, B., Tinz, B. & Havenith, G. (2012). Deriving the operational procedure for the Universal Thermal Climate Index (UTCI). *International Journal of Biometeorology*, 56(3), 481–494. https://doi.org/10.1007/s00484-011-0454-1
 - ISO 15743:2008. *Ergonomics of the thermal environment — Cold workplaces: Risk assessment and management*. Organização Internacional de Normalização.
 
 **WBGT (Wet Bulb Globe Temperature)**
@@ -1167,6 +1305,15 @@ A análise de concordância responde a uma pergunta central da epidemiologia amb
 
 - Steadman, R.G. (1979). The assessment of sultriness. Part I: A temperature-humidity index based on human physiology and clothing science. *Journal of Applied Meteorology*, 18(7), 861–873.
 - Steadman, R.G. (1984). A universal scale of apparent temperature. *Journal of Applied Meteorology and Climatology*, 23(12), 1674–1687.
+- Rothfusz, L.P. (1990). *The heat index equation (or, more than you ever wanted to know about heat index)*. NWS Technical Attachment SR/SSD 90-23. National Weather Service, Fort Worth.
+
+**PET (Physiological Equivalent Temperature)**
+
+- Matzarakis, A., Mayer, H. & Iziomon, M.G. (1999). Applications of a universal thermal index: physiological equivalent temperature. *International Journal of Biometeorology*, 43, 76–84.
+
+**Conceitos de estatística de extremos e métodos**
+
+- Perkins, S.E. (2015). A review on the scientific understanding of heatwaves — their measurement, driving mechanisms, and changes at the global scale. *Atmospheric Research*, 164–165, 242–267. https://doi.org/10.1016/j.atmosres.2015.05.009
 
 ---
 

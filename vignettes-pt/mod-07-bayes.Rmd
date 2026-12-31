@@ -106,7 +106,7 @@ Este tutorial cobre a **etapa de modelagem Bayesiana** do pipeline climasus4r �
 A epidemiologia de pequenas áreas — em que o desfecho é contado em municípios, setores censitários ou regiões administrativas — enfrenta três desafios estruturais que os modelos clássicos não resolvem adequadamente:
 
 - **Instabilidade de estimativas em áreas de pequena população**: municípios com poucos habitantes apresentam taxas brutas extremamente variáveis, não porque o risco seja alto, mas por flutuação aleatória (Lawson, 2018).
-- **Dependência espacial**: municípios vizinhos compartilham exposições ambientais, padrões socioeconômicos e acesso a serviços. Ignorar essa estrutura produz resíduos correlacionados e inferências equivocadas (Besag, York & Mollié, 1991).
+- **Dependência espacial**: municípios vizinhos compartilham exposições ambientais, padrões socioeconômicos e acesso a serviços. Ignorar essa estrutura produz resíduos correlacionados e inferências equivocadas (Anselin, 1988; Besag, York & Mollié, 1991).
 - **Dimensão temporal**: em estudos multi-ano, o risco evolui no tempo de forma suave. Modelar essa evolução explicitamente produz estimativas mais precisas e permite detectar tendências e sazonalidades (Knorr-Held, 2000).
 
 Os modelos Bayesianos hierárquicos resolvem o primeiro problema com **suavização por empréstimo de força** (*borrowing strength*): municípios de pequena população têm seu risco estimado a partir também da distribuição a priori e dos vizinhos. O segundo é abordado por **efeitos aleatórios com estrutura CAR** (*Conditional Autoregressive*). O terceiro, por **processos de passeio aleatório** no tempo.
@@ -130,30 +130,41 @@ A taxa esperada de desfecho na área $i$ é $\mu_i = E_i\,\theta_i$, onde $E_i$ 
 
 ## O modelo BYM2 (Riebler et al., 2016)
 
-O modelo BYM2 reparametriza o BYM original com um único parâmetro de precisão $\tau$ e um parâmetro de mistura $\phi \in [0,1]$:
+O modelo BYM2 reparametriza o BYM original com um único parâmetro de escala $\sigma = \tau^{-1/2}$ e um parâmetro de mistura $\phi \in [0,1]$:
 
 $$
-u_i = \frac{1}{\sqrt{\tau}}\left(\sqrt{\phi}\,v_i^* + \sqrt{1-\phi}\,w_i\right)
+\phi_i = \sigma\left(\sqrt{\phi}\,v_i^* + \sqrt{1-\phi}\,w_i\right)
 $$
 
-onde $v_i^*$ é o componente ICAR escalonado e $w_i \sim N(0,1)$. O parâmetro $\phi$ quantifica a **proporção de variância atribuível à estrutura espacial**. Priores de complexidade penalizada (*penalised complexity*, PC) são usados: $P(\phi > 0.5) = 0.5$ e $P(1/\sqrt{\tau} > 1) = 0.01$.
+onde $v_i^*$ é o componente ICAR escalonado (variância marginal unitária) e $w_i \sim N(0,1)$. O parâmetro $\phi$ quantifica a **proporção de variância atribuível à estrutura espacial**; $\sigma$ controla a magnitude total do efeito aleatório espacial.
+
+**Priores no pacote.** As duas funções têm especificações diferentes, que devem ser lidas no código:
+
+- `sus_mod_spatial_bayes(model = "bym2")` (INLA) fixa `phi ~ PC(0.5, 2/3)` e `prec ~ pc.prec(1, 0.01)`, isto é, $P(\phi < 0.5) = 2/3$ e $P(\sigma > 1) = 0.01$; o argumento `prior_tau2` é ignorado nesse caminho.
+- `sus_mod_spacetime_bayes()` usa `phi ~ PC(0.5, 0.5)` e `prec ~ pc.prec(u, alpha)` com `pc_prior_u = 0.5` e `pc_prior_alpha = 0.01`, isto é, $P(\phi < 0.5) = 0.5$ e $P(\sigma > 0.5) = 0.01$.
+
+Priors PC são fracamente informativos na cauda, mas o resultado pode ser sensível a `pc_prior_u`/`pc_prior_alpha` e, sobretudo em áreas pequenas, à escolha de `phi`; faça análise de sensibilidade.
 
 ## O modelo espaço-temporal de Knorr-Held (2000)
 
-Para dados de painel (área $\times$ tempo), o preditor linear torna-se:
+Para dados de painel (área $\times$ tempo), o modelo para $Y_{it} \sim \text{Poisson}(E_{it}\theta_{it})$ tem preditor linear do log-risco relativo e do log da contagem esperada:
 
 $$
-\eta_{it} = \alpha + \mathbf{x}_{it}^\top\boldsymbol{\beta} + \phi_i + \psi_t + \delta_{it} + \log(E_{it})
+\eta_{it} = \alpha + \mathbf{x}_{it}^\top\boldsymbol{\beta} + \phi_i + \psi_t + \delta_{it},
+\qquad
+\log \mu_{it} = \log E_{it} + \eta_{it},
+\qquad
+\theta_{it} = \frac{\mu_{it}}{E_{it}} = e^{\eta_{it}}
 $$
 
 onde:
 
-- $\phi_i$ é o efeito aleatório espacial (BYM2);
-- $\psi_t$ é o efeito temporal estruturado (passeio aleatório de segunda ordem, RW2);
-- $\delta_{it}$ é a interação espaço-tempo (tipo I: IID; tipo IV: estruturado em ambas as dimensões);
-- $E_{it}$ são as contagens esperadas (offset).
+- $\phi_i$ é o efeito aleatório espacial (BYM2 ou BYM);
+- $\psi_t$ é o efeito temporal estruturado (passeio aleatório de primeira ou segunda ordem, RW1/RW2, ou AR(1));
+- $\delta_{it}$ é a interação espaço-tempo (tipo I: IID; tipo II: estruturado no tempo; tipo III: estruturado no espaço; tipo IV: estruturado em ambas as dimensões);
+- $E_{it}$ são as contagens esperadas (offset, em escala natural; o INLA recebe `E = E` na escala de contagem e internamente usa $\log E_{it}$). Se `offset = NULL`, o pacote adota $E_{it} = 1$ e as predições passam a ser taxas por unidade de offset, não contagens.
 
-Knorr-Held (2000) propõe quatro tipos de interação: IID (tipo I), estruturado no tempo (tipo II), estruturado no espaço (tipo III) e estruturado em ambas as dimensões (tipo IV).
+Knorr-Held (2000) propõe quatro tipos de interação: IID (tipo I), estruturado no tempo (tipo II), estruturado no espaço (tipo III) e estruturado em ambas as dimensões (tipo IV). Com $T = 6$ anos, os tipos II–IV são pouco identificáveis e o pacote emite aviso para eles; o tipo I é o mais parcimonioso nesse caso. O pacote reporta `rr_mean = exp(eta)` (o preditor linear sem o offset), de modo que valores acima de 1 indicam excesso em relação ao esperado $E_{it}$.
 
 ## Excedência Bayesiana
 
@@ -163,13 +174,18 @@ $$
 P(RR_i > \tau \mid \mathbf{y})
 $$
 
-Esta é uma ferramenta fundamental para vigilância epidemiológica: em vez de reportar apenas o RR médio — que pode ser alto mas incerto — ela traduz a incerteza posterior em uma decisão probabilística. Quando amostras da posterior não estão diretamente disponíveis, a aproximação lognormal de Richardson et al. (2004) é usada:
+Esta é uma ferramenta fundamental para vigilância epidemiológica: em vez de reportar apenas o RR médio — que pode ser alto mas incerto — ela traduz a incerteza posterior em uma decisão probabilística.
+
+Há duas implementações no pacote, com aproximações diferentes:
+
+1. `sus_mod_spacetime_bayes()` calcula `$rr$p_exceed` para um único limiar (`exceedance_threshold`) a partir da média e do DP marginais do preditor linear do INLA, usando uma **aproximação normal em escala log**: $P(RR > t) \approx 1 - \Phi\big((\log t - \hat{\eta})/\hat{s}_\eta\big)$. É uma aproximação baseada nas marginais do INLA, não em amostras conjuntas.
+2. `sus_mod_spacetime_exceedance()` calcula $P(RR > t)$ para vários limiares a partir de `$rr` (média e IC95% já armazenados), usando a **aproximação lognormal de Richardson et al. (2004)**:
 
 $$
-P(RR_i > \tau \mid \mathbf{y}) \approx \Phi\!\left(\frac{\log(\overline{RR}_i) - \log(\tau)}{\hat{\sigma}_{\log,i}}\right)
+P(RR_i > t \mid \mathbf{y}) \approx \Phi\!\left(\frac{\log(\overline{RR}_i) - \log(t)}{\hat{\sigma}_{\log,i}}\right)
 $$
 
-onde $\hat{\sigma}_{\log,i} = [\log(RR_{i,\text{sup}}) - \log(RR_{i,\text{inf}})] / (2 \times 1.96)$ é o desvio-padrão estimado do log-RR a partir do intervalo de credibilidade de 95% (Richardson et al., 2004).
+onde $\hat{\sigma}_{\log,i} = [\log(RR_{i,\text{sup}}) - \log(RR_{i,\text{inf}})] / (2 \times 1.96)$ é o desvio-padrão estimado do log-RR a partir do intervalo de credibilidade de 95%. Essa aproximação ignora assimetria e correlação espacial entre áreas; quando `aggregate_time` é usado, a função **média os log-RR e os $\sigma_{\log}$** dentro do período antes de recalcular a probabilidade — uma probabilidade média no tempo, que não é idêntica à probabilidade do RR médio do período.
 
 ---
 
@@ -177,11 +193,21 @@ onde $\hat{\sigma}_{\log,i} = [\log(RR_{i,\text{sup}}) - \log(RR_{i,\text{inf}})
 
 | Objeto | Origem | Papel |
 |--------|--------|-------|
-| `caso_espacial.rds` | Pipeline anterior (Tutorial 06) | SF de municípios da RMSP com `code_muni`, `n_obitos`, `pop`, `temp_med` |
-| `mod_weights.rds` | Tutorial 06 | Objeto `climasus_weights` (pesos Queen da RMSP) |
-| `caso_serie.rds` | Tutorial 05 (opcional) | Série diária de óbitos — agrupada por município × ano |
+| `caso_espacial.rds` | Pipeline anterior (Tutorial 06) | `climasus_df` com geometria (`geom`) e série mensal por município; no arquivo didático atual há 5 municípios e faltam `pop` e `temp_med` |
+| `mod_weights.rds` | Tutorial 06 | Objeto `climasus_weights` (pesos Queen da RMSP, 39 municípios) |
+| `caso_serie.rds` | Pipeline anterior (opcional) | Lista com `$serie_diaria` (`date`, `codigo_municipio_residencia`, `n_obitos`) — agregada por município × ano |
 
-Caso condutor: **temperatura e mortalidade respiratória em idosos (J00–J99) na RM de São Paulo, 2014–2019**, 39 municípios.
+Caso condutor: **temperatura e mortalidade respiratória em idosos (J00–J99) na Região Metropolitana de São Paulo, 2014–2019**.
+
+> **Origem dos artefatos pré-renderizados.** Como `caso_espacial.rds` tem menos de
+> 10 municípios, `scripts/modelagem_07_bayes.R` aciona o *fallback* e sintetiza
+> um painel RMSP de **39 municípios × 6 anos** (com `pop`, `temp_med` e
+> `expected`), compatível com `mod_weights.rds`. Da mesma forma, o painel
+> espaço-temporal é sintetizado quando `caso_serie.rds` não fornece o formato
+> esperado pelo script. As figuras e tabelas `modbayes_*`/`modst_*` refletem
+> esse painel **sintético** e servem para ilustrar o método, não para inferência
+> sobre a RMSP real. Com INLA indisponível, o script também não gera os
+> artefatos espaço-temporais (`modst_*`, exceedância e previsão).
 
 ---
 
@@ -192,11 +218,25 @@ Caso condutor: **temperatura e mortalidade respiratória em idosos (J00–J99) n
 ```{r carregar}
 library(climasus4r)
 
-# Carregar sf de municípios (caso_espacial.rds) e pesos (mod_weights.rds)
-rmsp_sf     <- readRDS("vignettes-pt/dados/caso_espacial.rds")
+# Carregar caso_espacial.rds (climasus_df com coluna geom) e os pesos
+obj_esp <- readRDS("vignettes-pt/dados/caso_espacial.rds")
+rmsp_sf <- sf::st_as_sf(obj_esp) |>
+  dplyr::group_by(code_muni) |>
+  dplyr::summarise(
+    n_obitos  = mean(n_obitos, na.rm = TRUE),
+    name_muni = dplyr::first(name_muni),
+    .groups   = "drop"
+  )
+
+# O arquivo didático tem apenas 5 municípios e não traz pop/temp_med; o script
+# scripts/modelagem_07_bayes.R sintetiza então um painel RMSP de 39 municípios
+# (com pop, temp_med e expected) compatível com mod_weights.rds (39 regiões).
+# As figuras/tabelas pré-renderizadas vêm desse painel sintético.
 mod_weights <- readRDS("vignettes-pt/dados/mod_weights.rds")
 
-# Dados tabulares sem geometria para sus_mod_spatial_bayes
+# Após o fallback do script, rmsp_sf tem code_muni, n_obitos, pop, temp_med,
+# expected; sus_mod_spatial_bayes() ordena df por code_muni, então os pesos
+# também devem ter sido construídos com os municípios nessa ordem.
 df_cross <- sf::st_drop_geometry(rmsp_sf)
 ```
 
@@ -266,9 +306,18 @@ sus_mod_plot_spatial_bayes(
 ## Construir painel espaço-temporal (município × ano)
 
 ```{r painel-st}
-# Agregar série diária por código de município e ano
-painel_st <- readRDS("vignettes-pt/dados/caso_serie.rds") |>
-  dplyr::mutate(ano = as.integer(format(as.Date(date), "%Y"))) |>
+# Agregar série diária por código de município e ano.
+# caso_serie.rds é uma lista com $serie_diaria (date,
+# codigo_municipio_residencia, n_obitos), não um data.frame plano.
+serie_diaria <- readRDS("vignettes-pt/dados/caso_serie.rds")$serie_diaria |>
+  dplyr::transmute(
+    date      = as.Date(date),
+    code_muni = as.character(codigo_municipio_residencia),
+    n_obitos  = as.numeric(n_obitos)
+  )
+
+painel_st <- serie_diaria |>
+  dplyr::mutate(ano = as.integer(format(date, "%Y"))) |>
   dplyr::group_by(code_muni, ano) |>
   dplyr::summarise(
     n_obitos = sum(n_obitos, na.rm = TRUE),
@@ -278,6 +327,10 @@ painel_st <- readRDS("vignettes-pt/dados/caso_serie.rds") |>
     sf::st_drop_geometry(rmsp_sf[, c("code_muni", "pop", "temp_med", "expected")]),
     by = "code_muni"
   )
+
+# No script, se o painel resultante tiver menos que 2 * 39 linhas (o caso do
+# arquivo didático, com 5 municípios), sintetiza-se um painel de 39 municípios
+# x 6 anos e calcula-se expected proporcional à população.
 ```
 
 ## Modelo espaço-temporal BYM2 + RW2 (INLA)
@@ -395,13 +448,20 @@ head(pred_futuro$predictions)
 
 ```{r predicao-contrafactual}
 # Cenário contrafactual: +2 °C de temperatura
+# newdata precisa conter code_muni, time_idx (1..T) e as covariáveis do modelo;
+# painel_st tem "ano", não "time_idx", então criamos o índice:
+painel_st$time_idx <- match(painel_st$ano, sort(unique(painel_st$ano)))
+
 pred_counter <- sus_mod_spacetime_predict(
   fit            = fit_st,
-  newdata        = painel_st,   # grade observada
+  newdata        = painel_st[, c("code_muni", "time_idx", "temp_med")],
   covariates_new = list(temp_med = painel_st$temp_med + 2),  # override
   include_ci     = TRUE,
   lang           = "pt"
 )
+
+# Atenção: pred_mean = exp(eta) é um risco relativo/taxa relativa ao offset
+# esperado, não uma contagem de óbitos (a função não recebe o offset).
 ```
 
 ---
@@ -435,18 +495,26 @@ sus_mod_spatial_bayes(
 
 | Valor | Engine | Descrição |
 |-------|--------|-----------|
-| `"bym"` (padrão) | CARBayes/MCMC | Besag-York-Mollié: ICAR + IID |
-| `"leroux"` | CARBayes/MCMC | CAR com parâmetro de mistura $\rho$ |
-| `"independent"` | CARBayes/MCMC | Efeitos aleatórios IID (sem estrutura espacial) |
-| `"bym2"` | INLA (requer instalação separada) | BYM2 reparametrizado com priores PC |
+| `"bym"` (padrão) | CARBayes/MCMC (Lee, 2013) | Besag-York-Mollié: ICAR + IID (Besag et al., 1991) |
+| `"leroux"` | CARBayes/MCMC (Lee, 2013) | CAR de Leroux et al. (2000) com parâmetro de mistura $\rho \in [0,1]$ que cobre desde independência até ICAR |
+| `"independent"` | CARBayes/MCMC (`S.glm`) | Efeitos aleatórios IID (sem estrutura espacial) |
+| `"bym2"` | INLA (requer instalação separada; Rue et al., 2009) | BYM2 reparametrizado com priores PC (Riebler et al., 2016); não aceita família gaussian |
 
 **Retorna:** objeto de classe `climasus_spatial_bayes` com slots:
 - `$fixed`: efeitos fixos (média, DP, IC95% posterior)
 - `$random`: efeitos aleatórios por município (`phi_mean`, `phi_sd`)
 - `$rr`: risco relativo por município (`rr_mean`, `rr_lower95`, `rr_upper95`)
 - `$fitted`: valores ajustados (escala de resposta)
-- `$dic`: DIC (ou vetor com DIC e WAIC para BYM2)
+- `$dic`: DIC (ou vetor nomeado `c(DIC, WAIC)` para BYM2 via INLA)
 - `$model`, `$family`, `$n_iter_effective`, `$call`
+
+> **Notas de especificação.** O modelo BYM2 via INLA não aceita `family = "gaussian"`;
+> `prior_tau2` é uma priori Inverse-Gamma (shape, rate) usada apenas nos modelos
+> CARBayes (`bym`, `leroux`, `independent`) e é ignorado no BYM2. Sempre forneça
+> `offset` (por exemplo, `expected` ou `pop` para Poisson) para que `rr_mean`
+> tenha denominador interpretável; sem offset, o pacote usa `E = 1`. O argumento
+> `n_iter_effective` é o número de amostras retidas após burn-in e thinning —
+> não é o tamanho efetivo da amostra (ESS) nem garante convergência.
 
 ---
 
@@ -473,17 +541,20 @@ sus_mod_plot_spatial_bayes(
 | Valor | Descrição | Requer `municipalities` |
 |-------|-----------|------------------------|
 | `"rr"` (padrão) | Choropleth do RR posterior médio; municípios com IC95% inteiramente acima de 1 recebem borda preta | Sim |
-| `"uncertainty"` | Choropleth da largura do IC95% (plasma palette) | Sim |
+| `"uncertainty"` | Choropleth da largura do IC95% (paleta plasma; maior incerteza em tons claros/amarelos) | Sim |
 | `"coef"` | Forest plot dos efeitos fixos com IC95% | Não |
 | `"both"` | Painel RR + incerteza lado a lado (usa `patchwork` se disponível) | Sim |
 
-**Retorna:** objeto `ggplot` (ou `patchwork` para `"both"`).
+**Retorna:** objeto `ggplot` (`patchwork` para `"both"` quando `patchwork`
+está instalado; caso contrário, lista nomeada com `$rr` e `$uncertainty`).
+Os mapas de RR usam escala de cor logarítmica centrada em RR = 1, limitada
+aos percentis 1–99 dos valores (com aviso/caption quando há truncamento).
 
 ---
 
 ## `sus_mod_spacetime_bayes()` — Modelo Bayesiano Espaço-Temporal (INLA)
 
-Ajusta um modelo hierárquico espaço-temporal completo usando INLA. Requer o pacote **INLA** (não está no CRAN; veja instruções de instalação abaixo).
+Ajusta um modelo hierárquico espaço-temporal completo usando INLA (Rue et al., 2009; Blangiardo & Cameletti, 2015). Requer o pacote **INLA** (não está no CRAN; veja instruções de instalação abaixo).
 
 **Assinatura:**
 
@@ -523,12 +594,25 @@ sus_mod_spacetime_bayes(
 
 **Retorna:** objeto de classe `climasus_spacetime_bayes` com slots:
 - `$fixed`: efeitos fixos (mean, sd, lower95, upper95, mode)
-- `$rr`: RR por célula (code_muni × time_idx) com `p_exceed`
+- `$rr`: RR por célula (`code_muni` × `time_idx`, `rr_mean`, `rr_lower95`, `rr_upper95`, `p_exceed`)
 - `$spatial_re`: efeito espacial por município (`phi_mean`, `phi_sd`)
 - `$temporal_re`: efeito temporal por período (`psi_mean`, `psi_sd`)
 - `$interaction_re`: interação por célula (`gamma_mean`, `gamma_sd`) ou `NULL`
-- `$waic`, `$dic`: critérios de ajuste
+- `$fitted`: valores ajustados (escala de resposta, inclui o offset)
+- `$waic`: lista (`$waic`, `$p_eff`) ou `NULL` se `compute_waic = FALSE`
+- `$dic`: lista (`$dic`, `$p_d`)
+- `$family`, `$temporal_model`, `$data_last_obs`, `$time_keys`, `$time_unit`
 - `$model_spec`, `$call`, `$n_areas`, `$n_times`
+
+> **Notas de especificação.** O painel deve ser (quase) balanceado; lacunas
+> acima de 5% das células esperadas geram erro. O ajuste espacial recebe um
+> grafo binário derivado de `W$nb`/`W$W` com `scale.model = TRUE`; a ordem dos
+> municípios é alinhada por `sort(unique(code_muni))`, que deve corresponder à
+> ordem dos pesos. Para o modelo temporal, `time_unit` ("year", "month",
+> "week" ou "auto") define a indexação de datas; `rw1`/`rw2` são passeios
+> aleatórios e `ar1` modela autocorrelação de curto prazo. `n_samples` está
+> reservado e não é usado atualmente. Para modelos com `family = "gaussian"`,
+> o offset não é aplicado como em Poisson.
 
 ---
 
@@ -543,7 +627,14 @@ sus_mod_plot_spacetime(
   x,
   type           = c("rr_map", "temporal", "interaction", "exceedance", "coef"),
   municipalities = NULL,
+  time_point     = NULL,
+  time_range     = NULL,
   threshold      = 1.0,
+  facet_time     = FALSE,
+  palette        = "RdYlBu",
+  title          = NULL,
+  base_size      = 11,
+  interactive    = FALSE,
   lang           = "pt",
   ...
 )
@@ -553,11 +644,18 @@ sus_mod_plot_spacetime(
 
 | Valor | Descrição | Requer `municipalities` | Requer `climasus_spacetime_exceedance` |
 |-------|-----------|------------------------|---------------------------------------|
-| `"rr_map"` | Choropleth do RR médio (médio sobre períodos, ou por período via `time_idx`) | Sim | Não |
-| `"temporal"` | Série temporal do RR médio sobre municípios + IC95% | Não | Não |
+| `"rr_map"` | Choropleth do RR médio (média sobre os períodos, ou período único via `time_point`, ou painel por período com `facet_time = TRUE`) | Sim | Não |
+| `"temporal"` | Série temporal da média do RR entre municípios; a faixa é a média dos limites inferior/superior municipais (descreve dispersão entre municípios, **não** é um IC95% posterior da média) | Não | Não |
 | `"interaction"` | Heatmap $\gamma_{it}$ (município × período) | Não | Não |
-| `"exceedance"` | Choropleth de $P(RR > t)$ | Sim | Sim (`climasus_spacetime_exceedance`) |
+| `"exceedance"` | Choropleth da média temporal de $P(RR > t)$ por município | Sim | Sim (`climasus_spacetime_exceedance`) |
 | `"coef"` | Forest plot dos efeitos fixos | Não | Não |
+
+`time_range` restringe os tipos `"rr_map"` (quando `facet_time = FALSE`),
+`"temporal"` e `"interaction"`; é ignorado com aviso nos demais. `palette`
+aceita paletas divergentes do RColorBrewer (por exemplo `"RdYlBu"`,
+`"RdBu"`) para `"rr_map"`. O tipo `"exceedance"` aceita um objeto
+`climasus_spacetime_exceedance` ou um `climasus_spacetime_bayes` com slot
+`$exceedance`; o limiar `threshold` é casado com o nome das colunas `p_gt_*`.
 
 ---
 
@@ -582,14 +680,21 @@ sus_mod_spacetime_exceedance(
 
 | Parâmetro | Papel |
 |-----------|-------|
-| `thresholds` | Vetor de limiares $t$ para $P(RR > t)$; gera colunas `p_gt_1_0`, `p_gt_1_5`, etc. |
-| `aggregate_time` | `"year"` ou `"month"` para agregar temporalmente antes do cálculo; `NULL` = sem agregação |
-| `municipalities` | Objeto `sf` para junção espacial direta do resultado |
+| `thresholds` | Vetor de limiares $t$ para $P(RR > t)$; os nomes das colunas substituem o ponto por `_` e números inteiros perdem o `.0`: os padrões `c(1.0, 1.5, 2.0)` geram `p_gt_1`, `p_gt_1_5` e `p_gt_2` |
+| `aggregate_time` | `"year"` ou `"month"` para agregar temporalmente antes do cálculo (média de $\log RR$ e de $\sigma_{\log}$); `NULL` = sem agregação |
+| `municipalities` | Objeto `sf` para junção espacial direta do resultado (anexa geometria) |
 
 **Retorna:** objeto de classe `climasus_spacetime_exceedance` com:
-- `$exceedance`: data.frame com `code_muni`, `time_idx` (ou `time_period`), `rr_mean`, colunas `p_gt_*`
-- `$thresholds`: vetor de limiares usados
-- `$n_exceed`: data.frame com contagem de células onde $P(RR > t) > 0.80$
+- `$exceedance`: data.frame com `code_muni`, `time_idx` (ou `time_period`), `rr_mean`, colunas `p_gt_*` (e geometria se `municipalities` for fornecido)
+- `$thresholds`: vetor de limiares usados (ordenado e sem duplicatas)
+- `$n_exceed`: data.frame com `threshold` e `n_cells_exceed` (contagem de células onde $P(RR > t) > 0.80$)
+
+> As probabilidades vêm da aproximação lognormal sobre `rr_mean` e o IC95%
+> armazenados no objeto de ajuste; células com RR ausente ou não positivo são
+> descartadas com aviso. O critério `> 0.80` é uma convenção prática de
+> triagem, não um limiar de decisão universal. Se `aggregate_time` for usado,
+> o resultado é uma média de probabilidades (ou de log-RR e $\sigma_{\log}$) ao
+> longo dos meses/anos, e não a probabilidade do RR agregado.
 
 ---
 
@@ -616,16 +721,25 @@ sus_mod_spacetime_predict(
 
 | Parâmetro | Papel |
 |-----------|-------|
-| `horizon` | Períodos à frente quando `newdata = NULL`; extrapolação via RW1/RW2 |
-| `newdata` | Data.frame com `code_muni` + `time_idx` + covariáveis para previsão in-sample ou cenário contrafactual |
+| `horizon` | Períodos à frente quando `newdata = NULL`; extrapolação via RW1/RW2 (no RW2, projeta a última diferença linear; a variância cresce linearmente com os passos à frente). Deve ser `0` se `newdata` for fornecido |
+| `newdata` | Data.frame com `code_muni`, `time_idx` (inteiro 1..T) e covariáveis para previsão in-sample ou cenário contrafactual; `ano`/data não substituem `time_idx` |
 | `covariates_new` | Lista nomeada de overrides de covariáveis (e.g. `list(temp_med = temp + 2)`) para análise de cenário |
-| `include_ci` | Se `TRUE`, calcula IC95% via propagação de variância das posteriores |
+| `include_ci` | Se `TRUE`, calcula limites de 95% por propagação **diagonal** de variância (ignora covariância posterior entre parâmetros/efeitos aleatórios) |
+| `return_samples` | Se `TRUE`, exigiria o objeto INLA completo em `fit$inla_fit`, que `sus_mod_spacetime_bayes()` não armazena; no uso normal gera erro |
 
 **Retorna:** objeto de classe `climasus_spacetime_pred` com:
 - `$predictions`: data.frame com `code_muni`, `time_idx`, `pred_mean`, `pred_lower95`, `pred_upper95`
 - `$n_predicted`, `$horizon`, `$call`
 
-> **Nota importante:** esta função usa um **preditor linear aproximado**. Para distribuições preditivas posteriores exatas, reajuste `sus_mod_spacetime_bayes()` com o conjunto de dados completo incluindo os períodos futuros.
+> **Escala e limitações.** Para famílias com link log (`poisson`, `nbinomial`),
+> `pred_mean = exp(eta)` é o **risco relativo / taxa relativa ao esperado**, e
+> **não** a contagem de óbitos: o offset não é propagado pela função. A
+> covariável é carregada do último período observado (`$data_last_obs`) quando
+> `newdata = NULL`; o efeito espacial é reutilizado do ajuste; o efeito
+> temporal futuro é extrapolado mecanicamente, sem incerteza de estrutura ou
+> de tendência. Para distribuições preditivas posteriores exatas, reajuste
+> `sus_mod_spacetime_bayes()` com os dados completos incluindo os períodos
+> futuros ou use o objeto INLA armazenado manualmente.
 
 ---
 
@@ -633,7 +747,7 @@ sus_mod_spacetime_predict(
 
 ## Figura 1 — Mapa de Risco Relativo BYM (cross-seccional)
 
-```{r fig1, eval=TRUE, echo=FALSE, out.width="100%", fig.cap="**Figura 1.** Mapa coroplético do risco relativo suavizado pelo modelo BYM (Besag-York-Mollié). Escala divergente centrada em RR = 1.0 (azul marinho = risco abaixo da média; vermelho = acima). Municípios com IC95% inteiramente acima de 1 apresentam borda preta (risco significativamente elevado). Fonte: climasus4r / sus_mod_spatial_bayes()."}
+```{r fig1, eval=TRUE, echo=FALSE, out.width="100%", fig.cap="**Figura 1.** Mapa coroplético do risco relativo suavizado pelo modelo BYM (Besag-York-Mollié) para o painel sintético de 39 municípios. Escala divergente logarítmica centrada em RR = 1,0, limitada aos percentis 1–99 (azul = risco abaixo do esperado; vermelho = acima). Municípios com IC95% inteiramente acima de 1 apresentam borda preta (excesso com credibilidade de 95%). Fonte: climasus4r / sus_mod_spatial_bayes()."}
 fig_ou_nota(
   "figuras/modbayes_rr_bym.png",
   .nota_gerar
@@ -642,7 +756,7 @@ fig_ou_nota(
 
 ## Figura 2 — Incerteza Posterior (largura do IC95%)
 
-```{r fig2, eval=TRUE, echo=FALSE, out.width="100%", fig.cap="**Figura 2.** Mapa de incerteza: largura do intervalo de credibilidade de 95% para o risco relativo por município. Municípios com alta incerteza (paleta plasma escura) geralmente apresentam população pequena ou dados esparsos. Fonte: climasus4r / sus_mod_plot_spatial_bayes(type='uncertainty')."}
+```{r fig2, eval=TRUE, echo=FALSE, out.width="100%", fig.cap="**Figura 2.** Mapa de incerteza: largura do intervalo de credibilidade de 95% para o risco relativo por município. Na paleta plasma, municípios com maior incerteza aparecem em tons claros/amarelos; alta incerteza geralmente decorre de população pequena ou dados esparsos. Fonte: climasus4r / sus_mod_plot_spatial_bayes(type='uncertainty')."}
 fig_ou_nota(
   "figuras/modbayes_incerteza_bym.png",
   .nota_gerar
@@ -668,7 +782,7 @@ tbl_ou_nota(
 
 ## Figura 4 — Tendência Temporal do RR (Modelo Espaço-Temporal)
 
-```{r fig4, eval=TRUE, echo=FALSE, out.width="100%", fig.cap="**Figura 4.** Tendência temporal do risco relativo médio (sobre todos os municípios da RMSP), com intervalo de credibilidade de 95%. O efeito temporal é estimado por um passeio aleatório de segunda ordem (RW2), capturando aceleração e desaceleração suaves da tendência. Fonte: climasus4r / sus_mod_plot_spacetime(type='temporal')."}
+```{r fig4, eval=TRUE, echo=FALSE, out.width="100%", fig.cap="**Figura 4.** Tendência temporal do risco relativo médio entre municípios (painel sintético), com faixa obtida pela média dos limites inferior/superior municipais — uma descrição da dispersão entre municípios, não um IC95% posterior da média. O efeito temporal é estimado por um passeio aleatório de segunda ordem (RW2), que suaviza a tendência. Fonte: climasus4r / sus_mod_plot_spacetime(type='temporal')."}
 fig_ou_nota(
   "figuras/modst_temporal.png",
   .nota_gerar
@@ -686,7 +800,7 @@ fig_ou_nota(
 
 ## Figura 6 — Probabilidade de Excedência $P(RR > 1{,}5)$
 
-```{r fig6, eval=TRUE, echo=FALSE, out.width="100%", fig.cap="**Figura 6.** Mapa da probabilidade posterior de excedência P(RR > 1,5), média temporal por município. Valores próximos de 1 indicam alta certeza de risco acima de 50% do esperado. A aproximação lognormal é usada quando apenas a média e o IC95% posterior estão disponíveis (Richardson et al., 2004). Fonte: climasus4r / sus_mod_spacetime_exceedance()."}
+```{r fig6, eval=TRUE, echo=FALSE, out.width="100%", fig.cap="**Figura 6.** Mapa da probabilidade posterior de excedência P(RR > 1,5), **média das probabilidades mensais** por município (não é P(RR > 1,5) do RR médio do período). Valores próximos de 1 indicam alta certeza de risco acima de 50% do esperado em cada período. A aproximação lognormal é usada sobre a média e o IC95% posterior armazenados (Richardson et al., 2004). Fonte: climasus4r / sus_mod_spacetime_exceedance()."}
 fig_ou_nota(
   "figuras/modbayes_excedencia.png",
   .nota_gerar
@@ -703,7 +817,7 @@ tbl_ou_nota(
 
 ## Figura 7 — Previsão Aproximada (Horizonte = 2 Períodos)
 
-```{r fig7, eval=TRUE, echo=FALSE, out.width="100%", fig.cap="**Figura 7.** Previsão da contagem média de óbitos respiratórios para os dois períodos seguintes ao período de estudo, usando sus_mod_spacetime_predict(horizon = 2). Pontos laranja: períodos previstos; faixa verde: IC95% por propagação de variância. Aviso: preditor linear aproximado — para distribuições preditivas exatas, reajuste o modelo com os dados completos. Fonte: climasus4r / sus_mod_spacetime_predict()."}
+```{r fig7, eval=TRUE, echo=FALSE, out.width="100%", fig.cap="**Figura 7.** Previsão do risco relativo médio (escala exp(eta), relativa ao esperado; **não** é contagem de óbitos) para os dois períodos seguintes ao período de estudo, usando sus_mod_spacetime_predict(horizon = 2). Pontos laranja: períodos previstos; faixa verde: IC95% aproximado por propagação diagonal de variância. Aviso: preditor linear aproximado e extrapolação mecânica da tendência — para distribuições preditivas exatas, reajuste o modelo com os dados completos. Fonte: climasus4r / sus_mod_spacetime_predict()."}
 fig_ou_nota(
   "figuras/modbayes_predicao.png",
   .nota_gerar
@@ -742,7 +856,7 @@ if (!requireNamespace("INLA", quietly = TRUE)) {
 |----------|-------------------|
 | Análise exploratória rápida, sem INLA | `model = "bym"` (CARBayes) |
 | Priores bem calibrados, escalabilidade | `model = "bym2"` (INLA) |
-| Suspeita de dependência fraca | `model = "leroux"` |
+| Estimar o grau de dependência espacial (inclui ICAR e independente como extremos) | `model = "leroux"` |
 | Apenas heterogeneidade não estruturada | `model = "independent"` |
 
 ## Escolha do modelo temporal
@@ -752,19 +866,64 @@ if (!requireNamespace("INLA", quietly = TRUE)) {
 | Tendência suave (recomendado para saúde) | `temporal_model = "rw2"` |
 | Tendência mais local, ano a ano | `temporal_model = "rw1"` |
 | Autocorrelação de curto prazo | `temporal_model = "ar1"` |
+| Sem estrutura temporal (apenas ruído período a período) | `temporal_model = "iid_time"` |
+
+> Com apenas 6 anos, RW1, RW2 e AR(1) são difíceis de distinguir; escolha com
+> base em plausibilidade e compare WAIC/DIC com cautela. A especificação
+> temporal e a extrapolação futura devem ser objeto de análise de sensibilidade.
 
 ## Diagnóstico do MCMC (CARBayes)
 
-Verifique:
-- `fit_bym$n_iter_effective`: número de amostras pós-thinning (deve ser ≥ 400)
-- `fit_bym$dic`: compare modelos pelo DIC menor (diferença > 5 = evidência substancial)
+Verifique (Gelman et al., 2013):
+- **Mistura e convergência:** trace plots das cadeias, autocorrelação e
+  tamanho efetivo da amostra (ESS), por exemplo com o pacote `coda` sobre as
+  amostras de `fit$samples`. Rode com sementes e comprimentos diferentes
+  (`seed`, `n_iter`, `burnin`, `thin`) e compare as estimativas; o
+  `n_iter_effective` armazenado é apenas o número de amostras retidas
+  (`(n_iter - burnin) / thin`), não é ESS nem garantia de convergência.
+- **Prior e sensibilidade:** o prior Inverse-Gamma `prior_tau2 = c(1, 0.01)`
+  é vago em escala de variância, mas comuns em CARBayes e pode influenciar
+  componentes de variância pequenos; refaça com outros valores de
+  `prior_tau2` e verifique se rankings de RR mudam.
+- **Ajuste preditivo:** compare DIC entre modelos com os mesmos dados (regra
+  prática: diferenças > 5-10 são substanciais, mas DIC não é teste formal nem
+  compara modelos não aninhados sem cautela). Faça checagem preditiva
+  posterior (por exemplo, distribuição de contagens observadas vs. replicadas).
 
 ## Diagnóstico do INLA
 
-Verifique:
-- `fit_st$waic`: WAIC menor = ajuste melhor (com mesma estrutura de dados)
-- `fit_st$dic`: complementar ao WAIC
-- Razão `p_eff / observações` muito alta sugere sobreajuste
+Verifique (Held & Schrödle, 2010):
+- `fit_st$waic$waic`: WAIC menor = melhor ajuste preditivo com a mesma
+  estrutura de dados; `fit_st$waic$p_eff` é o número efetivo de parâmetros.
+- `fit_st$dic$dic` e `$p_d`: complementares ao WAIC, mas baseados em
+  aproximação de deviância; não são comparáveis entre recortes/amostras
+  diferentes.
+- Razão `p_eff` / número de observações alta sugere sobreajuste; `compute_cpo = TRUE`
+  permite comparar CPO/PIT por observação (mais lento).
+- Compare priors PC (`pc_prior_u`, `pc_prior_alpha`) e especificações espacial
+  e temporal alternativas; verifique se a escolha de `W` e do modelo muda as
+  conclusões sobre municípios de maior risco.
+
+## Limitações e interpretação
+
+- **Unidade ecológica e MAUP.** Os modelos estimam risco relativo médio de
+  municípios (ou áreas); não representam risco individual. Hipotéticas
+  exposições muito heterogêneas dentro do município e a escolha de limites
+  administrativos afetam os resultados (viés ecológico e MAUP).
+- **Suavização espacial.** BYM/BYM2/CAR "emprestam força" de vizinhos, o que
+  estabiliza áreas pequenas, mas pode atenuar extremos locais e induzir
+  dependência artificial; municípios com IC95% acima de 1 indicam excesso com
+  o modelo adotado, não prova de cluster biológico.
+- **Priors e sensibilidade.** P(phi) e a escala total do efeito aleatório são
+  governadas pelas priors; em áreas com dados escassos, o posterior pode ser
+  dominado pela priori. Reporte análise de sensibilidade.
+- **Temporal e agregado.** O painel anual agrega sazonalidade e exposição
+  diária; padrões como ondas de calor de curta duração desaparecem na média
+  do ano, e o RW2 extrapola a tendência de forma linear/mecânica.
+- **Predição e excedência.** As aproximações normal/lognormal e a propagação
+  diagonal de variância subestimam inequações conjuntas e ignoram incerteza
+  de modelo/estrutura; para decisão, prefira amostras posteriores completas
+  (reajuste/INLA com marginais) e análise de sensibilidade.
 
 ---
 

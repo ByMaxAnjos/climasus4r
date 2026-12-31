@@ -308,7 +308,7 @@ knitr::opts_chunk$set(
 
 Os tutoriais introdutórios do `climasus4r` apresentam cada função individualmente, com foco no aprendizado isolado de cada etapa do pipeline. Nesta seção de **estudos de caso**, o objetivo é diferente: mostrar como as funções se combinam em pipelines completos, executáveis e orientados a problemas científicos reais.
 
-Cada estudo de caso integra dados do DATASUS com dados climáticos do INMET, produzindo uma base analítica pronta para modelagem estatística. Os quatro casos cobrem os sistemas mais utilizados em epidemiologia ambiental brasileira (SIM-DO, SINAN, SIH), diferentes regiões geográficas, e diferentes estratégias de agregação temporal e climática.
+Cada estudo de caso integra dados do DATASUS com dados climáticos do INMET e, no caso mais recente, com dados ambientais em grade, produzindo uma base analítica pronta para modelagem estatística. Os cinco casos cobrem os sistemas mais utilizados em epidemiologia ambiental brasileira (SIM-DO, SINAN, SIH), diferentes regiões geográficas, escalas de análise e estratégias de agregação temporal e climática.
 
 Os pipelines são apresentados com código completo, explicação etapa por etapa e descrição do *output* esperado. O objetivo final é que o leitor possa adaptar qualquer um deles ao seu próprio contexto de pesquisa, trocando estados, anos, grupos de doenças e estratégias de integração climática.
 
@@ -322,6 +322,7 @@ Todos os chunks têm `eval=FALSE`: nenhuma análise é executada durante a rende
 | 2. Dengue e Clima | SINAN-DENGUE | CE, PE, BA, MA | 2015–2022 | Precipitação + incidência |
 | 3. Cardiovascular e Calor | SIM-DO | SP | 2016–2023 | Idosos 65+ + ondas de calor |
 | 4. Hospitalizações e Frio | SIH | RS, SC, PR | 2014–2022 | Ondas de frio + pneumonia |
+| 5. Arborização e Saúde | SIH-RD | MG (Juiz de Fora) | 2019 | Dossel urbano (Meta/WRI) + PM2.5 (GHAP) + internações respiratórias |
 
 ## Acesse os estudos de caso
 
@@ -356,14 +357,21 @@ Todos os chunks têm `eval=FALSE`: nenhuma análise é executada durante a rende
   <span class="pipeline-badge">SIH</span>
 </div>
 
+<div class="pipeline-card" onclick="window.location.href='https://bymaxanjos.github.io/climasus4r/pt/articles/ec-05-arborizacao-saude.html'">
+  <div class="pipeline-icon">🌳</div>
+  <h3>Arborização Urbana, PM2.5 e Internações Respiratórias</h3>
+  <p>Pipeline SIH-RD + Censo 2022 + Meta/WRI CHMv2 + GHAP para relacionar a altura do dossel arbóreo e o PM2.5 com internações respiratórias em setores censitários de Juiz de Fora (MG), em 2019.</p>
+  <span class="pipeline-badge">SIH</span>
+</div>
+
 </div>
 ```
 
 ---
 
-## Tem feedback ou sugestoes?
+## Tem feedback ou sugestões?
 
-Voce tem alguma ideia de melhoria ou encontrou algum erro? Clique no botao abaixo para abrir uma nova *issue* no GitHub e compartilhar suas sugestoes diretamente conosco.
+Você tem alguma ideia de melhoria ou encontrou algum erro? Clique no botão abaixo para abrir uma nova *issue* no GitHub e compartilhar suas sugestões diretamente conosco.
 
 ```{=html}
 <a href='https://github.com/ByMaxAnjos/climasus4r/issues/new' class="github-feedback-btn">

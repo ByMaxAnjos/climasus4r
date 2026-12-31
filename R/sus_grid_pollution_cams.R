@@ -51,6 +51,11 @@ utils::globalVariables(c(
 #'
 #' @param verbose Logical scalar. Print progress messages. Default `TRUE`.
 #'
+#' @param parallel Logical scalar. Download the files in parallel R sessions
+#'   (needs `furrr` and `future`). Default `FALSE`.
+#' @param workers Integer. Number of sessions when `parallel = TRUE`. Default `2`.
+#'
+#' @inheritParams sus_grid_era5
 #' @return A `climasus_df` tibble with columns:
 #'   \itemize{
 #'     \item `code_muni` — 7-digit IBGE municipality code (character).
@@ -113,7 +118,16 @@ sus_grid_pollution_cams <- function(
     use_cache  = TRUE,
     cache_dir  = "~/.climasus4r_cache/cams",
     lang       = "pt",
-    verbose    = TRUE) {
+    verbose    = TRUE,
+    parallel = FALSE,
+    workers  = 2,
+    time_unit = "day") {
+  if (!is.null(time_unit) && !identical(time_unit, "day")) {
+    return(.with_time_unit(sys.function(), match.call(), parent.frame(),
+                           time_unit, "day", lang))
+  }
+
+  .sus_check_parallel(parallel, workers, if (isTRUE(lang %in% c("en", "es"))) lang else "pt")
 
   # ── 1. Validation ───────────────────────────────────────────────────────────
 
@@ -192,7 +206,8 @@ sus_grid_pollution_cams <- function(
   }
 
   # ── 3. Download with cache ───────────────────────────────────────────────────
-  for (i in seq_len(n_files)) {
+  .sus_plan(parallel, workers)
+  invisible(.sus_map(seq_len(n_files), function(i) {
     .cams_download_file(
       url        = manifest$url[i],
       cache_path = manifest$cache_path[i],
@@ -200,7 +215,7 @@ sus_grid_pollution_cams <- function(
       verbose    = verbose,
       msg        = msg
     )
-  }
+  }, parallel))
 
   # ── 4. Read, filter years, normalize columns ─────────────────────────────────
   # Process each (pollutant, metric) and collect a tibble per combination

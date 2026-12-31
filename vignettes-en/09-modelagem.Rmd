@@ -289,7 +289,7 @@ seasonality **by design** (Maclure, 1991; Armstrong et al., 2014).
 |-----------|-----------|
 | `data` | `climasus_df` or `data.frame` with `date`, outcome, and exposure |
 | `outcome_col` / `exposure_col` | Outcome and exposure (no auto-detection) |
-| `stratum` | `"month"` (default), `"week"`, or an existing column |
+| `stratum` | `"month_dow"` (default: same weekday, month and year), `"month"`, `"week"`, or an existing column |
 | `lag` | Single integer lag or vector (moving average, e.g., `0:6`) |
 | `method` | `"conditional_poisson"` (default) or `"clogit"` |
 | `family` | `"quasipoisson"` (default) or `"poisson"` |
@@ -305,7 +305,7 @@ per-city BLUPs (Gasparrini et al., 2012).
 
 | Argument | Description |
 |-----------|-----------|
-| `fits` | **Named** list of `climasus_dlnm` objects (same cross-basis) |
+| `fits` | **Named** list of `climasus_dlnm` objects (same cross-basis, with the same knots) |
 | `method` | `"reml"` (default), `"ml"`, or `"fixed"` |
 | `blup` | Computes per-city BLUP predictions (default `TRUE`) |
 | `pred_at` | Percentiles of the pooled table |
@@ -437,7 +437,7 @@ tbl_ou_nota("dados/mod_af_resumo.rds", .nota_gerar,
   <https://doi.org/10.1002/sim.3940>
 - Gasparrini, A., & Armstrong, B. (2013). Reducing and meta-analysing estimates
   from distributed lag non-linear models. *BMC Medical Research Methodology*,
-  14, 70. <https://doi.org/10.1186/1471-2288-14-70>
+  13, 1. <https://doi.org/10.1186/1471-2288-13-1>
 - Maclure, M. (1991). The case-crossover design: a method for studying transient
   effects on the risk of acute events. *American Journal of Epidemiology*,
   133(2), 144–153.

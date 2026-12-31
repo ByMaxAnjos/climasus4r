@@ -83,9 +83,9 @@ utils::globalVariables(c(
   ),
 
   done = list(
-    pt = "Conclu\u00eddo. DIC = {dic_val} | Itera\u00e7\u00f5es efetivas = {n_eff} | Modelo = {model_name}",
-    en = "Done. DIC = {dic_val} | Effective iterations = {n_eff} | Model = {model_name}",
-    es = "Listo. DIC = {dic_val} | Iteraciones efectivas = {n_eff} | Modelo = {model_name}"
+    pt = "Conclu\u00eddo. DIC = {dic_val} | Amostras MCMC retidas = {n_eff} | Modelo = {model_name}",
+    en = "Done. DIC = {dic_val} | Retained MCMC draws = {n_eff} | Model = {model_name}",
+    es = "Listo. DIC = {dic_val} | Muestras MCMC retenidas = {n_eff} | Modelo = {model_name}"
   ),
 
   done_inla = list(
@@ -137,15 +137,69 @@ utils::globalVariables(c(
   ),
 
   err_inla_bym2_gaussian = list(
-    pt = "O modelo BYM2 via INLA suporta apenas as fam\u00edlias {.val poisson} e {.val binomial}. Para {.val gaussian}, use {.val bym}, {.val leroux} ou {.val independent}.",
-    en = "BYM2 via INLA supports only {.val poisson} and {.val binomial} families. For {.val gaussian}, use {.val bym}, {.val leroux}, or {.val independent}.",
-    es = "El modelo BYM2 v\u00eda INLA solo admite las familias {.val poisson} y {.val binomial}. Para {.val gaussian}, use {.val bym}, {.val leroux} o {.val independent}."
+    pt = "O modelo BYM2 via INLA suporta apenas as fam\u00edlias {.val poisson} e {.val binomial}. Para {.val gaussian}, use {.val leroux} ou {.val independent}.",
+    en = "BYM2 via INLA supports only {.val poisson} and {.val binomial} families. For {.val gaussian}, use {.val leroux} or {.val independent}.",
+    es = "El modelo BYM2 v\u00eda INLA solo admite las familias {.val poisson} y {.val binomial}. Para {.val gaussian}, use {.val leroux} o {.val independent}."
   ),
 
   warn_na_outcome = list(
-    pt = "{n_na} valor(es) NA em {.val {outcome}}. Linhas com NA ser\u00e3o removidas antes do ajuste.",
-    en = "{n_na} NA value(s) in {.val {outcome}}. Rows with NA will be removed before fitting.",
-    es = "{n_na} valor(es) NA en {.val {outcome}}. Las filas con NA ser\u00e1n eliminadas antes del ajuste."
+    pt = "{n_na} valor(es) NA em {.val {outcome}}. Essas \u00e1reas permanecem no grafo e recebem estimativa predita pelo modelo.",
+    en = "{n_na} NA value(s) in {.val {outcome}}. Those areas stay in the graph and get a model-predicted estimate.",
+    es = "{n_na} valor(es) NA en {.val {outcome}}. Esas \u00e1reas permanecen en el grafo y reciben una estimaci\u00f3n predicha por el modelo."
+  ),
+
+  err_bym_gaussian = list(
+    pt = "O modelo {.val bym} n\u00e3o admite a fam\u00edlia {.val gaussian} (par\u00e2metros n\u00e3o identific\u00e1veis). Use {.val leroux} ou {.val independent}.",
+    en = "Model {.val bym} does not support the {.val gaussian} family (unidentifiable parameters). Use {.val leroux} or {.val independent}.",
+    es = "El modelo {.val bym} no admite la familia {.val gaussian} (par\u00e1metros no identificables). Use {.val leroux} o {.val independent}."
+  ),
+
+  err_binomial_counts = list(
+    pt = "{.code family = \"binomial\"} aceita apenas desfecho 0/1: a fun\u00e7\u00e3o n\u00e3o recebe o n\u00famero de tentativas. Para contagens, use {.val poisson} com {.arg offset}.",
+    en = "{.code family = \"binomial\"} only accepts a 0/1 outcome: the function has no argument for the number of trials. For counts use {.val poisson} with {.arg offset}.",
+    es = "{.code family = \"binomial\"} solo acepta un resultado 0/1: la funci\u00f3n no recibe el n\u00famero de ensayos. Para conteos, use {.val poisson} con {.arg offset}."
+  ),
+
+  err_offset_family = list(
+    pt = "{.arg offset} (casos esperados) s\u00f3 se aplica \u00e0 fam\u00edlia {.val poisson}, n\u00e3o a {.val {family}}.",
+    en = "{.arg offset} (expected counts) only applies to the {.val poisson} family, not to {.val {family}}.",
+    es = "{.arg offset} (casos esperados) solo se aplica a la familia {.val poisson}, no a {.val {family}}."
+  ),
+
+  err_offset_values = list(
+    pt = "A coluna de offset {.val {offset}} deve ser num\u00e9rica, > 0 e sem NA ({n_bad} valor(es) inv\u00e1lido(s)).",
+    en = "Offset column {.val {offset}} must be numeric, > 0 and without NA ({n_bad} invalid value(s)).",
+    es = "La columna de offset {.val {offset}} debe ser num\u00e9rica, > 0 y sin NA ({n_bad} valor(es) inv\u00e1lido(s))."
+  ),
+
+  err_na_covariate = list(
+    pt = "Covari\u00e1vel(is) com NA: {.val {cols}}. Impute ou remova antes do ajuste (o INLA trataria NA como zero, sem aviso).",
+    en = "Covariate(s) with NA: {.val {cols}}. Impute or drop them before fitting (INLA would silently treat NA as zero).",
+    es = "Covariable(s) con NA: {.val {cols}}. Impute o elimine antes del ajuste (INLA tratar\u00eda NA como cero, sin aviso)."
+  ),
+
+  err_islands = list(
+    pt = "{n_isl} munic\u00edpio(s) sem vizinho em {.arg W} ({.val {ids}}). Os modelos {.val bym} e {.val leroux} exigem ao menos um vizinho por \u00e1rea; use {.val bym2} ou ligue as ilhas em {.arg W}.",
+    en = "{n_isl} municipality(ies) without neighbours in {.arg W} ({.val {ids}}). Models {.val bym} and {.val leroux} need at least one neighbour per area; use {.val bym2} or connect the islands in {.arg W}.",
+    es = "{n_isl} municipio(s) sin vecinos en {.arg W} ({.val {ids}}). Los modelos {.val bym} y {.val leroux} exigen al menos un vecino por \u00e1rea; use {.val bym2} o conecte las islas en {.arg W}."
+  ),
+
+  warn_no_offset = list(
+    pt = "Sem {.arg offset}: $rr \u00e9 a contagem ajustada dividida pela m\u00e9dia entre munic\u00edpios, N\u00c3O um risco relativo (reflete o tamanho da popula\u00e7\u00e3o). Informe os casos esperados.",
+    en = "No {.arg offset}: $rr is the fitted count divided by the mean across municipalities, NOT a relative risk (it reflects population size). Supply expected counts.",
+    es = "Sin {.arg offset}: $rr es el conteo ajustado dividido por la media entre municipios, NO un riesgo relativo (refleja el tama\u00f1o de la poblaci\u00f3n). Informe los casos esperados."
+  ),
+
+  warn_rr_gaussian = list(
+    pt = "Valores ajustados n\u00e3o positivos: a raz\u00e3o ajustado/m\u00e9dia n\u00e3o tem sentido e $rr fica NA. Use $fitted.",
+    en = "Non-positive fitted values: the fitted/mean ratio is meaningless and $rr is set to NA. Use $fitted.",
+    es = "Valores ajustados no positivos: la raz\u00f3n ajustado/media no tiene sentido y $rr queda NA. Use $fitted."
+  ),
+
+  warn_convergence = list(
+    pt = "Converg\u00eancia do MCMC duvidosa em {.val {pars}} (n efetivo < 100 ou |z de Geweke| > 2.58). Aumente {.arg n_iter} e {.arg burnin}; veja $convergence.",
+    en = "Doubtful MCMC convergence for {.val {pars}} (effective n < 100 or |Geweke z| > 2.58). Increase {.arg n_iter} and {.arg burnin}; see $convergence.",
+    es = "Convergencia dudosa del MCMC en {.val {pars}} (n efectivo < 100 o |z de Geweke| > 2.58). Aumente {.arg n_iter} y {.arg burnin}; vea $convergence."
   )
 )
 
@@ -187,12 +241,14 @@ utils::globalVariables(c(
 #' \deqn{RR_i = \frac{\hat{Y}_i}{E_i}}
 #'
 #' where \eqn{\hat{Y}_i} are the posterior mean fitted counts and \eqn{E_i}
-#' are the expected counts (offset on the original scale). When no offset is
-#' supplied, \eqn{E_i} is set to the overall mean of the fitted values, which
-#' is equivalent to a standardised mortality/morbidity ratio. Credible intervals
-#' for the RR are derived from the 2.5th and 97.5th percentiles of the
-#' MCMC samples for fitted values divided by the expected (CARBayes models), or
-#' from the INLA marginal posterior quantiles (BYM2 model).
+#' are the expected counts (offset on the original scale), with 95% credible
+#' intervals from the posterior of \eqn{\hat{Y}_i} (MCMC samples for CARBayes,
+#' marginal quantiles for INLA). This is the total smoothed risk: it includes
+#' the intercept, the covariates and the random effects.
+#'
+#' **Without an offset** \eqn{E_i} is the mean of the fitted values over all
+#' areas. For counts that is *not* a relative risk nor an SMR: it mostly maps
+#' population size, and a warning says so.
 #'
 #' @section BYM2 model (INLA):
 #'
@@ -203,43 +259,63 @@ utils::globalVariables(c(
 #'
 #' \deqn{u_i = \frac{1}{\sqrt{\tau}} \left(\sqrt{\phi} v_i^* + \sqrt{1-\phi} w_i\right)}
 #'
-#' where \eqn{v_i^*} is the scaled ICAR component and \eqn{w_i \sim N(0,1)}.
-#' Penalised complexity (PC) priors are placed on \eqn{\phi} and \eqn{\tau}:
-#' \eqn{P(\phi > 0.5) = 0.5} and \eqn{P(1/\sqrt{\tau} > 1) = 0.01}.
+#' where \eqn{v_i^*} is the scaled ICAR component (generalised variance 1) and
+#' \eqn{w_i \sim N(0,1)}. Penalised complexity (PC) priors are placed on
+#' \eqn{\phi} and \eqn{\tau}: nominally \eqn{P(\phi < 0.5) = 2/3} and
+#' \eqn{P(1/\sqrt{\tau} > 1) = 0.01}. `$random` holds \eqn{u_i} (structured plus
+#' unstructured); \eqn{\tau} and \eqn{\phi} are in `$hyper`.
 #'
 #' @section Prior specification (CARBayes models):
 #'
 #' `prior_tau2` specifies the shape and rate parameters of an
 #' Inverse-Gamma prior for the variance component \eqn{\tau^2}:
 #' \eqn{\tau^2 \sim \text{Inv-Gamma}(\text{shape}, \text{rate})}.
-#' The default `c(1, 0.01)` is weakly informative. Fixed-effect coefficients
-#' receive flat (improper) priors.
+#' The default `c(1, 0.01)` is the CARBayes default. In the BYM model it applies
+#' to the structured (ICAR) variance only; the unstructured variance
+#' \eqn{\sigma^2} always uses \eqn{\text{Inv-Gamma}(1, 0.01)}. Fixed-effect
+#' coefficients receive independent \eqn{N(0, 100000)} priors.
+#'
+#' @section Convergence (CARBayes models):
+#'
+#' A single chain is run. `$convergence` reports the effective sample size and
+#' the Geweke z-score of every parameter, and a warning is issued when either
+#' looks bad. `"bym"` mixes slowly, because its two spatial effects compete:
+#' `"bym2"` (INLA) separates them and needs no iterations, and is the one to
+#' prefer when INLA is installed.
 #'
 #' @param df A `data.frame` or `climasus_df` at the aggregate pipeline stage
 #'   (see [sus_data_aggregate()]) with **exactly one row per municipality**
 #'   (`nrow(df)` must equal `W$n_regions`, otherwise error; for panels use
 #'   [sus_mod_spacetime_bayes()]). Must contain `code_muni` (IBGE code), the
-#'   `outcome` column and all `covariates`/`offset` columns. Rows are sorted
-#'   by `code_muni` internally, so `W` must follow the same sorted order.
+#'   `outcome` column and all `covariates`/`offset` columns. Rows are
+#'   matched to the regions of `W` by `code_muni` (6 or 7 digits), so row
+#'   order is irrelevant. If `W` was built from polygons without `code_muni`,
+#'   rows are sorted by `code_muni` and matched by position, with a warning.
 #' @param outcome Character scalar. Name of the response column in `df`
-#'   (e.g. `"deaths"`, `"hospitalizations"`). `NA` values trigger a warning.
+#'   (e.g. `"deaths"`, `"hospitalizations"`). Areas with `NA` stay
+#'   in the graph and get a model-predicted value, with a warning.
 #' @param W A `climasus_weights` object from [sus_mod_spatial_weights()]
 #'   with a `$W` dense matrix or a `$nb` neighbour list (a binary adjacency
-#'   matrix is built from it). Errors otherwise.
+#'   matrix is built from it). Errors otherwise. Areas without neighbours are
+#'   only accepted by `"bym2"` and `"independent"`.
 #' @param covariates Character vector of column names in `df` included as
 #'   fixed effects, e.g. `c("temp_mean", "prec_total")`. `NULL` (default)
-#'   fits an intercept-only model. Missing columns error.
+#'   fits an intercept-only model. Missing columns
+#'   and `NA` values error.
 #' @param offset Character scalar or `NULL`. Name of an **expected counts**
 #'   column in `df` (natural scale, not logged; must be positive), entered as
-#'   `log(offset)` for Poisson models. Default `NULL`.
+#'   `log(offset)`. Poisson family only (error otherwise). Default `NULL`,
+#'   in which case `$rr` is not a relative risk (see above).
 #' @param family Character scalar. Response distribution: `"poisson"`
-#'   (default), `"binomial"`, or `"gaussian"`. `"gaussian"` is not supported
-#'   for `model = "bym2"` (error).
+#'   (default), `"binomial"` (0/1 outcome only, as there is no argument for
+#'   the number of trials), or `"gaussian"` (only with `model = "leroux"` or
+#'   `"independent"`).
 #' @param model Character scalar. Spatial model structure, one of:
 #'   \itemize{
 #'     \item `"bym"` (default) -- Besag-York-Mollie model via CARBayes/MCMC.
 #'     \item `"leroux"` -- Leroux CAR model via CARBayes/MCMC.
-#'     \item `"independent"` -- Independent random effects via CARBayes/MCMC.
+#'     \item `"independent"` -- Independent (non-spatial) random effects via
+#'       CARBayes/MCMC (the Leroux model with \eqn{\rho = 0}).
 #'     \item `"bym2"` -- Reparameterised BYM2 model via INLA with penalised
 #'       complexity priors. Requires the **INLA** package (not on CRAN; see
 #'       \url{https://www.r-inla.org/download-install}).
@@ -247,30 +323,36 @@ utils::globalVariables(c(
 #' @param n_iter Positive integer scalar. Total MCMC iterations (including
 #'   burn-in), e.g. `20000L`. Used only for CARBayes models (`"bym"`,
 #'   `"leroux"`, `"independent"`); ignored for `model = "bym2"`. Default
-#'   `10000L`.
+#'   `100000L`, about half a minute with 400 municipalities.
 #' @param burnin Positive integer. Number of initial MCMC iterations to
 #'   discard as burn-in. Must be less than `n_iter`. Used only for CARBayes
-#'   models. Default `2000`. Ignored for `model = "bym2"`.
+#'   models. Default one fifth of `n_iter`. Ignored for `model = "bym2"`.
 #' @param thin Positive integer. Thinning interval. Used only for CARBayes
-#'   models. Default `10`. Ignored for `model = "bym2"`.
+#'   models. Default `n_iter / 1000` (800 draws are kept). Ignored for `model = "bym2"`.
 #' @param prior_tau2 Numeric vector of length 2. Shape and rate parameters of
 #'   the Inverse-Gamma prior for the variance of spatial random effects.
 #'   Used only for CARBayes models. Default `c(1, 0.01)` (weakly informative).
 #'   Ignored for `model = "bym2"` (which uses PC priors instead).
 #' @param seed Integer scalar. Random seed passed to [base::set.seed()] for
-#'   reproducible MCMC (CARBayes models) or to INLA via `inla.seed` (BYM2).
-#'   Default `42L`.
+#'   reproducible MCMC (CARBayes models); the session's random state is
+#'   restored afterwards. INLA is deterministic, so it has no
+#'   effect on `"bym2"`. Default `42L`.
 #' @param lang Character scalar. Message language: `"pt"` (default), `"en"`,
 #'   or `"es"`; anything else errors (`match.arg`).
 #' @param verbose Logical scalar. Print progress messages via \pkg{cli}.
 #'   Default `TRUE`.
 #'
 #' @return A named list of class `c("climasus_spatial_bayes", "list")` with
-#'   slots `$fixed` (posterior fixed effects), `$random` (spatial random
-#'   effects per municipality), `$rr` (posterior relative risk with 95%
-#'   credible intervals), `$fitted` (posterior mean fitted values), `$dic`
+#'   slots `$fixed` (posterior fixed effects, intercept included), `$random`
+#'   (total random effect per municipality: structured plus unstructured),
+#'   `$hyper` (posterior of the variance and dependence parameters), `$rr` (posterior relative risk with 95%
+#'   credible intervals), `$fitted` (posterior mean fitted values), all
+#'   area-level slots being sorted by `code_muni`, `$dic`
 #'   (Deviance Information Criterion; for BYM2 a named numeric with both DIC
-#'   and WAIC), `$model`, `$family`, `$n_iter_effective`, and `$call`.
+#'   and WAIC), `$model`, `$family`, `$n_iter_effective` (number of MCMC draws
+#'   kept after burn-in and thinning; **not** the effective sample size),
+#'   `$convergence` (`data.frame` with `term`, `n_effective`, `geweke_z`;
+#'   `NULL` for BYM2), and `$call`.
 #'
 #' @references
 #' Besag, J., York, J., & Mollie, A. (1991). Bayesian image restoration, with
@@ -321,9 +403,6 @@ utils::globalVariables(c(
 #'   offset     = "expected_deaths",
 #'   family     = "poisson",
 #'   model      = "bym",
-#'   n_iter     = 10000,
-#'   burnin     = 2000,
-#'   thin       = 10,
 #'   seed       = 42,
 #'   lang       = "pt"
 #' )
@@ -355,9 +434,9 @@ sus_mod_spatial_bayes <- function(
     offset      = NULL,
     family      = c("poisson", "binomial", "gaussian"),
     model       = c("bym", "leroux", "independent", "bym2"),
-    n_iter      = 10000L,
-    burnin      = 2000L,
-    thin        = 10L,
+    n_iter      = 100000L,
+    burnin      = n_iter %/% 5L,
+    thin        = max(1L, n_iter %/% 1000L),
     prior_tau2  = c(1, 0.01),
     seed        = 42L,
     lang        = "pt",
@@ -423,8 +502,32 @@ sus_mod_spatial_bayes <- function(
   if (model == "bym2" && family == "gaussian") {
     cli::cli_abort(.brl("err_inla_bym2_gaussian", lang))
   }
+  if (model == "bym" && family == "gaussian") {
+    cli::cli_abort(.brl("err_bym_gaussian", lang))
+  }
+  if (family == "binomial" && !all(df[[outcome]] %in% c(0, 1, NA))) {
+    cli::cli_abort(.brl("err_binomial_counts", lang))
+  }
 
-  # \u2500\u2500 2. sort by code_muni to align with W \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
+  if (!is.null(offset)) {
+    if (family != "poisson") {
+      cli::cli_abort(.brl("err_offset_family", lang, family = family))
+    }
+    off <- df[[offset]]
+    bad <- if (is.numeric(off)) !is.finite(off) | off <= 0 else rep(TRUE, length(off))
+    if (any(bad)) {
+      cli::cli_abort(.brl("err_offset_values", lang, offset = offset, n_bad = sum(bad)))
+    }
+  } else if (family == "poisson") {
+    cli::cli_alert_warning(.brl("warn_no_offset", lang))
+  }
+
+  na_cov <- covariates[vapply(covariates, function(v) anyNA(df[[v]]), logical(1L))]
+  if (length(na_cov) > 0L) {
+    cli::cli_abort(.brl("err_na_covariate", lang, cols = paste(na_cov, collapse = ", ")))
+  }
+
+  # \u2500\u2500 2. align rows with the regions of W \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
   df_sorted <- df[order(df[["code_muni"]]), , drop = FALSE]
 
   n_df <- nrow(df_sorted)
@@ -433,16 +536,21 @@ sus_mod_spatial_bayes <- function(
   if (n_df != n_w) {
     cli::cli_abort(.brl("err_length_mismatch", lang, n_df = n_df, n_w = n_w))
   }
+  df_sorted <- df_sorted[
+    .align_to_weights(df_sorted[["code_muni"]], W, lang), , drop = FALSE
+  ]
+  if (n_df < 30L) {
+    cli::cli_alert_warning(.brl("warn_few_areas", lang, n_areas = n_df))
+  }
 
   # NA check on outcome
   n_na <- sum(is.na(df_sorted[[outcome]]))
   if (n_na > 0L) {
-    if (verbose) {
-      cli::cli_alert_warning(
-        .brl("warn_na_outcome", lang, n_na = n_na, outcome = outcome)
-      )
-    }
-    df_sorted <- df_sorted[!is.na(df_sorted[[outcome]]), , drop = FALSE]
+    # Dropping them would leave W with more areas than the data; both engines
+    # handle NA responses by predicting them
+    cli::cli_alert_warning(
+      .brl("warn_na_outcome", lang, n_na = n_na, outcome = outcome)
+    )
   }
 
   # \u2500\u2500 3. build adjacency matrix W_mat \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
@@ -459,6 +567,14 @@ sus_mod_spatial_bayes <- function(
   W_mat <- (W_mat != 0) * 1L
   storage.mode(W_mat) <- "numeric"
 
+  islands <- rowSums(W_mat) == 0
+  if (any(islands) && model %in% c("bym", "leroux")) {
+    cli::cli_abort(.brl(
+      "err_islands", lang, n_isl = sum(islands),
+      ids = paste(utils::head(df_sorted[["code_muni"]][islands], 5L), collapse = ", ")
+    ))
+  }
+
   # \u2500\u2500 4. dispatch to model-specific fitting \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
   if (model == "bym2") {
     result <- .fit_bym2_inla(
@@ -468,12 +584,11 @@ sus_mod_spatial_bayes <- function(
       covariates = covariates,
       offset     = offset,
       family     = family,
-      seed       = seed,
       lang       = lang,
       verbose    = verbose,
       .call      = .call
     )
-    return(result)
+    return(.sort_areas(result))
   }
 
   # \u2500\u2500 4b. CARBayes path (bym / leroux / independent) \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
@@ -500,7 +615,7 @@ sus_mod_spatial_bayes <- function(
   model_name <- switch(model,
     bym         = "S.CARbym",
     leroux      = "S.CARleroux",
-    independent = "S.glm"
+    independent = "S.CARleroux (rho = 0)"
   )
 
   if (verbose) {
@@ -513,13 +628,22 @@ sus_mod_spatial_bayes <- function(
     )
   }
 
+  # Put the session RNG back on exit: otherwise every simulation or bootstrap
+  # that calls this function in a loop would redraw the same numbers
+  if (exists(".Random.seed", envir = globalenv(), inherits = FALSE)) {
+    old_seed <- get(".Random.seed", envir = globalenv())
+    on.exit(assign(".Random.seed", old_seed, envir = globalenv()), add = TRUE)
+  }
   set.seed(seed)
+
+  trials <- if (family == "binomial") rep(1L, n_df) else NULL
 
   fit <- switch(model,
     bym = CARBayes::S.CARbym(
       formula    = fml,
       data       = as.data.frame(df_sorted),
       family     = family,
+      trials     = trials,
       W          = W_mat,
       burnin     = as.integer(burnin),
       n.sample   = as.integer(n_iter),
@@ -531,6 +655,7 @@ sus_mod_spatial_bayes <- function(
       formula    = fml,
       data       = as.data.frame(df_sorted),
       family     = family,
+      trials     = trials,
       W          = W_mat,
       burnin     = as.integer(burnin),
       n.sample   = as.integer(n_iter),
@@ -538,14 +663,20 @@ sus_mod_spatial_bayes <- function(
       prior.tau2 = prior_tau2,
       verbose    = FALSE
     ),
-    independent = CARBayes::S.glm(
-      formula  = fml,
-      data     = as.data.frame(df_sorted),
-      family   = family,
-      burnin   = as.integer(burnin),
-      n.sample = as.integer(n_iter),
-      thin     = as.integer(thin),
-      verbose  = FALSE
+    # rho = 0 makes the Leroux prior iid N(0, tau2). W then has no influence,
+    # but CARBayes still rejects islands: pass a chain graph instead.
+    independent = CARBayes::S.CARleroux(
+      formula    = fml,
+      data       = as.data.frame(df_sorted),
+      family     = family,
+      trials     = trials,
+      W          = (abs(outer(seq_len(n_df), seq_len(n_df), "-")) == 1L) * 1,
+      rho        = 0,
+      burnin     = as.integer(burnin),
+      n.sample   = as.integer(n_iter),
+      thin       = as.integer(thin),
+      prior.tau2 = prior_tau2,
+      verbose    = FALSE
     )
   )
 
@@ -555,29 +686,42 @@ sus_mod_spatial_bayes <- function(
   # -- 5a. Fixed effects from fit$summary.results ------------------------------
   sum_res <- fit$summary.results
 
-  coef_pattern <- "^(Intercept|[A-Za-z_][A-Za-z0-9_\\.]*)"
-  excl_pattern <- "(tau2|nu2|rho|Sigma|phi|psi|delta|gamma)"
-  all_rows     <- rownames(sum_res)
-  beta_rows    <- all_rows[
-    grepl(coef_pattern, all_rows) & !grepl(excl_pattern, all_rows)
-  ]
+  # Rows are the regression coefficients, in design-matrix order, followed by
+  # the variance / dependence parameters
+  beta_samples <- as.matrix(fit$samples$beta)
+  is_beta      <- seq_len(nrow(sum_res)) <= ncol(beta_samples)
 
-  if (length(beta_rows) == 0L) {
-    beta_rows <- head(all_rows, 1L + length(covariates))
-  }
-
-  fixed_df <- data.frame(
-    term    = beta_rows,
-    mean    = as.numeric(sum_res[beta_rows, "Mean"]),
-    sd      = if ("SD" %in% colnames(sum_res)) as.numeric(sum_res[beta_rows, "SD"]) else NA_real_,
-    lower95 = as.numeric(sum_res[beta_rows, "2.5%"]),
-    upper95 = as.numeric(sum_res[beta_rows, "97.5%"]),
+  tidy_rows <- function(rows, sds) data.frame(
+    term    = rownames(sum_res)[rows],
+    mean    = as.numeric(sum_res[rows, "Mean"]),
+    sd      = as.numeric(sds),
+    lower95 = as.numeric(sum_res[rows, "2.5%"]),
+    upper95 = as.numeric(sum_res[rows, "97.5%"]),
     stringsAsFactors = FALSE,
     row.names = NULL
   )
+  fixed_df <- tidy_rows(is_beta, apply(beta_samples, 2L, stats::sd))
+  hyper_nm <- rownames(sum_res)[!is_beta]
+  hyper_df <- tidy_rows(!is_beta, vapply(hyper_nm, function(p) {
+    v <- fit$samples[[p]]
+    if (is.null(v)) NA_real_ else stats::sd(v)
+  }, numeric(1L)))
+
+  conv_df <- data.frame(
+    term        = rownames(sum_res),
+    n_effective = as.numeric(sum_res[, "n.effective"]),
+    geweke_z    = as.numeric(sum_res[, "Geweke.diag"]),
+    stringsAsFactors = FALSE
+  )
+  bad_conv <- which(conv_df$n_effective < 100 | abs(conv_df$geweke_z) > 2.58)
+  if (length(bad_conv) > 0L) {
+    cli::cli_alert_warning(
+      .brl("warn_convergence", lang, pars = paste(conv_df$term[bad_conv], collapse = ", "))
+    )
+  }
 
   # -- 5b. Random effects (psi/phi/theta samples depending on model) -----------
-  re_slot <- switch(model, bym = "psi", leroux = "phi", independent = "theta")
+  re_slot <- switch(model, bym = "psi", leroux = "phi", independent = "phi")
   phi_samples <- fit$samples[[re_slot]]  # matrix: n_eff x n_areas
 
   n_iter_effective <- nrow(phi_samples)
@@ -612,6 +756,11 @@ sus_mod_spatial_bayes <- function(
   rr_lower_vec <- apply(rr_samples, 2L, stats::quantile, probs = 0.025)
   rr_upper_vec <- apply(rr_samples, 2L, stats::quantile, probs = 0.975)
 
+  if (family == "gaussian" && any(fitted_vals <= 0)) {
+    cli::cli_alert_warning(.brl("warn_rr_gaussian", lang))
+    rr_mean_vec <- rr_lower_vec <- rr_upper_vec <- rep(NA_real_, n_df)
+  }
+
   rr_df <- data.frame(
     code_muni  = df_sorted[["code_muni"]],
     rr_mean    = rr_mean_vec,
@@ -639,20 +788,35 @@ sus_mod_spatial_bayes <- function(
   }
 
   # \u2500\u2500 7. assemble output \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
-  structure(
+  .sort_areas(structure(
     list(
       fixed            = fixed_df,
       random           = random_df,
+      hyper            = hyper_df,
       rr               = rr_df,
       fitted           = fitted_vals,
       dic              = dic_val,
       model            = model,
       family           = family,
       n_iter_effective = n_iter_effective,
+      convergence      = conv_df,
       call             = .call
     ),
     class = c("climasus_spatial_bayes", "list")
-  )
+  ))
+}
+
+# The fit runs in the region order of W; the output is sorted by code_muni
+#' @keywords internal
+#' @noRd
+.sort_areas <- function(res) {
+  o <- order(res$rr$code_muni)
+  for (slot in c("random", "rr")) {
+    res[[slot]] <- res[[slot]][o, , drop = FALSE]
+    rownames(res[[slot]]) <- NULL
+  }
+  res$fitted <- as.numeric(res$fitted)[o]
+  res
 }
 
 # =============================================================================
@@ -670,7 +834,6 @@ sus_mod_spatial_bayes <- function(
     covariates,
     offset,
     family,
-    seed,
     lang,
     verbose,
     .call
@@ -678,9 +841,6 @@ sus_mod_spatial_bayes <- function(
   # area index (1-based integer) required by INLA f() term
   df_sorted[["area_idx"]] <- seq_len(nrow(df_sorted))
   n_areas <- nrow(df_sorted)
-  if (n_areas < 30L) {
-    cli::cli_alert_warning(.brl("warn_few_areas", lang, n_areas = n_areas))
-  }
 
   # -- build formula -----------------------------------------------------------
   cov_part <- if (!is.null(covariates) && length(covariates) > 0L) {
@@ -718,8 +878,6 @@ sus_mod_spatial_bayes <- function(
   }
 
   # -- run INLA ----------------------------------------------------------------
-  set.seed(seed)
-
   inla_control_compute <- list(
     dic    = TRUE,
     waic   = TRUE,
@@ -753,10 +911,22 @@ sus_mod_spatial_bayes <- function(
   )
 
   # random / spatial effects (BYM2 latent field)
-  # fit$summary.random$area_idx has 2*n rows: first n are spatial (u), last n
-  # are the total (u + v). We want the first n (structured spatial component).
+  # fit$summary.random$area_idx has 2*n rows: the first n are the total effect
+  # (structured + unstructured), the last n the scaled structured part alone.
+  # Return the total, as $random does for the CARBayes models.
   re_all  <- fit$summary.random$area_idx
   re_spat <- re_all[seq_len(n_areas), , drop = FALSE]
+
+  hp <- fit$summary.hyperpar
+  hyper_df <- data.frame(
+    term    = sub(" for area_idx$", "", rownames(hp)),
+    mean    = as.numeric(hp[, "mean"]),
+    sd      = as.numeric(hp[, "sd"]),
+    lower95 = as.numeric(hp[, "0.025quant"]),
+    upper95 = as.numeric(hp[, "0.975quant"]),
+    stringsAsFactors = FALSE,
+    row.names = NULL
+  )
 
   random_df <- data.frame(
     code_muni = df_sorted[["code_muni"]],
@@ -815,12 +985,14 @@ sus_mod_spatial_bayes <- function(
     list(
       fixed            = fixed_df,
       random           = random_df,
+      hyper            = hyper_df,
       rr               = rr_df,
       fitted           = fitted_vals,
       dic              = dic_val,
       model            = "bym2",
       family           = family,
       n_iter_effective = n_iter_effective,
+      convergence      = NULL,
       call             = .call
     ),
     class = c("climasus_spatial_bayes", "list")
@@ -834,7 +1006,7 @@ sus_mod_spatial_bayes <- function(
 #' Print method for climasus_spatial_bayes objects
 #'
 #' Displays a formatted summary of the Bayesian spatial model fit, including
-#' DIC, effective MCMC sample size (or NA for INLA-based models), model
+#' DIC, number of retained MCMC draws (or NA for INLA-based models), model
 #' specification, and the top fixed effects with posterior means and 95%
 #' credible intervals.
 #'
@@ -859,7 +1031,7 @@ print.climasus_spatial_bayes <- function(x, n_fixed = 10L, ...) {
     waic_str <- if (!is.na(waic_val)) formatC(waic_val, digits = 2, format = "f") else "NA"
     paste0(dic_str, " (WAIC: ", waic_str, ")")
   } else {
-    if (!is.na(x$dic)) formatC(x$dic, digits = 2, format = "f") else "NA"
+    if (!is.na(x$dic)) formatC(unname(x$dic), digits = 2, format = "f") else "NA"
   }
 
   n_eff_display <- if (is.na(x$n_iter_effective)) {
@@ -872,7 +1044,7 @@ print.climasus_spatial_bayes <- function(x, n_fixed = 10L, ...) {
     "Model"                = x$model,
     "Family"               = x$family,
     "DIC"                  = dic_display,
-    "Effective iterations" = n_eff_display,
+    "Retained MCMC draws"  = n_eff_display,
     "Areas"                = as.character(nrow(x$rr))
   ))
 
@@ -893,6 +1065,11 @@ print.climasus_spatial_bayes <- function(x, n_fixed = 10L, ...) {
     cli::cli_text(
       "... {nrow(fx) - n_show} more fixed effect(s) not shown."
     )
+  }
+
+  if (all(is.na(x$rr$rr_mean))) {
+    cli::cli_rule()
+    return(invisible(x))
   }
 
   cli::cli_rule(left = "Relative Risk (posterior mean across areas)")

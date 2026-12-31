@@ -326,10 +326,11 @@ if (!is.null(mod_dlnm_fit) && inherits(mod_dlnm_fit, "climasus_dlnm") &&
     requireNamespace("dlnm", quietly = TRUE)) {
 
   mod_excess <- tryCatch({
+    # Sem study_period/control_period: usa todos os dias do $data_daily do DLNM
+    # (informar study_period começando no primeiro dia deixaria o controle vazio).
     sus_mod_excess(
       data           = mod_dlnm_fit,
       method         = "from_dlnm",
-      study_period   = c(as.Date("2014-01-01"), as.Date("2019-12-31")),
       threshold_z    = 1.96,
       by             = "year",
       lang           = "pt",

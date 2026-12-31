@@ -10,7 +10,7 @@
   #     - sus_mod_plot_spatial_moran()    Mapa LISA + diagrama de dispersao Moran
   #     - sus_mod_spatial_reg()           Regressao espacial SAR/SEM/SDM/SAC
   #     - sus_mod_spatial_scan()          Estatistica de varredura de Kulldorff
-  #     - sus_mod_plot_spatial_scan()     Mapa coro-pletico de clusters (RR)
+  #     - sus_mod_plot_spatial_scan()     Mapa coroplético de clusters (RR)
   #
   #   A analise pesada (construcao de pesos, permutacoes, ML espacial, scan) roda
   #   AQUI; o .Rmd apenas carrega os artefatos prontos (PNG / RDS).
@@ -27,7 +27,7 @@
   #     - modmoran_lisa_scatter.png      Diagrama de dispersao de Moran
   #     - modmoran_sar_impactos.png      Impactos direto/indireto/total (SAR)
   #     - modmoran_scan_rr.png           Mapa RR do cluster mais provavel (Kulldorff)
-  #     - modmoran_scan_cat.png          Mapa categorico de aglomerados
+  #     - modmoran_scan_cat.png          Mapa categórico de aglomerados
   #   Tabelas (vignettes-pt/dados/):
   #     - modmoran_moran_global.rds      I de Moran global (tabela de resultados)
   #     - modmoran_coef_sar.rds          Coeficientes do modelo SAR
@@ -355,7 +355,7 @@
           ggplot2::facet_wrap(~term, scales = "free_y") +
           ggplot2::labs(
             title    = "Impactos Direto, Indireto e Total (SAR)",
-            subtitle = paste0("Modelo SAR — taxa de óbitos ~ températura média"),
+            subtitle = paste0("Modelo SAR — taxa de óbitos ~ temperatura média"),
             x        = "Componente",
             y        = "Estimativa de impacto",
             caption  = "Impactos via spatialreg::impacts() com R = 200 simulações."
@@ -401,7 +401,7 @@
         message("   Tabela de AIC salva.")
       }
 
-      # Salvar tabela de diagnóstico Moran nos resídudos (SAR)
+      # Salvar tabela de diagnóstico Moran nos resíduos (SAR)
       if (!is.null(reg_resultado$moran_residuals)) {
         mr <- reg_resultado$moran_residuals
         tbl_moran_res <- data.frame(
@@ -473,7 +473,7 @@
         save_fig(p_scan_rr, "modmoran_scan_rr", width = 8, height = 6)
       }
 
-      # --- Figura 5: Mapa categorico de aglomerados ---------------------------
+      # --- Figura 5: Mapa categórico de aglomerados ---------------------------
       p_scan_cat <- tryCatch({
         sus_mod_plot_spatial_scan(
           x              = scan_resultado,
@@ -483,7 +483,7 @@
           lang           = "pt"
         )
       }, error = function(e) {
-        message("   [AVISO] plot scan categorico: ", conditionMessage(e)); NULL
+        message("   [AVISO] plot scan categórico: ", conditionMessage(e)); NULL
       })
 
       if (!is.null(p_scan_cat)) {

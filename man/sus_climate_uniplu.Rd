@@ -20,9 +20,9 @@ sus_climate_uniplu(
 forms: a single year (\code{2023}), a range (\code{2020:2024}), or an explicit
 vector (\code{c(2015, 2020, 2024)}). \code{c(2020, 2024)} means exactly those two
 years, \strong{not} the range 2020-2024; use \code{2020:2024} for a range. Valid
-values are 1885 to the current year; \code{NA}, non-numeric input (e.g.
+values are 1885 to 2025 in the published release; \code{NA}, non-numeric input (e.g.
 \code{"2023"}) or out-of-range values raise an error. If \code{NULL} (default),
-the previous and the current year are kept. The whole dataset is
+the last two published years (2024–2025) are kept. The whole dataset is
 downloaded regardless; \code{years} only filters it.}
 
 \item{uf}{Character vector of two-letter state codes: one (\code{"RN"}) or
@@ -40,8 +40,9 @@ networks are returned.}
 observations into totals. One of:
 \itemize{
 \item \code{"day"} (default): Daily rainfall totals (\code{sum(rain_mm)})
-\item \code{"month"}: Monthly rainfall totals
-\item \code{"year"}: Annual rainfall totals
+\item \code{"week"}, \code{"epiweek"}, \code{"month"}, \code{"bimonth"}, \code{"quarter"},
+\code{"season"}, \code{"halfyear"}, \code{"year"} or multiples such as \code{"5 days"}:
+totals of each period, dated by its first day
 \item \code{"none"}: Return raw observations at original resolution
 }
 When \code{"none"}, \code{rainfall_mm} reflects the raw measurement interval

@@ -21,10 +21,10 @@ geometry, e.g. from \code{\link[geobr:read_municipality]{geobr::read_municipalit
 Errors if not \code{sf} or if it has zero rows. Geometries are repaired with
 \code{sf::st_make_valid()}. If a \code{code_muni} column exists it labels the
 regions (\verb{$nb}, \verb{$W} dimnames, \verb{$island_ids}); otherwise labels are
-\verb{"1"..."n"}. \strong{Row order defines the unit order of the weights}: the
-\verb{sus_mod_spatial_*} models match data to \code{W} by position (and some sort
-\code{df} by \code{code_muni}), so sort \code{municipalities} by \code{code_muni} first
-(e.g. \code{muni[order(muni$code_muni), ]}).}
+\verb{"1"..."n"}. Repeated or \code{NA} codes error. Keep the \code{code_muni} column:
+the \verb{sus_mod_spatial_*} models use it to match the rows of \code{df} to the
+regions of \code{W}, whatever the row order of either; without it they can
+only match by position (with a warning).}
 
 \item{style}{Character scalar. Weight normalisation passed to
 \code{\link[spdep:nb2listw]{spdep::nb2listw()}}: \code{"W"} (default, row-standardised), \code{"B"}, \code{"C"},
@@ -87,8 +87,10 @@ Municipal boundaries digitised at different scales often have small gaps or
 overlaps at shared borders. The \code{snap} argument passes a distance tolerance
 (in the units of the CRS) to \code{\link[spdep:poly2nb]{spdep::poly2nb()}}: any two polygon boundaries
 within \code{snap} distance are treated as touching. The default (\code{NULL}) uses
-\code{1e-3} (appropriate for degree-based CRS such as EPSG:4674 / SIRGAS2000).
-For projected CRS (metres) consider values around \code{1} to \code{100}.
+\code{1e-3}: about 110 m in a degree-based CRS such as EPSG:4674 / SIRGAS2000
+(so polygons that come that close without touching also count as
+neighbours), but only 1 mm in a CRS in metres.
+For projected CRS consider values around \code{1} to \code{100}.
 }
 
 \section{Weight styles}{
@@ -96,10 +98,11 @@ For projected CRS (metres) consider values around \code{1} to \code{100}.
 \itemize{
 \item \code{"W"} (default) — row-standardised: each neighbour weight = 1/n_neighbours
 \item \code{"B"} — binary: 1 if neighbour, 0 otherwise
-\item \code{"C"} — globally standardised
-\item \code{"U"} — equal to \code{"C"} divided by number of neighbours
+\item \code{"C"} — globally standardised: all weights equal, summing to n
+\item \code{"U"} — \code{"C"} divided by n: all weights equal, summing to 1
 \item \code{"S"} — variance-stabilising (Tiefelsdorf et al. 1999)
-\item \code{"minmax"} — min/max normalisation
+\item \code{"minmax"} — \code{"B"} divided by the smaller of the largest row sum and the
+largest column sum (Kelejian & Prucha 2010)
 }
 }
 
@@ -129,6 +132,15 @@ dim(w_rook$W)
 
 }
 \references{
+Kelejian, H. H., & Prucha, I. R. (2010). Specification and estimation of
+spatial autoregressive models with autoregressive and heteroskedastic
+disturbances. \emph{Journal of Econometrics}, 157(1), 53-67.
+\doi{10.1016/j.jeconom.2009.10.025}
+
+Tiefelsdorf, M., Griffith, D. A., & Boots, B. (1999). A variance-stabilizing
+coding scheme for spatial link matrices. \emph{Environment and Planning A},
+31(1), 165-180. \doi{10.1068/a310165}
+
 Bivand, R. S., Pebesma, E., & Gomez-Rubio, V. (2013).
 \emph{Applied Spatial Data Analysis with R} (2nd ed.). Springer.
 

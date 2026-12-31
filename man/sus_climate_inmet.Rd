@@ -13,7 +13,8 @@ sus_climate_inmet(
   parallel = FALSE,
   workers = 2,
   lang = "pt",
-  verbose = TRUE
+  verbose = TRUE,
+  time_unit = NULL
 )
 }
 \arguments{
@@ -76,6 +77,12 @@ available minus one (a message reports the cap when \code{verbose = TRUE}).}
 \item QC modifications (rows corrected/removed)
 \item Final statistics
 }}
+
+\item{time_unit}{\code{NULL} (default) returns the hourly data. Otherwise \code{"day"},
+\code{"week"}, \code{"epiweek"}, \code{"month"}, \code{"quarter"}, \code{"season"}, \code{"year"}, etc.,
+one row per station and period (rainfall and radiation summed, maxima and
+minima kept, the rest averaged). Gap filling and heat or cold wave functions
+need the hourly or daily data.}
 }
 \value{
 A \code{climasus_df} object (subclass of \code{tibble}) with class hierarchy:

@@ -79,7 +79,10 @@ utils::globalVariables(c(
   entry <- .swot_plot_labels[[key]]
   if (is.null(entry)) return(key)
   msg <- entry[[lang]] %||% entry[["pt"]]
-  if (...length() > 0L) msg <- glue::glue(msg, .envir = rlang::env(...))
+  # Plain substitution: glue() cannot parse messages that carry cli markup ({.val ...})
+  args <- list(...)
+  for (nm in names(args))
+    msg <- gsub(paste0("{", nm, "}"), as.character(args[[nm]]), msg, fixed = TRUE)
   msg
 }
 

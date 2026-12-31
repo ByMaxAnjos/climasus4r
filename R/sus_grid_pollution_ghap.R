@@ -126,6 +126,7 @@ utils::globalVariables(c(
 #'
 #' @param verbose Logical scalar. Print progress messages. Default `TRUE`.
 #'
+#' @inheritParams sus_grid_era5
 #' @return
 #' \itemize{
 #'   \item If `municipalities` is provided: a `climasus_df` tibble with
@@ -205,7 +206,12 @@ sus_grid_pollution_ghap <- function(
     remote_subset = TRUE,
     geotiff_path  = NULL,
     lang          = "pt",
-    verbose       = TRUE) {
+    verbose       = TRUE,
+    time_unit = NULL) {
+  if (!is.null(time_unit)) {
+    return(.with_time_unit(sys.function(), match.call(), parent.frame(),
+                           time_unit, switch(resolution[1], daily = "day", annual = "year", "month"), lang))
+  }
 
   # \u2500\u2500 1. Validation \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
 
@@ -1262,7 +1268,9 @@ sus_grid_pollution_ghap <- function(
 #' @keywords internal
 #' @noRd
 .ghap_detect_muni_col <- function(municipalities) {
-  candidates <- c("code_muni", "CD_MUN", "CD_GEOCMU", "code_municipality")
+  candidates <- c("code_muni", "codigo_municipio_residencia",
+                  "residence_municipality_code", "CODMUNRES", "ID_MN_RESI",
+                  "MUNIC_RES", "CD_MUN", "CD_GEOCMU", "code_municipality")
   found <- intersect(candidates, names(municipalities))
   if (length(found) > 0) return(found[1])
   for (col in names(municipalities)) {

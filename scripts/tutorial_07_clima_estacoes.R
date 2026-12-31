@@ -31,17 +31,22 @@
 #     - inmet_resumo.rds           resumo da estacao importada (cobertura, lacunas)
 #     - inmet_fill_metricas.rds    metricas de avaliacao do preenchimento (RMSE/MAE/R2)
 #   Encadeamento (caso condutor):
-#     - caso_clima_estacao.rds     serie de saude + clima alinhado, entrada do T8
+#     - caso_clima_estacao.rds     lista com saude_clima (mensal, alinhada),
+#                                  clima_diario (serie diaria da A701), normais
+#                                  e metricas; consumida pelos Tutoriais 8 e 9
 #
 # CASO CONDUTOR (atravessa os 9 tutoriais)
 #   "Temperatura e desfechos de saude em idosos na Regiao Metropolitana de Sao
 #   Paulo, 2014-2019". Aqui IMPORTAMOS a serie da estacao INMET de referencia da
 #   RMSP -- Sao Paulo - Mirante de Santana (codigo A701) --, preenchemos lacunas,
-#   calculamos as normais e ALINHAMOS a temperatura a serie diaria de saude
-#   herdada do Tutorial 4 (dados/caso_serie.rds).
+#   calculamos as normais e ALINHAMOS a temperatura a base de saude espacializada
+#   do Tutorial 5 (dados/caso_espacial.rds; estagio "spatial", com date,
+#   code_muni e geometria geom). Essa base e mensal (datas no primeiro dia do
+#   mes), entao usamos time_unit = "month" e temporal_strategy = "exact"; a serie
+#   diaria de temperatura e guardada a parte para o Tutorial 9.
 #
-# ENTRADA : dados/caso_serie.rds        (serie de saude agregada do T4)
-# SAIDA   : dados/caso_clima_estacao.rds (saude + clima alinhado, para o T8)
+# ENTRADA : dados/caso_espacial.rds      (saude + geometria do T5, estagio spatial)
+# SAIDA   : dados/caso_clima_estacao.rds (lista: saude_clima mensal + clima_diario)
 #
 # OBS.: TODA chamada de rede / pacote Suggests (arrow, xgboost, furrr, ggsci,
 #       DT, patchwork, sf) e protegida por requireNamespace()/tryCatch e degrada
@@ -63,34 +68,44 @@ VAR_TEMP      <- "tair_dry_bulb_c"  # temperatura media do bulbo seco (degC)
 
 
 # =============================================================================
-# BLOCO 0 - Carregar a entrada encadeada (serie de saude do T4)
+# BLOCO 0 - Carregar a entrada encadeada (saude com geometria do T5)
 # =============================================================================
-# O T4 (Criacao de Variaveis & Agregacao) salvou a serie diaria de obitos
-# respiratorios/cardiovasculares de idosos da RMSP em dados/caso_serie.rds.
-# Carregamos com guarda file.exists(); se ausente, seguimos com um exemplo
-# minimo sintetico apenas para ilustrar o alinhamento clima x saude.
-message(">> Bloco 0: carregando a serie de saude do Tutorial 4...")
+# O T5 (Juncao Espacial) salvou a serie de saude ligada aos municipios no
+# estagio "spatial", com colunas date, code_muni, n_obitos e a geometria geom
+# (dados/caso_espacial.rds). sus_climate_aggregate() exige esse estagio e essa
+# geometria. Se o arquivo faltar, geramos um exemplo minimo com sf (quando
+# disponivel), apenas para ilustrar; sem sf, pulamos a chamada real.
+message(">> Bloco 0: carregando a base de saude espacializada do Tutorial 5...")
 
-entrada_path <- file.path("vignettes-pt", "dados", "caso_serie.rds")
+entrada_path <- file.path("vignettes-pt", "dados", "caso_espacial.rds")
 
+caso_espacial <- NULL
 if (file.exists(entrada_path)) {
-  caso_serie <- readRDS(entrada_path)
-  message("   Serie de saude carregada de: ", entrada_path)
-  # A serie do T4 deve conter, no minimo, uma coluna de data diaria e a
-  # contagem do desfecho. Tentamos detectar a coluna de data de forma robusta.
-  saude_df <- dplyr::as_tibble(caso_serie)
-} else {
+  caso_espacial <- readRDS(entrada_path)
+  message("   Base espacial carregada de: ", entrada_path,
+          " (", nrow(caso_espacial), " linhas, estagio '",
+          climasus4r::sus_meta(caso_espacial, "stage"), "')")
+} else if (requireNamespace("sf", quietly = TRUE)) {
   message("   AVISO: ", entrada_path, " nao encontrado. ",
-          "Gerando serie de saude MINIMA sintetica (apenas ilustrativa).")
+          "Gerando base espacial MINIMA sintetica (ilustrativa).")
   set.seed(2014)
-  datas <- seq(as.Date("2014-01-01"), as.Date("2019-12-31"), by = "day")
-  saude_df <- dplyr::tibble(
-    date      = datas,
+  meses <- seq(as.Date("2014-01-01"), as.Date("2019-12-01"), by = "month")
+  caso_espacial <- dplyr::tibble(
+    date      = rep(meses, each = 1),
     code_muni = "355030",  # Sao Paulo (IBGE 6 digitos)
-    obitos    = stats::rpois(length(datas), lambda = 8)
+    n_obitos  = stats::rpois(length(meses), lambda = 80)
   )
+  geom_pt <- sf::st_sfc(sf::st_point(c(-46.633, -23.551)), crs = 4674)
+  caso_espacial$geom <- sf::st_sf(geometry = geom_pt)$geometry
+  class(caso_espacial) <- c("sf", class(caso_espacial))
+  attr(caso_espacial, "sus_meta") <- list(
+    system = "SIM-DO", stage = "spatial", type = "munic"
+  )
+  class(caso_espacial) <- c("climasus_df", class(caso_espacial))
+} else {
+  message("   AVISO: ", entrada_path, " nao encontrado e pacote sf indisponivel; ",
+          "a etapa sus_climate_aggregate() sera apenas ilustrada.")
 }
-
 
 # =============================================================================
 # BLOCO 1 - sus_climate_inmet(): importar a serie horaria da estacao A701
@@ -99,6 +114,10 @@ if (file.exists(entrada_path)) {
 # horarios do INMET. Filtramos pela estacao de referencia da RMSP (A701) via
 # station_code. O retorno e um climasus_df (stage="climate", type="inmet") com
 # colunas canonicas (tair_dry_bulb_c, rh_mean_porc, rainfall_mm, ...).
+# Aqui mantemos a resolucao horaria (time_unit = NULL) porque o preenchimento
+# de lacunas exige a serie horaria. O argumento time_unit de sus_climate_inmet()
+# permite agregar direto para "day", "week", "epiweek", "month", "quarter",
+# "season", "year" ou multiplos como "5 days".
 message(">> Bloco 1: importando a serie INMET da estacao ", ESTACAO, "...")
 
 clima_horario <- tryCatch(
@@ -203,8 +222,12 @@ save_tbl(inmet_resumo, "inmet_resumo")
 # BLOCO 3 - sus_climate_fill_inmet(): avaliacao + preenchimento por XGBoost
 # =============================================================================
 # Primeiro rodamos em MODO AVALIACAO (run_evaluation = TRUE): cria lacunas
-# artificiais MCAR, imputa e devolve metricas por estacao (RMSE, MAE, R2...).
-# Depois rodamos em MODO PRODUCAO para preencher de fato as lacunas reais.
+# artificiais MCAR, imputa e devolve, por variavel, uma lista com $data e
+# $metrics (station_id, rmse, mae, r_squared, smape, slope_bias, n_obs,
+# gap_percentage, gap_mechanism). Depois rodamos em MODO PRODUCAO para
+# preencher de fato as lacunas reais; estacoes que falham o limiar
+# (quality_threshold) nao sao imputadas naquela variavel, mas continuam no
+# objeto com suas lacunas.
 # Requer xgboost + furrr + zoo + MASS (Suggests) -> protegido por tryCatch.
 message(">> Bloco 3: preenchimento de lacunas com XGBoost...")
 
@@ -279,9 +302,11 @@ if (is.null(clima_preenchido)) {
 
   if (is.null(inmet_fill_metricas)) {
     inmet_fill_metricas <- data.frame(
-      station = ESTACAO,
+      station_id = ESTACAO,
       rmse = NA_real_, mae = NA_real_, r_squared = NA_real_,
-      smape = NA_real_, n_gaps = sum(faltantes)
+      smape = NA_real_, slope_bias = NA_real_,
+      n_obs = sum(faltantes),
+      gap_percentage = NA_real_, gap_mechanism = "MCAR"
     )
     save_tbl(inmet_fill_metricas, "inmet_fill_metricas")
   }
@@ -406,16 +431,18 @@ if (!is.null(p_normais)) {
 # =============================================================================
 # BLOCO 6 - sus_climate_aggregate(): alinhar o clima a serie de saude
 # =============================================================================
-# Liga cada registro de saude a estacao mais proxima e aplica a estrategia
-# temporal. Comparamos duas estrategias epidemiologicas:
-#   - "exact"        : temperatura do MESMO dia (efeito agudo do calor)
-#   - "moving_window": media movel de 7 dias (exposicao cumulativa, RECOMENDADO)
-# sus_climate_aggregate() espera health_data com 'date', 'code_muni' e geometria
-# (sf). Como esta etapa e ilustrativa e a juncao espacial e o T5, protegemos a
-# chamada e, se nao houver geometria, fazemos um alinhamento direto por data.
+# sus_climate_aggregate() exige:
+#   - health_data em estagio "spatial", com date, code_muni e geometria geom
+#     (saida de sus_spatial_join(), isto e, caso_espacial.rds do T5);
+#   - climate_data em estagio "climate" (estacao ou grade municipal).
+# A base caso_espacial.rds e mensal (datas no primeiro dia do mes). Por isso
+# agregamos o clima para "month" (periodos datados pelo primeiro dia) e fazemos
+# a juncao exata: a data da saude coincide com o inicio do periodo climatico.
+# A regra de lacunas: sus_climate_aggregate() so casa estacoes com <= 40% de
+# faltantes na variavel climatica (aqui tair_dry_bulb_c).
 message(">> Bloco 6: alinhamento temporal clima x saude...")
 
-# Serie diaria de temperatura preenchida (entrada do alinhamento)
+# Serie diaria de temperatura preenchida, usada na figura e pelo Tutorial 9
 clima_diario <- dplyr::as_tibble(clima_preenchido) |>
   dplyr::mutate(date = as.Date(date)) |>
   dplyr::group_by(date) |>
@@ -424,65 +451,55 @@ clima_diario <- dplyr::as_tibble(clima_preenchido) |>
     .groups = "drop"
   )
 
-# Detecta a coluna de data da serie de saude do T4 de forma robusta
-col_data_saude <- intersect(c("date", "data", "dia"), names(saude_df))[1]
-if (is.na(col_data_saude)) {
-  # tenta a primeira coluna Date/POSIXct
-  is_dt <- vapply(saude_df, function(x) inherits(x, c("Date", "POSIXct")), logical(1))
-  col_data_saude <- names(saude_df)[which(is_dt)[1]]
-}
-
-saude_clima <- tryCatch({
-  if (is.na(col_data_saude)) stop("coluna de data da serie de saude nao detectada")
-  saude_norm <- saude_df |>
-    dplyr::mutate(date = as.Date(.data[[col_data_saude]]))
-
-  # Estrategia "exact": temperatura do proprio dia
-  exact <- clima_diario |> dplyr::rename(temp_exact = tair_dry_bulb_c)
-
-  # Estrategia "moving_window" (7 dias): media movel retroativa (t-6, t)
-  mw <- clima_diario |>
-    dplyr::arrange(date) |>
-    dplyr::mutate(
-      temp_mw7 = zoo::rollapply(tair_dry_bulb_c, width = 7, FUN = mean,
-                                align = "right", fill = NA, na.rm = TRUE)
-    ) |>
-    dplyr::select(date, temp_mw7)
-
-  saude_norm |>
-    dplyr::left_join(exact, by = "date") |>
-    dplyr::left_join(mw, by = "date")
-}, error = function(e) {
-  message("   alinhamento direto pulado: ", conditionMessage(e)); NULL
-})
-
-# Se houver geometria (sf) na serie de saude, ilustramos a chamada REAL.
-tem_sf <- requireNamespace("sf", quietly = TRUE) && inherits(saude_df, "sf")
-if (tem_sf) {
-  saude_clima_real <- tryCatch(
+# Alinhamento real (mensal) com a base espacial do T5
+saude_clima <- NULL
+if (!is.null(caso_espacial)) {
+  saude_clima <- tryCatch(
     sus_climate_aggregate(
-      health_data       = saude_df,
+      health_data       = caso_espacial,
       climate_data      = clima_preenchido,
       climate_var       = VAR_TEMP,
-      temporal_strategy = "moving_window",
-      window_days       = 7,
+      time_unit         = "month",
+      temporal_strategy = "exact",
       lang              = "pt",
       verbose           = TRUE
     ),
     error = function(e) {
-      message("   sus_climate_aggregate() (sf) pulado: ", conditionMessage(e)); NULL
+      message("   sus_climate_aggregate() pulado: ", conditionMessage(e)); NULL
     }
   )
-  if (!is.null(saude_clima_real)) saude_clima <- saude_clima_real
+}
+
+# Fallback ilustrativo: alinhamento direto por data (sem geometria)
+if (is.null(saude_clima) && !is.null(caso_espacial)) {
+  saude_norm <- dplyr::as_tibble(caso_espacial) |>
+    dplyr::mutate(date = as.Date(date))
+  mes_clima <- clima_diario |>
+    dplyr::mutate(date = lubridate::floor_date(date, "month")) |>
+    dplyr::group_by(date) |>
+    dplyr::summarise(tair_dry_bulb_c = mean(tair_dry_bulb_c, na.rm = TRUE),
+                     .groups = "drop")
+  saude_clima <- dplyr::left_join(saude_norm, mes_clima, by = "date")
 }
 
 # --- Figura: exposicao por estrategia (exact x media movel 7d) ---
+# Ilustracao direta sobre a serie diaria da A701: o valor do mesmo dia
+# (exact) versus a media movel retroativa de 7 dias (t-6..t), equivalente a
+# temporal_strategy = "moving_window", window_days = 7 com saude diaria.
 p_lag <- tryCatch({
-  if (is.null(saude_clima) || !"temp_exact" %in% names(saude_clima)) {
-    stop("serie alinhada indisponivel")
+  if (nrow(clima_diario) == 0) stop("serie climatica diaria indisponivel")
+  x <- clima_diario$tair_dry_bulb_c
+  mw7 <- if (requireNamespace("zoo", quietly = TRUE)) {
+    as.numeric(zoo::rollapply(x, width = 7, FUN = mean, align = "right",
+                              fill = NA, na.rm = TRUE))
+  } else {
+    as.numeric(stats::filter(x, rep(1 / 7, 7), sides = 1))
   }
-  comp <- saude_clima |>
-    dplyr::select(date, temp_exact, temp_mw7) |>
+  comp <- dplyr::tibble(
+    date       = clima_diario$date,
+    temp_exact = x,
+    temp_mw7   = mw7
+  ) |>
     dplyr::filter(date >= as.Date("2014-06-01"), date <= as.Date("2014-09-30")) |>
     tidyr::pivot_longer(c("temp_exact", "temp_mw7"),
                         names_to = "estrategia", values_to = "temp")
@@ -496,7 +513,7 @@ p_lag <- tryCatch({
     ggplot2::scale_color_manual(values = c(COR_ACENTO, COR_PRIMARIA)) +
     ggplot2::labs(
       title    = "Exposicao a temperatura por estrategia temporal",
-      subtitle = "Inverno de 2014, RMSP - 'exact' vs media movel de 7 dias",
+      subtitle = "Inverno de 2014, estacao A701 - 'exact' vs media movel de 7 dias",
       x = "Data", y = "Temperatura (°C)", color = "Estrategia"
     ) +
     tema_climasus()
@@ -512,8 +529,12 @@ if (!is.null(p_lag)) {
 
 
 # =============================================================================
-# BLOCO 7 - Encadeamento: salvar a serie saude + clima para o Tutorial 8
+# BLOCO 7 - Encadeamento: salvar a serie saude + clima para o Tutorial 8/9
 # =============================================================================
+# Mantemos a lista com os mesmos componentes consumidos pelo Tutorial 9:
+#   $clima_diario (date, tair_dry_bulb_c) e $saude_clima (saude mensal + clima),
+# alem de $normais, $fill_metricas e $meta. O clima_diario cobre toda a serie
+# diaria (2014-2019), permitindo ao Tutorial 9 montar lags diarios.
 message(">> Bloco 7: salvando saude + clima alinhado para o proximo tutorial...")
 
 caso_clima_estacao <- list(
@@ -523,6 +544,7 @@ caso_clima_estacao <- list(
   fill_metricas = inmet_fill_metricas,
   meta = list(
     uf = UF, anos = ANOS, estacao = ESTACAO, variavel = VAR_TEMP,
+    time_unit = "month", estrategia = "exact",
     estrategias = c("exact", "moving_window(7)")
   )
 )

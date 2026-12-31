@@ -28,29 +28,28 @@ reference. \code{NULL} (default) uses \code{fit$meta$ref_value} (the reference c
 in \code{\link[=sus_mod_dlnm]{sus_mod_dlnm()}}). Example: \code{threshold = 24.5}.}
 
 \item{range}{Numeric vector of length 2, \code{c(low, high)}, or \code{NULL}
-(default). When given, AF/AN are also computed for days whose lag-0
-exposure lies in \verb{[low, high]} (both ends inclusive); use \code{-Inf}/\code{Inf} for
+(default). When given, AF/AN are also computed for the exposures, at any
+lag, that lie in \verb{[low, high]} (both ends inclusive); use \code{-Inf}/\code{Inf} for
 open ends, e.g. \code{c(30, Inf)} or \code{c(-Inf, 10)}. Returned in \verb{$custom}.
 \code{NULL} skips it.}
 
 \item{pred_at}{Numeric vector of probabilities in (0, 1), default
 \code{c(0.75, 0.90, 0.95, 0.99)}. Accepts a scalar (\code{0.95}) or vector
-(\code{c(0.90, 0.99)}). For each \code{q}, \verb{$by_quantile} reports the AF of days
-above the \code{q}-th exposure quantile (\code{"hot"}) and of days below the
+(\code{c(0.90, 0.99)}). For each \code{q}, \verb{$by_quantile} reports the AF of exposures
+above the \code{q}-th quantile (\code{"hot"}) and of those below the
 \code{(1 - q)}-th quantile (\code{"cold"}). Quantiles are taken from the observed
 lag-0 exposure.}
 
 \item{by}{Character scalar or \code{NULL} (default). Temporal grouping of the
 \verb{$by_period} table: \code{"month"} (year x month), \code{"year"}, or \code{"season"}
-(year x DJF/MAM/JJA/SON, Southern-Hemisphere-neutral calendar seasons).
+(DJF/MAM/JJA/SON; December counts in the summer of the next year).
 \code{NULL} skips the breakdown. Any other value errors. Period tables are
 point estimates only (no CI).}
 
 \item{nsim}{Integer scalar >= 0. Number of Monte Carlo coefficient draws used
 for the CI. Default \code{1000L}; \code{200L} for quick runs, \code{5000L} for
 publication. \code{0} (or the \pkg{MASS} package being absent, with a warning)
-switches to delta-method bounds from \code{crosspred} (\code{meta$ci_method = "delta"}). Run time grows linearly with \code{nsim} and with the number of
-components/bands computed.}
+switches to delta-method bounds (\code{meta$ci_method = "delta"}).}
 
 \item{alpha}{Numeric scalar in (0, 1). Significance level; CI covers
 \code{alpha/2} to \code{1 - alpha/2} quantiles. Default \code{0.05} (95\% CI); \code{0.10} gives
@@ -83,13 +82,30 @@ year, or season.
 }
 \section{Methodology}{
 
-Point estimates are obtained by calling \code{dlnm::crosspred()} at the observed
-exposure values and computing \eqn{AN_t = n_t \times (1 - 1/RR_t)} for each
+Backward attributable risk (Gasparrini & Leone, 2014). The RR of day \eqn{t}
+comes from its own exposure history,
+\eqn{\log RR_t = \sum_{l=0}^{L} [f(x_{t-l}, l) - f(x_0, l)]}, so its cases are
+attributed to the exposures of the previous \eqn{L} days, computing \eqn{AN_t = n_t \times (1 - 1/RR_t)} for each
 day. Confidence intervals use Monte Carlo simulation: \code{nsim} coefficient
 vectors are drawn from \eqn{N(\hat{\beta}_{cb}, \widehat{V}_{cb})} via
-\code{MASS::mvrnorm}, crosspred is re-evaluated for each draw, and AF quantiles
+\code{MASS::mvrnorm}, the RR is re-evaluated for each draw, and AF quantiles
 yield the CI. When \pkg{MASS} is unavailable the function falls back to
-delta-method bounds from the original crosspred object.
+the delta method (normal approximation). Monte Carlo limits vary slightly
+between runs: call \code{set.seed()} to reproduce them.
+
+The intervals assume independent residuals and ignore the uncertainty of the
+reference. When \code{\link[=sus_mod_dlnm]{sus_mod_dlnm()}} found residual autocorrelation, common in
+epidemic diseases, they are too narrow: a warning is given and
+\code{meta$residual_autocorr} is \code{TRUE}. The AF depends on the reference: with the
+median, it compares with the median day and may be negative; with \code{"mmt"} it is
+positive by construction. It covers only the days in the model.
+
+For a component (heat, cold, percentile band, \code{range}), only the exposures in
+that range count, at any lag; the others are set to the reference. AN is not
+linear in the exposures, so heat and cold do not add up exactly to the total.
+"Heat" and "cold" mean above and below the reference, whatever the variable.
+The AF is a causal quantity only if the model is: with wide intervals or
+residual autocorrelation it should not be reported.
 }
 
 \examples{
@@ -111,13 +127,9 @@ dplyr::bind_rows(tidy(af_city1), tidy(af_city2))
 
 }
 \references{
-Gasparrini, A., & Armstrong, B. (2013). The impact of heat waves on mortality.
-\emph{Epidemiology}, 24(1), 64-71.
-\doi{10.1097/EDE.0b013e3182770cb4}
-
-Gasparrini, A., \emph{et al.} (2017). Attributable causes of heat-related mortality
-across 739 locations. \emph{The Lancet Planetary Health}, 1(9), e360-e367.
-\doi{10.1016/S2542-5196(17)30156-0}
+Gasparrini, A., & Leone, M. (2014). Attributable risk from distributed lag
+models. \emph{BMC Medical Research Methodology}, 14, 55.
+\doi{10.1186/1471-2288-14-55}
 }
 \seealso{
 \code{\link[=sus_mod_dlnm]{sus_mod_dlnm()}}, \code{\link[=sus_mod_plot_dlnm]{sus_mod_plot_dlnm()}}, \code{\link[=sus_mod_plot_af]{sus_mod_plot_af()}},

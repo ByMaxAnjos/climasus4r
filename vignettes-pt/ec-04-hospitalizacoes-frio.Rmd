@@ -309,48 +309,65 @@ knitr::opts_chunk$set(
 ```
 
 # Objetivo
+# Objetivo
 
-Este estudo de caso estima o excesso de hospitalizacoes por doencas respiratórias (pneumonia, bronquite, DPOC) associado a ondas de frio nos tres estados da Regiao Sul do Brasil — Rio Grande do Sul (RS), Santa Catarina (SC) e Parana (PR) — de 2014 a 2022. O pipeline integra dados semanais do SIH-RD (Sistema de Informacoes Hospitalares) do DATASUS com a deteccao automatica de ondas de frio pelos criterios da OMS (WHO) e do INMET, usando a funcao `sus_climate_compute_coldwaves()`. O produto final e um dataset semanal com bandeiras de onda de frio estratificadas por UF e faixa etaria.
+Este estudo de caso estima a associação entre ondas de frio e hospitalizações por doenças respiratórias (pneumonia, bronquite, bronquiolite, exacerbação de DPOC) nos três estados da Região Sul do Brasil — Rio Grande do Sul (RS), Santa Catarina (SC) e Paraná (PR) — de 2014 a 2022. O pipeline integra dados semanais do SIH-RD (Sistema de Informações Hospitalares, arquivo de AIH reduzida) do DATASUS com a detecção automática de ondas de frio pelos critérios da Organização Mundial da Saúde (WHO) e do INMET, usando `sus_climate_compute_coldwaves()`. O produto final é uma base semanal por município e faixa etária com contagens de internações e indicadores de exposição ao frio; as tabelas de eventos e as bandeiras diárias de onda de frio por estação e método ficam disponíveis em paralelo.
 
-# Contexto Cientifico
+# Contexto científico
 
-A Regiao Sul do Brasil apresenta o regime termico mais rigoroso do pais, com temperaturas minimas abaixo de 0°C frequentes em areas serranas de RS e SC durante os meses de junho, julho e agosto. Episodios de frio intenso sao associados a incursoes de ar polar de origem antartica (friagem), que atingem toda a regiao sul e, em anos de La Nina, penetram ate o Centro-Oeste. Nesses episodios, as taxas de hospitalizacao por pneumonia, bronquite aguda e exacerbacao de DPOC aumentam significativamente, onerando o sistema hospitalar do SUS.
+A Região Sul do Brasil apresenta o regime térmico mais rigoroso do país, com temperaturas mínimas abaixo de 0 °C frequentes em áreas serranas de RS e SC durante o inverno (junho–agosto). Episódios de frio intenso estão associados a incursões de ar polar que atingem toda a região e podem penetrar até o Centro-Oeste em anos de La Niña, embora a magnitude e a frequência variem ano a ano. Nessas ocasiões, as taxas de hospitalização por pneumonia, bronquite aguda, bronquiolite e exacerbação de DPOC tendem a aumentar, onerando o sistema hospitalar do SUS.
 
-O mecanismo biologico do efeito do frio sobre o trato respiratorio e multiplo: o ar frio inibe o clearance mucociliar, reduz a motilidade dos cílios das vias aereas superiores, aumenta a viscosidade das secrecoes bronquicas e facilita a adesao e replicacao de virus respiratorios — especialmente influenza A/B e VSR — nas celulas epiteliais das vias aereas (Eccles, 2002). A hospitalizacao por pneumonia e o desfecho clinico mais utilizado em estudos epidemiologicos de ondas de frio porque combina gravidade clinica suficiente para gerar internacao com volume de casos compativel com analise estatistica, mesmo em periodos de exposicao curtos (Gasparrini et al., 2015).
+O mecanismo biológico do efeito do frio sobre o trato respiratório é múltiplo: o ar frio pode inibir o *clearance* mucociliar, reduzir a motilidade dos cílios das vias aéreas superiores, aumentar a viscosidade das secreções brônquicas e facilitar a adesão e replicação de vírus respiratórios — especialmente influenza A/B e vírus sincicial respiratório (VSR) — nas células epiteliais das vias aéreas (Eccles, 2002). Além disso, o frio pode aumentar a demanda cardiorrespiratória e favorecer a aglomeração em ambientes fechados. A hospitalização por pneumonia é um desfecho clínico frequente em estudos epidemiológicos de frio porque combina gravidade suficiente para gerar internação com volume de casos compatível com análise estatística (Gasparrini et al., 2015).
 
-O SIH-RD (Relatorio de Data) registra todas as Autorizacoes de Internacao Hospitalar (AIH) do SUS, incluindo diagnostico de internacao (CID-10 principal e secundarios), data de entrada, data de saida (alta ou obito hospitalar), numero de dias de internacao (DIAS_PERM), procedimento realizado, municipio de residencia do paciente e valor da AIH. Para estudos de impacto de eventos climaticos extremos, o SIH e mais sensiivel do que o SIM-DO para desfechos morbidos — captura o espectro clinico mais amplo de agravamento, nao apenas os casos fatais.
+O SIH-RD registra as Autorizações de Internação Hospitalar (AIH) do SUS, incluindo diagnóstico de internação (CID-10 principal e secundários), data de entrada, data de saída, dias de permanência, procedimento realizado, município de residência do paciente e valor da AIH. Para estudos de impacto de eventos climáticos extremos, o SIH é mais sensível do que o SIM-DO para desfechos mórbidos: captura o espectro clínico mais amplo de agravamento, não apenas os casos fatais. No entanto, cada linha é uma **AIH (faturamento)**, não necessariamente uma internação nova nem uma pessoa: internações de longa permanência podem gerar cobranças mensais repetidas que retornam a mesma data de entrada original. As regras atuais de contagem de `sus_data_aggregate()` tratam esse problema (ver abaixo).
 
-Os dois criterios de deteccao de ondas de frio sao complementares: o criterio WHO define onda de frio como temperatura minima abaixo do percentil 10 da serie de referencia (1981–2010) por pelo menos 3 dias consecutivos; o criterio INMET define frio extremo como temperatura minima abaixo da media climatologica do mes menos 5°C por pelo menos 5 dias consecutivos. O criterio WHO e mais sensiivel (detecta mais eventos); o criterio INMET e mais especifico (requer desvio mais severo da normal climatologica).
+Os critérios de detecção de ondas de frio implementados em `sus_climate_compute_coldwaves()` são complementares:
 
-# Dados Utilizados
+- **WHO** (`"WHO"`): temperatura mínima diária (`Tmin`) abaixo do percentil 10 da distribuição histórica suavizada por dia do ano (janela móvel de ±15 dias em torno de cada dia do ano), por pelo menos 3 dias consecutivos (WMO & WHO, 2015, adaptado para frio).
+- **WMO** (`"WMO"`): `Tmin` abaixo do P10 **e** temperatura máxima diária (`Tmax`) abaixo do P10 da respectiva distribuição, por pelo menos 5 dias consecutivos (Perkins & Alexander, 2013, adaptado para frio).
+- **INMET** (`"INMET"`): `Tmin` abaixo da média climatológica histórica de `Tmin` menos 5 °C, por pelo menos 5 dias consecutivos (INMET, 2009).
+- **EHF** (`"EHF"`): apesar do nome do argumento, implementa o *Excess Cold Factor* (ECF), adaptação do *Excess Heat Factor* para extremos de frio, com classificação de intensidade própria (adaptado de Nairn & Fawcett, 2015).
+- **UTCI**, **WBGT** e **HI**: limiares percentílicos sobre índices bioclimáticos diários, que exigem cálculo prévio com `sus_climate_compute_indicators()`.
 
-| Fonte | Sistema | Variaveis | UFs | Periodo |
+# Dados utilizados
+
+| Fonte | Sistema | Variáveis | UFs | Período |
 |-------|---------|-----------|-----|---------|
-| DATASUS | SIH-RD | Internacoes por CID-10 J00–J99 (AIH) | RS, SC, PR | 2014–2022 |
-| INMET | Estacoes automaticas | Temperatura minima (tair_min_c), temperatura maxima (tair_max_c), temperatura de bulbo seco (tair_dry_bulb_c) | RS, SC, PR | 2014–2022 |
+| DATASUS | SIH-RD | Internações por CID-10 capítulo X (J00–J99) — AIH principal | RS, SC, PR | 2014–2022 |
+| INMET | Estações automáticas | Temperatura mínima (`tair_min_c`, °C), temperatura máxima (`tair_max_c`, °C), temperatura de bulbo seco (`tair_dry_bulb_c`, °C) | RS, SC, PR | 2001–2010 (base de referência) e 2014–2022 (período de estudo) |
+
+Os microdados do SIH são públicos e disponibilizados pelo DATASUS (Brasil, Ministério da Saúde, 2022).
 
 ```{=html}
 <div class="callout callout-note">
-  <strong>SIH vs. SIM-DO:</strong> O SIH registra <em>internacoes hospitalares</em> (morbidade grave), enquanto o SIM registra <em>obitos</em> (mortalidade). Internacoes sao mais frequentes e capturam casos clinicamente relevantes que nao evoluem para o obito. Para eventos de frio, que causam mais internacoes do que obitos diretos, o SIH e o sistema mais adequado.
+  <strong>SIH vs. SIM-DO:</strong> O SIH registra <em>internações hospitalares</em> (morbidade grave) do SUS, enquanto o SIM registra <em>óbitos</em> (mortalidade). Internações são mais frequentes e capturam casos clinicamente relevantes que não evoluem para óbito. Para eventos de frio, que causam mais internações do que óbitos diretamente atribuíveis, o SIH é o sistema mais adequado, lembrando que o SIH não cobre internações na rede privada e que cada AIH é um registro de faturamento.
 </div>
 ```
 
-# Pipeline Completo
+```{=html}
+<div class="callout callout-note">
+  <strong>Período de referência:</strong> como <code>sus_climate_compute_coldwaves()</code> calcula os limiares a partir dos dados em <code>df</code>, importamos também 2001–2010 como base de referência. É uma base de 10 anos (mínimo recomendado pela função), curta em relação à norma de 30 anos da WMO; avalie a sensibilidade a períodos e estações alternativos.
+</div>
+```
+
+# Pipeline completo
 
 ```{r pipeline-ec04, eval=FALSE}
 library(climasus4r)
 
-# --- 1. Saude — hospitalizacoes SIH por doencas respiratorias ---
-df_saude <- sus_data_import(
+# --- 1. Saúde: internações respiratórias (SIH-RD, arquivos mensais) ---
+df_saude_sih <- sus_data_import(
   uf     = c("RS", "SC", "PR"),
   year   = 2014:2022,
-  system = "SIH",
+  month  = 1:12,            # obrigatório para SIH
+  system = "SIH-RD",
   lang   = "pt"
 ) |>
   sus_data_clean_encoding(lang = "pt") |>
   sus_data_standardize(lang = "pt") |>
   sus_data_filter_cid(
     disease_group = "respiratory",
+    icd_column    = "diagnostico_principal",
     lang          = "pt"
   ) |>
   sus_data_create_variables(
@@ -359,129 +376,229 @@ df_saude <- sus_data_import(
     age_labels           = c("< 18", "18-49", "50-64", "65+"),
     create_calendar_vars = TRUE,
     lang                 = "pt"
-  ) |>
-  sus_data_aggregate(
-    time_unit = "week",
-    group_by  = c("uf", "age_group"),
-    lang      = "pt"
   )
 
-# --- 2. Clima bruto + preenchimento de falhas ---
-df_clima_bruto <- sus_climate_inmet(
+# Inspeção antes da contagem (continuações, atraso de faturamento, datas e
+# municípios inválidos); não altera os dados, apenas relata.
+sus_data_check(df_saude_sih, lang = "pt")
+
+df_saude <- df_saude_sih |>
+  sus_data_aggregate(
+    time_unit            = "week",
+    fun                  = "count",
+    group_by             = "age_group",
+    complete_dates       = TRUE,
+    count_continuations  = FALSE,   # exclui AIH tipos 3 e 5 (padrão)
+    lang                 = "pt"
+  ) |>
+  sus_spatial_join(
+    level = "munic",
+    lang  = "pt"
+  )
+
+# --- 2. Clima INMET (horário) + preenchimento com XGBoost ---
+df_clima <- sus_climate_inmet(
+  years    = c(2001:2010, 2014:2022),
   uf       = c("RS", "SC", "PR"),
-  year     = 2014:2022,
-  variable = c("tair_min_c", "tair_max_c", "tair_dry_bulb_c"),
+  parallel = TRUE,
+  workers  = 4,
   lang     = "pt"
 ) |>
-  sus_climate_fill_inmet(method = "random_forest", lang = "pt")
+  sus_climate_fill_inmet(
+    target_var        = c("tair_min_c", "tair_max_c", "tair_dry_bulb_c"),
+    quality_threshold = 0.4,
+    run_evaluation    = FALSE,
+    parallel          = TRUE,
+    workers           = 4,
+    lang              = "pt"
+  )
 
-# --- 3. Deteccao de ondas de frio ---
+# --- 3. Detecção de ondas de frio ---
 df_clima_cw <- sus_climate_compute_coldwaves(
-  df             = df_clima_bruto,
+  df             = df_clima,
   method         = c("WHO", "INMET"),
-  baseline_start = "1981-01-01",
+  baseline_start = "2001-01-01",
   baseline_end   = "2010-12-31",
-  percentile     = 10,
-  min_duration   = 3L,
+  percentile     = 10,      # não é usado por INMET (média - 5 °C)
+  min_duration   = NULL,    # padrões: WHO = 3 dias; INMET = 5 dias
   lang           = "pt"
 )
 
-# --- 4. Integracao saude + clima com bandeiras de onda de frio ---
+# Visualização dos eventos detectados (opcional)
+sus_climate_plot_coldwaves(
+  cw_result   = df_clima_cw,
+  type        = "timeline",
+  method      = c("WHO", "INMET"),
+  year        = 2014:2022,
+  interactive = FALSE,
+  lang        = "pt"
+)
+
+# --- 4. Integração saúde + clima: dias abaixo de 5 °C em 15 dias ---
 df_final <- sus_climate_aggregate(
-  df_health  = df_saude,
-  df_climate = df_clima_cw$daily_flag,
-  strategy   = "threshold_exceedance",
-  group_by   = c("uf", "age_group"),
-  lang       = "pt"
+  health_data         = df_saude,
+  climate_data        = df_clima,
+  climate_var         = "tair_min_c",
+  time_unit           = "day",        # clima diário para contar dias na janela
+  temporal_strategy   = "threshold_exceedance",
+  threshold_direction = "below",
+  threshold_value     = 5,             # °C (Tmin < 5 °C)
+  window_days         = 14,            # janela [t-14, t], 15 dias
+  climate_region      = "temperate",
+  min_obs             = 0.7,
+  lang                = "pt"
 )
 ```
 
-# Explicacao Etapa por Etapa
+# Explicação etapa por etapa
 
-## `sus_data_import()` com `system = "SIH"` — Importacao das AIH
+## `sus_data_import()` com `system = "SIH-RD"` — importação das AIH
 
-Para `system = "SIH"`, a funcao baixa os arquivos RD (Relatorio de Data) do SIH do FTP do DATASUS. Cada arquivo contem uma AIH por linha, com data de internacao (`DT_INTER`), data de saida (`DT_SAIDA`), diagnostico principal (`DIAG_PRINC`), municipio de residencia (`MUNIC_RES`), idade do paciente (`IDADE`), sexo (`SEXO`) e numero de dias de permanencia (`DIAS_PERM`). O `climasus4r` usa `DT_INTER` (data de entrada) como referencia temporal, pois e o momento de contato inicial com o sistema de saude — mais proximo temporalmente da exposicao climatica.
+O sistema deve ser informado na forma completa **`"SIH-RD"`** (não apenas `"SIH"`); outros subsistemas válidos são `"SIH-RJ"`, `"SIH-SP"` e `"SIH-ER"`. A importação usa o pacote `microdatasus` (Saldanha et al., 2019). Para SIH, o argumento **`month` é obrigatório** (use `1:12` para importar o ano inteiro); a função valida isso e retorna erro se `month` não for informado. Cada arquivo mensal contém uma linha por AIH, com data de internação (`DT_INTER`), data de saída (`DT_SAIDA`), diagnóstico principal (`DIAG_PRINC`), diagnóstico secundário, município de residência (`MUNIC_RES`), idade (`IDADE`) e unidade de idade (`COD_IDADE`), sexo, dias de permanência e identificador do tipo de AIH (`IDENT`).
 
-## `sus_data_filter_cid()` no SIH — Doencas respiratorias em AIH
+A importação é grande (9 anos × 3 UFs × 12 meses); o backend `arrow` (padrão) mantém os dados em formato preguiçoso até a agregação, e o cache em disco evita novos downloads. O argumento `parallel = TRUE` e `workers` podem ser usados para paralelizar os downloads; `cache_max_age_days` controla a validade do cache (padrão 30 dias para sistemas dinâmicos).
 
-No contexto do SIH, `disease_group = "respiratory"` seleciona as AIH cujo `DIAG_PRINC` pertence ao Capitulo X da CID-10 (J00–J99). Os diagnosticos mais frequentes para internacoes no inverno sul-brasileiro sao: pneumonia nao especificada (J18.9), bronquite aguda (J20), bronquiolite aguda (J21), doenca pulmonar obstrutiva cronica com exacerbacao aguda (J44.1) e insuficiencia respiratoria aguda (J96). O filtro por `DIAG_PRINC` pode ser combinado com filtros por diagnosticos secundarios (`DIAG_SEC*`) para ampliar a captura de casos.
+## `sus_data_filter_cid()` no SIH — doenças respiratórias em AIH
 
-## `sus_data_create_variables()` — Faixas etarias e variaveis de calendario
+No contexto do SIH, `disease_group = "respiratory"` seleciona as AIH cujo diagnóstico principal (`diagnostico_principal`, padronizado a partir de `DIAG_PRINC`) pertence ao capítulo X da CID-10 (J00–J99). Os diagnósticos mais frequentes para internações no inverno sul-brasileiro incluem pneumonia não especificada (J18.9), bronquite aguda (J20), bronquiolite aguda (J21), exacerbação de DPOC (J44.1) e insuficiência respiratória aguda (J96). O argumento `icd_column = "diagnostico_principal"` é explicitado para deixar claro que o filtro usa apenas o diagnóstico principal; `sus_data_filter_cid()` não combina automaticamente diagnósticos secundários (`diagnostico_secundario_*`). Se quiser ampliar a captura para diagnósticos secundários, isso exige tratamento prévio com `dplyr` antes do filtro, com cuidado para não contar a mesma AIH mais de uma vez.
 
-As faixas etarias definidas pelos breaks `c(0, 18, 50, 65, Inf)` estratificam o risco por grupos clinicamente relevantes: pediatrico e adolescente (< 18), adulto jovem e de meia-idade (18–49), pre-idoso (50–64) e idoso (65+). Com `create_calendar_vars = TRUE`, e criada a coluna `epiweek` para alinhamento com boletins de vigilancia epidemiologica e a coluna `season` para controle de sazonalidade nos modelos.
+## `sus_data_create_variables()` — faixas etárias e variáveis de calendário
 
-## `sus_climate_compute_coldwaves()` — Deteccao automatica de ondas de frio
+As faixas etárias definidas pelos cortes `c(0, 18, 50, 65, Inf)` estratificam o risco por grupos clinicamente relevantes: pediátrico e adolescente (`< 18`), adulto jovem e de meia-idade (`18-49`), pré-idoso (`50-64`) e idoso (`65+`). No SIH-RD, a idade é derivada de `idade` + `codigo_unidade_idade` (não há data de nascimento no arquivo padrão). Com `create_calendar_vars = TRUE` e o backend padrão (`arrow`), ficam disponíveis `ano`, `mes` e `trimestre`; o conjunto completo de calendário exige `backend = "tibble"`.
 
-Esta funcao e o analogo frio do `sus_climate_compute_heatwaves()` (Estudo de Caso 3). O argumento `percentile = 10` define o limiar como o 10o percentil da distribuicao de temperatura minima no periodo de referencia (1981–2010) — o complemento exato do percentil 90 usado para calor. `min_duration = 3L` exige pelo menos 3 dias consecutivos abaixo do limiar para caracterizar uma onda de frio pelo criterio WHO.
+## `sus_data_check()` e `sus_data_aggregate()` — regras de contagem no SIH
 
-O criterio INMET usa uma logica diferente: temperatura minima abaixo de (media climatologica do mes - 5°C) por pelo menos 5 dias consecutivos. Esse criterio e baseado nos alertas operacionais do INMET para ondas de frio e e mais restritivo do que o criterio WHO — detecta apenas episodios de desvio climatico severo.
+Cada linha do SIH é uma AIH, e não necessariamente uma nova internação. Internações de longa permanência (por exemplo, psiquiatria e cuidados crônicos) são faturadas novamente a cada mês como AIH de continuação (tipo 3) ou longa permanência (tipo 5), repetindo a data de internação original. Contá-las como novas internações inflava os totais e criava picos falsos em datas antigas. A função `sus_data_aggregate()` agora, por padrão (`count_continuations = FALSE`), **não conta** as AIH de tipos 3 e 5 como novas internações; `count_continuations = TRUE` restaura o comportamento antigo. Cada registro deixado de fora é reportado com seu número e registrado no histórico. `sus_data_check()` lista, antes da agregação, quantos registros estão nessa situação, além de datas fora do período solicitado, datas e idades impossíveis, municípios inválidos e meses de faturamento ainda incompletos.
 
-```{=html}
-<div class="callout callout-tip">
-  <strong>Output de sus_climate_compute_coldwaves():</strong> A lista retornada tem os mesmos tres elementos que <code>sus_climate_compute_heatwaves()</code>: <code>$events</code> (eventos discretos com data de inicio, fim, duracao e intensidade), <code>$daily_flag</code> (dataset diario com <code>cw_who_flag</code> e <code>cw_inmet_flag</code>), e <code>$annual_summary</code> (resumo anual de ondas de frio por UF).
-</div>
-```
-
-## Diferenca WHO vs. INMET para ondas de frio
-
-| Criterio | Variavel de referencia | Limiar | Duracao minima |
-|----------|----------------------|--------|----------------|
-| WHO | Temperatura minima | < P10 (1981–2010) | 3 dias consecutivos |
-| INMET | Temperatura minima | < media mensal - 5°C | 5 dias consecutivos |
-
-O criterio WHO e mais adequado para estudos epidemiologicos de populacao porque captura a variacao relativa em relacao a climatologia local — um dia de 8°C em Porto Alegre tem impacto diferente de um dia de 8°C em Curitiba, e ambos sao avaliados em relacao a sua propria normal climatologica. O criterio INMET e mais adequado para vigilancia operacional e alertas em tempo real.
-
-## `strategy = "threshold_exceedance"` — Integracao com bandeiras de evento
-
-A estrategia `"threshold_exceedance"` realiza um join temporal entre o dataset semanal de hospitalizacoes e o `$daily_flag` de ondas de frio. Como o dataset de saude esta em resolucao semanal e o dataset climatico esta em resolucao diaria, a funcao agrega automaticamente as bandeiras diarias para o nivel semanal: uma semana recebe `cw_who_flag = 1` se pelo menos um dia daquela semana foi classificado como dia de onda de frio pelo criterio WHO.
+Outras regras relevantes: `period` mantém apenas os meses solicitados na importação (ou um intervalo `c(início, fim)` explícito); com `time_unit = "week"` a contagem é semanal (semana iniciada no domingo) e a coluna é nomeada `n_internacoes` para SIH em português; `group_by = "age_group"` estratifica por faixa etária e a coluna do município de residência é mantida automaticamente. Com `complete_dates = TRUE`, são acrescentadas todas as semanas do período e os municípios sem registro conhecidos no filtro/importação (contagem zero); meses cujo download falhou são reportados e **nunca** preenchidos com zero. Atenção: os últimos meses do período podem estar incompletos por atraso de faturamento do SIH; avalie excluir os meses finais ou fazer análise de sensibilidade, pois `period` não corrige essa incompletude.
 
 ```{=html}
 <div class="callout callout-warning">
-  <strong>Atencao a resolucao temporal:</strong> A agregacao de bandeiras diarias para nivel semanal implica perda de informacao. Para analises que exigem precisao diaria (ex.: case-crossover com estratificacao por dia da semana), mantenha o dataset de saude em resolucao diaria usando <code>time_unit = "day"</code> na etapa de agregacao.
+  <strong>Atenção ao SIH:</strong> os dois últimos meses solicitados ainda estão em faturamento e podem subestimar internações. Além disso, a cobertura do SIH restringe-se ao SUS e cada AIH é um registro administrativo; reinternações e transferências podem gerar mais de uma AIH para o mesmo paciente.
 </div>
 ```
 
-# Output Esperado
+## `sus_spatial_join()` — geometria municipal
 
-Apos a execucao do pipeline, `df_final` e um objeto `climasus_df` com as seguintes colunas principais:
+A função vincula cada linha ao polígono do município, renomeia a coluna municipal para `code_muni` e acrescenta `name_muni`, `abbrev_state` e demais atributos. O objeto retorna no estágio `"spatial"`, com a coluna de geometria `geom` (padrão `sf_object = FALSE`), condição exigida por `sus_climate_aggregate()`.
 
-| Coluna | Tipo | Descricao |
+## `sus_climate_inmet()` — dados horários do INMET
+
+Baixa as observações horárias das estações automáticas do INMET para os anos e UFs indicados (`years`, não `year`). A função não recebe o argumento `variable`: o retorno já contém as variáveis canônicas disponíveis, incluindo `tair_min_c` (°C), `tair_max_c` (°C), `tair_dry_bulb_c` (°C), `rainfall_mm` (mm), entre outras. Aqui importamos 2001–2010 (base de referência) e 2014–2022 (período de estudo); os anos intermediários 2011–2013 não são necessários e foram omitidos. Os dados horários são agregados ao nível diário por `sus_climate_compute_coldwaves()` e por `sus_climate_aggregate()`. O argumento `time_unit` permite obter séries diárias, semanais ou mensais prontas para exploração, mas o preenchimento e a detecção de ondas devem usar os dados horários.
+
+## `sus_climate_fill_inmet()` — preenchimento com XGBoost
+
+O argumento `method` foi descontinuado. A versão atual ajusta um modelo XGBoost por estação e por variável (`target_var`), com atributos temporais, defasagens e estatísticas móveis. `quality_threshold = 0.4` define a proporção máxima de faltantes por estação; estações acima do limiar permanecem na tabela com suas lacunas, e `sus_climate_aggregate()` só as utiliza se tiverem até 40% de faltantes nas variáveis de temperatura usadas. Em modo de produção (`run_evaluation = FALSE`), o retorno mantém as colunas originais, adiciona a flag `is_imputed_<var>` e fica no estágio `"climate"`, tipo `"filled"`. Para avaliar a acurácia, use `run_evaluation = TRUE` e `gap_percentage`; o retorno é uma lista com `$data` e `$metrics` (RMSE, MAE, R², sMAPE, `slope_bias`).
+
+## `sus_climate_compute_coldwaves()` — detecção automática de ondas de frio
+
+A função recebe um `climasus_df` no estágio `"climate"` (tipo `"inmet"`, `"filled"` ou `"indicators"`), agrega os dados horários para o nível diário, calcula limiares históricos suavizados por dia do ano a partir do período de referência e identifica dias e eventos de onda de frio por método. O retorno é uma lista de classe `climasus_cw` com três elementos:
+
+- **`$events`**: um registro por evento detectado, com `event_id`, `station_code`, `method`, `start_date`, `end_date`, `duration_days`, `temp_mean`, `temp_peak` (temperatura mais fria do evento), `anomaly_mean`, `anomaly_cumulative`, `severity_index`, `intensity_class` (preenchida para o método EHF/ECF, com classes `Low Intensity (LICW)`, `Severe (SCW)` e `Extreme (ECW)`; vazia para os demais métodos), além de metadados da estação.
+- **`$daily`**: série diária por estação com variáveis diárias agregadas e as **bandeiras lógicas** `cw_who`, `cw_inmet`, `cw_wmo`, `cw_ehf`, `cw_utci`, `cw_wbgt`, `cw_hi` (conforme os métodos solicitados) e `cw_any` (`TRUE` se qualquer método detectou onda de frio naquele dia).
+- **`$summary`**: resumo anual por estação e método, com `year`, `n_events`, `total_days_cw`, `mean_duration`, `max_duration`, `mean_intensity`, `max_intensity`, `mean_anomaly` e `severity_total`.
+
+O argumento `percentile = 10` define o limiar inferior usado pelos métodos WHO, WMO, UTCI, WBGT e HI; INMET (média histórica − 5 °C) e EHF/ECF (P5 fixo) não usam esse argumento. `min_duration = NULL` mantém os padrões de cada método (WHO = 3 dias, WMO = 5, INMET = 5, EHF = 3); se um valor único for informado, ele é aplicado a todos os métodos. A função emite aviso se houver `NA` nas colunas de temperatura (recomenda-se preencher antes), se a série for curta ou se a base tiver menos de 10 anos. Se nenhum evento for encontrado, retorna tabelas vazias em vez de falhar.
+
+Para empregar os métodos UTCI, WBGT ou HI, calcule primeiro os índices bioclimáticos com `sus_climate_compute_indicators(indicators = c("utci", "wbgt", "hi"), keep_source_vars = TRUE)` e passe o resultado ao argumento `df` de `sus_climate_compute_coldwaves()`; o `keep_source_vars = TRUE` é necessário porque os métodos WHO, WMO, INMET e EHF/ECF precisam das colunas de temperatura do ar, e o erro correspondente orienta a ativar essa opção.
+
+```{=html}
+<div class="callout callout-tip">
+  <strong>Critérios WHO vs. INMET:</strong> o critério WHO é relativo à climatologia local: Tmin abaixo do P10 suavizado por dia do ano por ≥ 3 dias. O critério INMET exige desvio absoluto maior em relação à média histórica (Tmin &lt; média − 5 °C) por ≥ 5 dias, sendo mais restritivo. O critério WMO, não usado neste exemplo, exige também Tmax abaixo do P10 por ≥ 5 dias.
+</div>
+```
+
+## `sus_climate_plot_coldwaves()` — visualização
+
+A função recebe o objeto retornado por `sus_climate_compute_coldwaves()` no argumento `cw_result` (não `df`) e gera gráficos dos tipos `"timeline"`, `"calendar"`, `"intensity"` ou `"trend"`. Os filtros opcionais são `station_code`, `method` e `year`; `interactive = FALSE` retorna um objeto `ggplot2` e `interactive = TRUE` (padrão) retorna um gráfico `plotly`. O idioma padrão é `"pt"` em `sus_climate_plot_coldwaves()`, controlado por `lang`. `save_plot` salva o gráfico em `.html` (interativo) ou `.png` (estático, 10 × 6 polegadas, 300 dpi). Se nenhum evento restar após os filtros, a função avisa e retorna `NULL`.
+
+## `sus_climate_aggregate()` com `threshold_exceedance` abaixo de 5 °C
+
+A estratégia `"threshold_exceedance"` com `threshold_direction = "below"` conta, para cada data de saúde $t$ e município, quantos dias da janela retroativa $[t - \text{window\_days}, t]$ apresentam `tair_min_c < threshold_value`. Com `window_days = 14`, a janela cobre 15 dias (o dia $t$ e os 14 dias anteriores), com `min_obs = 0.7` exigindo pelo menos 70% de dias válidos. As colunas geradas são `nexc14_lt5_tair_min_c` (número de dias com Tmin < 5 °C na janela) e `pexc14_lt5_tair_min_c` (proporção de dias válidos abaixo de 5 °C), e o valor do dia exato (`tair_min_c`) também é acrescentado.
+
+```{=html}
+<div class="callout callout-note">
+  <strong>Aviso esperado na validação regional:</strong> a verificação regional atual compara <code>threshold_value</code> ao limiar de calor da região mesmo quando <code>threshold_direction = "below"</code>, e por isso pode emitir um aviso do tipo “Heatwave threshold = 5 degC may be inappropriate”. Para a estratégia de frio aqui proposta, o aviso não indica erro: o limiar de 5 °C para Tmin foi definido explicitamente e o que importa é a direção <code>"below"</code>.
+</div>
+```
+
+```{=html}
+<div class="callout callout-warning">
+  <strong>Por que não usar <code>cold_wave_exceedance</code> aqui?</strong> A estratégia <code>cold_wave_exceedance</code> está documentada em <code>?sus_climate_aggregate</code>, mas na versão atual a validação de <code>window_days</code> não a inclui (a própria documentação recomenda conferir o resultado). Para obter a contagem de dias abaixo de um limiar de frio de forma robusta, use <code>threshold_exceedance</code> com <code>threshold_direction = "below"</code>, como acima. O limiar de 5 °C é uma escolha operacional; o critério WHO baseado em percentil por dia do ano é calculado separadamente por <code>sus_climate_compute_coldwaves()</code>.
+</div>
+```
+
+**Relação com as bandeiras de onda de frio:** `threshold_exceedance` conta dias abaixo de um limiar fixo (5 °C), mas não aplica os critérios de persistência (3 ou 5 dias consecutivos) nem os percentis suavizados por dia do ano de `sus_climate_compute_coldwaves()`. Para usar diretamente as bandeiras `cw_who`, `cw_inmet` ou `cw_any` de `$daily`, é necessário vinculá-las ao município pela estação mais próxima — a mesma regra espacial usada por `sus_climate_aggregate()` — e então agregar ao nível município–data; isso não é feito automaticamente. As duas abordagens são mantidas em paralelo: `df_clima_cw` caracteriza os eventos e fornece bandeiras por estação, enquanto `df_final` traz a contagem de dias abaixo de 5 °C como indicador contínuo de exposição ao frio.
+
+# Output esperado
+
+Após a execução do pipeline, `df_final` é um objeto `climasus_df` com as seguintes colunas principais:
+
+| Coluna | Tipo | Descrição |
 |--------|------|-----------|
-| `date_week` | Date | Primeiro dia da semana epidemiologica |
-| `epiweek` | integer | Numero da semana epidemiologica (1–53) |
-| `uf` | character | Sigla da UF (RS, SC, PR) |
-| `age_group` | factor | Faixa etaria (< 18, 18–49, 50–64, 65+) |
-| `n_hospitalizations` | integer | Contagem semanal de internacoes respiratorias |
-| `cw_who_flag` | integer | Bandeira semanal de onda de frio (criterio WHO) |
-| `cw_inmet_flag` | integer | Bandeira semanal de onda de frio (criterio INMET) |
-| `tair_min_c` | double | Temperatura minima media da semana (°C) |
+| `date` | Date | Primeiro dia da semana (domingo) |
+| `code_muni` | character | Código IBGE do município (6 dígitos) |
+| `name_muni`, `abbrev_state` | character | Nome do município e sigla da UF (RS, SC, PR) |
+| `age_group` | factor | Faixa etária (`< 18`, `18-49`, `50-64`, `65+`) |
+| `n_internacoes` | integer | Contagem semanal de AIH respiratórias (excluídas as continuações) |
+| `tair_min_c` | double | Temperatura mínima diária (°C) no dia $t$ (início da semana) |
+| `nexc14_lt5_tair_min_c` | double | Número de dias com `tair_min_c` < 5 °C na janela $[t-14, t]$ |
+| `pexc14_lt5_tair_min_c` | double | Proporção de dias válidos abaixo de 5 °C na janela |
 
-# Proximos Passos
+Além de `df_final`, o objeto `df_clima_cw` retorna:
 
-Com o dataset semanal integrado, as analises estatisticas subsequentes mais indicadas para este tipo de dado sao:
+| Elemento | Colunas principais |
+|----------|--------------------|
+| `df_clima_cw$events` | `event_id`, `station_code`, `method`, `start_date`, `end_date`, `duration_days`, `temp_mean`, `temp_peak`, `anomaly_mean`, `anomaly_cumulative`, `severity_index`, `intensity_class` |
+| `df_clima_cw$daily` | `station_code`, `date_day`, variáveis diárias e bandeiras lógicas `cw_who`, `cw_inmet`, `cw_any` |
+| `df_clima_cw$summary` | `year`, `station_code`, `method`, `n_events`, `total_days_cw`, `mean_duration`, `max_duration`, `mean_intensity`, `max_intensity`, `mean_anomaly`, `severity_total` |
 
-- **Estudo case-crossover estratificado por mes/ano**: design epidemiologico ideal para estimar o efeito agudo de ondas de frio sobre hospitalizacoes, controlando automaticamente por fatores de periodo longo (sazonalidade, tendencia, dia da semana). Consulte o tutorial [Analise Case-Crossover e ITS](mod-03-crossover-its.html).
-- **Analise de mortalidade/morbidade atribuivel**: estimativa do numero de hospitalizacoes em excesso atribuiveis a ondas de frio em cada ano, com intervalos de incerteza por bootstrapping. Consulte o tutorial [Mortalidade Atribuivel](mod-02-atribuivel.html).
-- **Modelagem DLNM**: funcao de resposta-exposicao temperatura-hospitalizacao com distribuicao de lag de 0 a 21 dias, permitindo avaliar o lag entre a exposicao ao frio e o pico de internacoes. Consulte o tutorial [Modelagem DLNM](mod-01-dlnm.html).
+```{=html}
+<div class="callout callout-tip">
+  <strong>Explorando os eventos detectados:</strong> use <code>df_clima_cw$events</code> para listar os eventos (data de início, fim, duração, intensidade) e <code>df_clima_cw$summary</code> para o resumo anual por estação e método. As funções auxiliares <code>cw_get_events()</code>, <code>cw_count_by_year()</code> e <code>cw_active_days()</code> facilitam a inspeção.
+</div>
+```
 
-# Referencias
+# Limitações e cuidados de interpretação
 
-Gasparrini, A., Guo, Y., Hashizume, M., et al. (2015). Mortality risk attributable to high and low ambient temperature: a multicountry observational study. *Lancet*, 386(9991), 369–375.
+- **Cobertura e natureza do SIH.** O SIH cobre apenas o SUS e registra AIH, não pessoas nem episódios de doença; reinternações, transferências e continuações podem distorcer contagens. As novas regras de contagem reduzem o viés das continuações (tipos 3 e 5), mas não o eliminam completamente.
+- **Atraso de faturamento.** Os últimos meses do período podem estar incompletos. Avalie excluir os meses finais ou fazer análise de sensibilidade; não preencha silenciosamente esses meses com zero.
+- **Base de referência curta.** 2001–2010 tem 10 anos, abaixo dos 30 anos recomendados pela WMO; a rede de estações mudou ao longo do tempo e a cobertura no Sul é heterogênea. Avalie sensibilidade a períodos e estações alternativos.
+- **Relevo e representatividade da estação.** No Sul, altitude e relevo são determinantes da temperatura (inversão térmica, geada em vales e serras); a estação mais próxima do centroide municipal pode não representar a temperatura experimentada pela população, especialmente em municípios com grande amplitude altimétrica. Produtos em grade (por exemplo, `sus_grid_brdwgd()` para temperatura municipal diária) podem ser usados como sensibilidade na etapa de modelagem, embora `sus_climate_compute_coldwaves()` espere dados de estação com `station_code`.
+- **Desfecho e confundidores.** O grupo J00–J99 inclui doenças crônicas e agudas; a circulação de vírus respiratórios (influenza, VSR), a poluição do ar, a umidade, a aglomeração em ambientes fechados, o acesso aos serviços e a sazonalidade são confundidores importantes. O desenho é ecológico e a associação não deve ser interpretada como causal.
+- **Defasagem.** O efeito do frio sobre internações respiratórias pode se distribuir por dias a semanas; a janela de 15 dias é uma aproximação. Compare janelas de 7, 14 e 21 dias e estratégias de defasagem distribuída em análise de sensibilidade.
+- **Grade semanal.** `complete_dates = TRUE` não cria municípios sem nenhuma AIH a menos que informados no filtro/importação e pode gerar milhões de linhas; monitore a memória e, se necessário, restrinja os municípios ou use o backend `arrow`.
 
-Eccles, R. (2002). An explanation for the seasonality of acute upper respiratory tract viral infections. *Acta Otolaryngologica*, 122(2), 183–191.
+# Próximos passos
+
+Com a base semanal integrada, as análises estatísticas subsequentes mais indicadas para este tipo de dado são:
+
+- **Estudo caso-crossover estratificado por mês/ano**: desenho adequado para estimar o efeito agudo de ondas de frio sobre hospitalizações, controlando por fatores de período longo (sazonalidade, tendência, dia da semana). Consulte o tutorial [Análise Case-Crossover e ITS](mod-03-crossover-its.html).
+- **Análise de morbidade atribuível**: estimativa do número de hospitalizações em excesso atribuíveis a ondas de frio em cada ano, com intervalos de incerteza por *bootstrap*. Consulte o tutorial [Mortalidade Atribuível](mod-02-atribuivel.html).
+- **Modelagem DLNM**: função de exposição-resposta temperatura–hospitalização com defasagem de 0 a 21 dias, permitindo avaliar o intervalo entre a exposição ao frio e o pico de internações. Consulte o tutorial [Modelagem DLNM](mod-01-dlnm.html).
+
+# Referências
+
+Brasil, Ministério da Saúde (2022). *SIH — Sistema de Informações Hospitalares do SUS*. Brasília: DATASUS. Disponível em: https://datasus.saude.gov.br/
+
+Eccles, R. (2002). An explanation for the seasonality of acute upper respiratory tract viral infections. *Acta Oto-Laryngologica*, 122(2), 183–191.
+
+Gasparrini, A., Guo, Y., Hashizume, M., et al. (2015). Mortality risk attributable to high and low ambient temperature: a multicountry observational study. *The Lancet*, 386(9991), 369–375.
+
+INMET (2009). *Normais Climatológicas do Brasil 1961–1990*. Brasília: Instituto Nacional de Meteorologia.
+
+Nairn, J. R., & Fawcett, R. J. B. (2015). The excess heat factor: a metric for heatwave intensity and its use in classifying heatwave severity. *International Journal of Environmental Research and Public Health*, 12(1), 227–253.
 
 Perkins, S. E., & Alexander, L. V. (2013). On the measurement of heat waves. *Journal of Climate*, 26(13), 4500–4517.
 
-WHO & WMO (2015). *Heatwaves and Health: Guidance on Warning-System Development*. Geneva: World Health Organization.
+Saldanha, R. F., Bastos, R. R., & Barcellos, C. (2019). Microdatasus: pacote para download e pré-processamento de microdados do Departamento de Informática do SUS (DATASUS). *Cadernos de Saúde Pública*, 35(9), e00032419.
 
-Brasil, Ministerio da Saude (2022). *SIH — Sistema de Informacoes Hospitalares do SUS*. Brasilia: DATASUS. Disponivel em: https://datasus.saude.gov.br/
-
-Saldanha, R. F., Bastos, R. R., & Barcellos, C. (2019). Microdatasus: pacote para download e pre-processamento de microdados do Departamento de Informatica do SUS (DATASUS). *Cadernos de Saude Publica*, 35(3), e00032419.
+WMO & WHO (2015). *Heatwaves and Health: Guidance on Warning-System Development*. Geneva: World Meteorological Organization and World Health Organization.
 
 ---
 
 ```{=html}
-<p><a href="ec-03-cardio-idosos-calor.html">&larr; Estudo 3</a> &nbsp;|&nbsp; <a href="tutorial_estudos_casos.html">&larr; Hub de Estudos de Caso</a></p>
+<p><a href="ec-03-cardio-idosos-calor.html">&larr; Estudo 3</a> &nbsp;|&nbsp; <a href="tutorial_estudos_casos.html">Hub de Estudos de Caso</a> &nbsp;|&nbsp; <a href="ec-05-arborizacao-saude.html">Próximo: Estudo 5 &rarr;</a></p>
 ```
 
 ---

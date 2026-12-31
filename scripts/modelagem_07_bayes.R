@@ -566,10 +566,10 @@ if (!is.null(fit_st)) {
           p_gt_1_5_media = mean(p_gt_1_5, na.rm = TRUE),
           .groups = "drop"
         )
-    } else if ("p_gt_1_0" %in% names(exc_resultado$exceedance)) {
+    } else if ("p_gt_1" %in% names(exc_resultado$exceedance)) {
       exc_df_muni <- dplyr::group_by(exc_resultado$exceedance, code_muni) |>
         dplyr::summarise(
-          p_gt_1_0_media = mean(p_gt_1_0, na.rm = TRUE),
+          p_gt_1_media = mean(p_gt_1, na.rm = TRUE),
           .groups = "drop"
         )
     }
@@ -665,12 +665,12 @@ if (!is.null(fit_st)) {
         ggplot2::geom_line(color = COR_PRIMARIA, linewidth = 1.1) +
         ggplot2::geom_point(color = COR_ACENTO, size = 2.5) +
         ggplot2::labs(
-          title    = "Previsao: Contagem Media Prevista por Periodo",
+          title    = "Previsão: Risco Relativo Médio Previsto por Período",
           subtitle = paste0("Horizonte = ", pred_resultado$horizon,
-                            " periodos | Preditor linear aproximado"),
-          x = "Indice de Tempo (periodo)",
-          y = "Contagem prevista (media RMSP)",
-          caption = "Fonte: climasus4r / sus_mod_spacetime_predict()"
+                            " períodos | Preditor linear aproximado (escala exp(eta), sem offset)"),
+          x = "Índice de Tempo (período)",
+          y = "Risco relativo previsto (média RMSP)",
+          caption = "Fonte: climasus4r / sus_mod_spacetime_predict(); não é contagem de óbitos"
         ) +
         tema_climasus()
     }, error = function(e) {

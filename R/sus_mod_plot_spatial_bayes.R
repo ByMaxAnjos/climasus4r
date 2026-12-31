@@ -129,7 +129,10 @@ utils::globalVariables(c(
   entry <- .plot_bayes_labels[[key]]
   if (is.null(entry)) return(key)
   msg <- entry[[lang]] %||% entry[["pt"]]
-  if (...length() > 0L) msg <- glue::glue(msg, .envir = rlang::env(...))
+  # Plain substitution: glue() cannot parse messages that carry cli markup ({.val ...})
+  args <- list(...)
+  for (nm in names(args))
+    msg <- gsub(paste0("{", nm, "}"), as.character(args[[nm]]), msg, fixed = TRUE)
   msg
 }
 
@@ -460,8 +463,9 @@ sus_mod_plot_spatial_bayes <- function(
     if (!inherits(municipalities, "sf") || !"code_muni" %in% names(municipalities)) {
       cli::cli_abort(.pbl("err_not_sf", lang))
     }
-    municipalities$code_muni <- as.character(municipalities$code_muni)
-    x$rr$code_muni           <- as.character(x$rr$code_muni)
+    # 6-digit (DATASUS) and 7-digit (geobr) codes name the same municipality
+    municipalities$code_muni <- .muni_key(municipalities$code_muni)
+    x$rr$code_muni           <- .muni_key(x$rr$code_muni)
   }
 
   # -- dispatch ----------------------------------------------------------------
