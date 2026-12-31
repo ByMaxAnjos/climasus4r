@@ -3,8 +3,7 @@
 # Distributed Lag Non-linear Model (DLNM) for Climate-Health Analyses
 #
 # Theory: Gasparrini et al. (2010, 2011, 2014); Armstrong (2006)
-# Input : climasus_df at stage "climate", type "distributed_lag"
-#         produced by sus_climate_aggregate(temporal_strategy = "distributed_lag")
+# Input : climasus_df at stage "climate", from sus_climate_aggregate()
 # =============================================================================
 
 # ── NSE variable declarations ─────────────────────────────────────────────────
@@ -65,9 +64,34 @@ utils::globalVariables(c(
     es = "Columna de resultado {.val {outcome_col}} no encontrada. Columnas disponibles: {.val {avail_cols}}."
   ),
   err_no_lag_cols = list(
-    pt = "Nenhuma coluna {.val {climate_col}_lagN} encontrada. Execute {.fn sus_climate_aggregate} com {.code temporal_strategy = 'distributed_lag'}.",
-    en = "No {.val {climate_col}_lagN} column found. Run {.fn sus_climate_aggregate} with {.code temporal_strategy = 'distributed_lag'}.",
-    es = "No se encontro la columna {.val {climate_col}_lagN}. Ejecute {.fn sus_climate_aggregate} con {.code temporal_strategy = 'distributed_lag'}."
+    pt = "Nenhuma coluna de exposicao encontrada para {.val {climate_col}}. Execute {.fn sus_climate_aggregate} e informe em {.arg climate_col} a variavel climatica ou uma das colunas criadas.",
+    en = "No exposure column found for {.val {climate_col}}. Run {.fn sus_climate_aggregate} and give in {.arg climate_col} the climate variable or one of the columns created.",
+    es = "No se encontro columna de exposicion para {.val {climate_col}}. Ejecute {.fn sus_climate_aggregate} e indique en {.arg climate_col} la variable climatica o una de las columnas creadas."
+  ),
+  err_many_cols = list(
+    pt = "Ha mais de uma coluna de exposicao para {.val {climate_col}}: {.val {found}}. Informe uma delas em {.arg climate_col}, ou use {.code temporal_strategy = 'distributed_lag'} para modelar todas as defasagens juntas.",
+    en = "There is more than one exposure column for {.val {climate_col}}: {.val {found}}. Give one of them in {.arg climate_col}, or use {.code temporal_strategy = 'distributed_lag'} to model all lags together.",
+    es = "Hay mas de una columna de exposicion para {.val {climate_col}}: {.val {found}}. Indique una de ellas en {.arg climate_col}, o use {.code temporal_strategy = 'distributed_lag'} para modelar todos los rezagos juntos."
+  ),
+  err_flat = list(
+    pt = "{.val {climate_col}} tem poucos valores distintos (muitos zeros?) para a curva pedida em {.arg argvar}. Use {.code argvar = list(fun = 'lin')}.",
+    en = "{.val {climate_col}} has too few distinct values (many zeros?) for the curve asked in {.arg argvar}. Use {.code argvar = list(fun = 'lin')}.",
+    es = "{.val {climate_col}} tiene pocos valores distintos (muchos ceros?) para la curva pedida en {.arg argvar}. Use {.code argvar = list(fun = 'lin')}."
+  ),
+  warn_lag_ignored = list(
+    pt = "{.arg lag_max} = {lag_asked} ignorado: {.val {climate_col}} e uma unica exposicao, sem defasagens diarias. Para estima-las, use {.code temporal_strategy = 'distributed_lag'}.",
+    en = "{.arg lag_max} = {lag_asked} ignored: {.val {climate_col}} is a single exposure, without daily lags. To estimate them, use {.code temporal_strategy = 'distributed_lag'}.",
+    es = "{.arg lag_max} = {lag_asked} ignorado: {.val {climate_col}} es una unica exposicion, sin rezagos diarios. Para estimarlos, use {.code temporal_strategy = 'distributed_lag'}."
+  ),
+  info_single = list(
+    pt = "Exposicao: {.val {climate_col}}. Modelo exposicao-resposta, sem dimensao de defasagem.",
+    en = "Exposure: {.val {climate_col}}. Exposure-response model, without a lag dimension.",
+    es = "Exposicion: {.val {climate_col}}. Modelo exposicion-respuesta, sin dimension de rezago."
+  ),
+  done_single = list(
+    pt = "Modelo ajustado. RR (p75 vs referencia): {rr} [{lo}, {hi}]",
+    en = "Model fitted. RR (p75 vs reference): {rr} [{lo}, {hi}]",
+    es = "Modelo ajustado. RR (p75 vs referencia): {rr} [{lo}, {hi}]"
   ),
   err_missing_lags = list(
     pt = "Colunas de lag ausentes: {.val {missing_str}}. Verifique {.arg lag_max}.",
@@ -83,11 +107,6 @@ utils::globalVariables(c(
     pt = "Observacoes insuficientes apos drop_na: {n_obs} (minimo necessario: {min_need}). Verifique os dados de entrada.",
     en = "Insufficient observations after drop_na: {n_obs} (minimum needed: {min_need}). Check input data.",
     es = "Observaciones insuficientes tras drop_na: {n_obs} (minimo necesario: {min_need}). Verifique los datos de entrada."
-  ),
-  warn_type_not_dl = list(
-    pt = "Tipo de dados {.val {current_type}} nao e {.val distributed_lag}. Verifique se as colunas {.val _lagN} estao presentes.",
-    en = "Data type {.val {current_type}} is not {.val distributed_lag}. Check that {.val _lagN} columns are present.",
-    es = "Tipo de datos {.val {current_type}} no es {.val distributed_lag}. Verifique que las columnas {.val _lagN} esten presentes."
   ),
   err_cov_type = list(
     pt = "Covariaveis devem ser numericas: {.val {not_num}}. Converta categorias em colunas 0/1.",
@@ -181,8 +200,8 @@ utils::globalVariables(c(
 #'
 #' Fits a Distributed Lag Non-linear Model (DLNM) to quantify the association
 #' between a climate exposure and a daily health outcome count. The function
-#' accepts a `climasus_df` at stage `"climate"` / type `"distributed_lag"`
-#' produced by `sus_climate_aggregate(temporal_strategy = "distributed_lag")`,
+#' accepts a `climasus_df` at stage `"climate"` produced by
+#' [sus_climate_aggregate()] (see **Temporal strategies**),
 #' constructs the bidimensional `crossbasis`, fits a GLM, and returns a
 #' `climasus_dlnm` object with the fitted model, pre-computed `crosspred`,
 #' exposure-response and lag-response tables, and diagnostic statistics.
@@ -243,6 +262,20 @@ utils::globalVariables(c(
 #' - `ns_df = NULL` with `dof_per_year = 0`: suppress time control
 #'   (use only when exposure is already an anomaly from climatology).
 #'
+#' @section Temporal strategies:
+#'
+#' - **`"distributed_lag"`** (recommended): the full DLNM, exposure by lag.
+#'   `"discrete_lag"` with every lag from 0 to L (e.g. `lag_days = 0:14`) is
+#'   treated the same way.
+#' - **All the others** (`"exact"`, `"moving_window"`, `"offset_window"`,
+#'   `"weighted_window"`, `"seasonal"`, `"degree_days"`, `"threshold_exceedance"`,
+#'   `"cold_wave_exceedance"`, one lag of `"discrete_lag"`) give a single exposure
+#'   per date. The model is then an exposure-response curve **without a lag
+#'   dimension**: `lag_max` and `arglag` are ignored, and the RR is that of the
+#'   summarised exposure (e.g. mm accumulated in the window), not comparable to
+#'   the cumulative RR of a DLNM. The plots `"lag"`, `"surface"`, `"contour"` and
+#'   `"slice"` do not apply.
+#'
 #' @section Limits:
 #'
 #' - **Complete series.** Days absent from the data are not zeros for the model.
@@ -258,11 +291,10 @@ utils::globalVariables(c(
 #'   none. More `dof_per_year` may not solve it; treat the results as exploratory.
 #'
 #' @param df A `climasus_df` (Arrow-backed inputs are collected) at stage
-#'   `"climate"`, normally with type `"distributed_lag"`, produced by
-#'   `sus_climate_aggregate(temporal_strategy = "distributed_lag")`. A plain
-#'   tibble, or a stage other than `"climate"`, errors; a type other than
-#'   `"distributed_lag"` only warns. Must contain a `date` column, the outcome
-#'   column, and the lag columns `{climate_col}_lag0`, ..., `{climate_col}_lag{L}`.
+#'   `"climate"`, produced by [sus_climate_aggregate()] with any
+#'   `temporal_strategy`. A plain tibble, or a stage other than `"climate"`,
+#'   errors. Must contain a `date` column, the outcome column and the exposure
+#'   column(s) created by the strategy.
 #'   Geometry (sf) is dropped. Rows are aggregated by `date` (outcome summed,
 #'   exposure and covariates averaged across municipalities), so multi-city
 #'   input is modelled as one pooled series.
@@ -270,15 +302,17 @@ utils::globalVariables(c(
 #'   (e.g. `"n_obitos"`, `"n_internacoes"`). Default `"n_obitos"`. Errors if
 #'   absent.
 #' @param climate_col Character scalar or `NULL`. Base name of the exposure
-#'   without the `_lagN` suffix (e.g. `"tair_dry_bulb_c"`). `NULL` (default)
-#'   auto-detects among the `*_lagN` columns, preferring (in order) air
-#'   temperature, rainfall, humidity and other known variables, else the first
-#'   one found. Errors if no `{climate_col}_lagN` column exists.
+#'   (e.g. `"tair_dry_bulb_c"`), from which the column of the strategy is found
+#'   (e.g. `"rainfall_mm"` uses `rainfall_mm_sum_w14`), or the full name of that
+#'   column, needed when there are several (e.g. `"lag7_rainfall_mm"`). `NULL`
+#'   (default) auto-detects, preferring (in order) air temperature, rainfall,
+#'   humidity and other known variables. Errors if no column is found.
 #' @param lag_max Non-negative integer scalar or `NULL`. Maximum lag of the
 #'   crossbasis (lags `0:lag_max` are used), e.g. `21`. `NULL` (default) uses
 #'   the highest `N` among the `{climate_col}_lagN` columns. A value smaller than
 #'   the available maximum truncates the lags; a larger one errors (missing
-#'   columns). At least `lag_max + 10` complete days are required.
+#'   columns). At least `lag_max + 10` complete days are required. Ignored, with
+#'   a warning, when the strategy gives a single exposure.
 #' @param covariates Character vector or `NULL` (default). Names of extra
 #'   columns in `df` added linearly to the GLM, e.g.
 #'   `c("rainfall_mm", "rh_mean_porc")`; averaged across municipalities per
@@ -481,11 +515,6 @@ sus_mod_dlnm <- function(
     cli::cli_abort(.mdll("err_stage", lang))
   }
 
-  current_type <- sus_meta(df, "type")
-  if (!identical(current_type, "distributed_lag")) {
-    cli::cli_warn(.mdll("warn_type_not_dl", lang))
-  }
-
   # ── Step 1: Validate inputs ────────────────────────────────────────────────
   if (verbose) cli::cli_progress_step(.mdll("step_validate", lang))
 
@@ -505,12 +534,21 @@ sus_mod_dlnm <- function(
     if (verbose) cli::cli_alert_info(.mdll("info_var_detected", lang))
   }
 
-  # Discover and validate lag columns
-  lag_cols <- grep(paste0("^", climate_col, "_lag\\d+$"), names(df), value = TRUE)
-  if (length(lag_cols) == 0L) {
-    cli::cli_abort(.mdll("err_no_lag_cols", lang))
+  # Strategies other than "distributed_lag": bring their columns to `_lagN` names
+  expo <- .sdl_resolve_exposure(df, climate_col, lang)
+  df <- expo$df
+  climate_col <- expo$climate_col
+  if (expo$single) {
+    if (!is.null(lag_max) && lag_max > 0) {
+      lag_asked <- lag_max
+      cli::cli_warn(.mdll("warn_lag_ignored", lang))
+    }
+    lag_max <- 0L
+    if (verbose) cli::cli_alert_info(.mdll("info_single", lang))
   }
 
+  # Discover and validate lag columns
+  lag_cols <- grep(paste0("^", climate_col, "_lag\\d+$"), names(df), value = TRUE)
   if (is.null(lag_max)) {
     lag_nums <- as.integer(gsub(paste0("^", climate_col, "_lag"), "", lag_cols))
     lag_max  <- max(lag_nums, na.rm = TRUE)
@@ -599,6 +637,12 @@ sus_mod_dlnm <- function(
   # ── Step 3: Exposure matrix ────────────────────────────────────────────────
   expo_matrix  <- as.matrix(dplyr::select(df_agg, dplyr::all_of(lag_col_names)))
   colnames(expo_matrix) <- as.character(seq(0L, lag_max))
+
+  # tied quantile knots (e.g. counts of hot days, mostly zero) give no curve
+  if (expo$single && identical(argvar$fun, "ns") && !is.null(argvar$df)) {
+    cuts <- stats::quantile(expo_matrix[, 1L], seq(0, 1, length.out = argvar$df + 1L))
+    if (anyDuplicated(cuts) > 0) cli::cli_abort(.mdll("err_flat", lang))
+  }
 
   # ── Step 4: Crossbasis ────────────────────────────────────────────────────
   if (verbose) cli::cli_progress_step(.mdll("step_crossbasis", lang))
@@ -722,7 +766,7 @@ sus_mod_dlnm <- function(
   lag_pk <- models_tbl$lag_peak
 
   if (verbose) {
-    cli::cli_alert_success(.mdll("done", lang))
+    cli::cli_alert_success(.mdll(if (expo$single) "done_single" else "done", lang))
   }
 
   ts         <- format(Sys.time(), "%Y-%m-%d %H:%M:%S")
@@ -798,7 +842,7 @@ print.climasus_dlnm <- function(x, ...) {
   cli::cli_text(
     "RR cumulativo (p75 vs ref): {round(m$rr,4)} [{round(m$lo,4)}, {round(m$hi,4)}]"
   )
-  cli::cli_text("Lag de efeito pico : {m$lag_peak} dias")
+  if (x$meta$lag_max > 0) cli::cli_text("Lag de efeito pico : {m$lag_peak} dias")
   cli::cli_text(
     "Dispersao          : {round(x$diagnostics$disp_ratio, 2)} ({x$diagnostics$disp_category})"
   )
@@ -879,9 +923,9 @@ tidy.climasus_dlnm <- function(x, ...) {
 #' @noRd
 .sdl_detect_base_var <- function(df) {
   lag_cols  <- grep("_lag\\d+$", names(df), value = TRUE)
-  if (length(lag_cols) == 0L)
-    cli::cli_abort("No _lagN columns found. Run sus_climate_aggregate() with temporal_strategy = 'distributed_lag'.")
   base_vars  <- unique(sub("_lag\\d+$", "", lag_cols))
+  # the other strategies keep the same-day value under the name of the variable
+  if (length(lag_cols) == 0L) base_vars <- names(df)
   known_vars <- c(
     "tair_dry_bulb_c", "tair_max_c", "tair_min_c",
     "rainfall_mm", "rh_mean_porc", "patm_mb",
@@ -891,7 +935,56 @@ tidy.climasus_dlnm <- function(x, ...) {
   )
   preferred <- intersect(known_vars, base_vars)
   if (length(preferred) > 0L) return(preferred[1L])
+  if (length(lag_cols) == 0L) {
+    cli::cli_abort("No climate variable recognised: give {.arg climate_col}.")
+  }
   base_vars[1L]
+}
+
+#' Find the exposure created by any strategy of sus_climate_aggregate()
+#'
+#' `distributed_lag` (and `discrete_lag` with every lag 0:L) keep the lag
+#' dimension. Any other strategy gives one column, copied to `<column>_lag0`: the
+#' model, its plots and the functions that read the fit then work with lag 0.
+#' @return List: `df`, `climate_col` and `single` (one exposure, no lags).
+#' @keywords internal
+#' @noRd
+.sdl_resolve_exposure <- function(df, climate_col, lang) {
+  cols <- names(df)
+  has_lags <- any(startsWith(cols, paste0(climate_col, "_lag")) &
+                    grepl("_lag\\d+$", cols))
+  if (has_lags) return(list(df = df, climate_col = climate_col, single = FALSE))
+
+  ends <- cols[endsWith(cols, paste0("_", climate_col))]
+  starts <- cols[startsWith(cols, paste0(climate_col, "_"))]
+  lags <- grep("^lag\\d+_", ends, value = TRUE)
+  lags <- lags[sub("^lag\\d+_", "", lags) == climate_col]
+  k <- as.integer(sub("^lag(\\d+)_.*$", "\\1", lags))
+  if (length(k) > 1L && setequal(k, seq(0L, max(k)))) {
+    for (i in seq_along(k)) df[[paste0(climate_col, "_lag", k[i])]] <- df[[lags[i]]]
+    return(list(df = df, climate_col = climate_col, single = FALSE))
+  }
+
+  # nexc/ncold: number of days; the proportion (pexc/pcold) is chosen by its name
+  found <- c(
+    lags,
+    grep("^(off\\d+to\\d+|wwin\\d+|season|nexc\\d+_(gt|lt)[^_]+|ncold\\d+_lt[^_]+)_",
+         ends, value = TRUE),
+    grep("_(sum|mean)_w\\d+$", starts, value = TRUE)
+  )
+  found <- found[sub("^(lag\\d+|off\\d+to\\d+|wwin\\d+|season|nexc\\d+_(gt|lt)[^_]+|ncold\\d+_lt[^_]+)_", "",
+                     sub("_(sum|mean)_w\\d+$", "", found)) == climate_col]
+  if (startsWith(climate_col, "tair")) {
+    found <- c(found, grep("^gdd_w\\d+tbase", cols, value = TRUE))
+  }
+  if (length(found) > 1L) cli::cli_abort(.mdll("err_many_cols", lang))
+  # "exact", or the name of a created column given by the user
+  if (length(found) == 0L) found <- intersect(climate_col, cols)
+  if (length(found) == 0L || !is.numeric(df[[found]])) {
+    cli::cli_abort(.mdll("err_no_lag_cols", lang))
+  }
+  df[[paste0(found, "_lag0")]] <- df[[found]]
+  list(df = df, climate_col = found, single = TRUE)
 }
 
 #' @keywords internal

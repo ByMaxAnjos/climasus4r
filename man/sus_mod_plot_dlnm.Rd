@@ -28,7 +28,9 @@ and for \code{type = "surface"}).}
 \item{type}{Character scalar, one of \code{"overall"} (default), \code{"lag"},
 \code{"surface"}, \code{"contour"}, \code{"slice"}, \code{"distribution"}, \code{"series"}. See
 \strong{Plot types}. \code{"surface"} always returns a \pkg{plotly} 3-D widget,
-regardless of \code{interactive}. Partial matching applies; other values error.}
+regardless of \code{interactive}. Partial matching applies; other values error.
+\code{"lag"}, \code{"surface"}, \code{"contour"} and \code{"slice"} need a model with lags and
+error when it has a single exposure (see \code{\link[=sus_mod_dlnm]{sus_mod_dlnm()}}, \strong{Temporal strategies}).}
 
 \item{output_type}{Character scalar: \code{"plot"} (default), \code{"table"} (summary
 table only) or \code{"all"} (list with \verb{$plot}, \verb{$table} and \verb{$data}).}

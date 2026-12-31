@@ -33,6 +33,11 @@ utils::globalVariables(c(
     en = "Cumulative Exposure-Response Curve",
     es = "Curva Acumulada Exposici\u00F3n-Respuesta"
   ),
+  single_title = list(
+    pt = "Curva Exposi\u00E7\u00E3o-Resposta",
+    en = "Exposure-Response Curve",
+    es = "Curva Exposici\u00F3n-Respuesta"
+  ),
   overall_sub = list(
     pt = "Efeito cumulativo da exposi\u00E7\u00E3o clim\u00E1tica sobre o desfecho di\u00E1rio",
     en = "Cumulative effect of climate exposure on daily health outcome",
@@ -195,6 +200,11 @@ utils::globalVariables(c(
     en = "{.arg fit} must be a {.cls climasus_dlnm} from {.fn sus_mod_dlnm}.",
     es = "{.arg fit} debe ser un {.cls climasus_dlnm} de {.fn sus_mod_dlnm}."
   ),
+  err_no_lags = list(
+    pt = "O modelo tem uma \u00FAnica exposi\u00E7\u00E3o, sem defasagens: {.arg type} = {.val {type}} n\u00E3o se aplica. Use {.val overall}, {.val distribution} ou {.val series}.",
+    en = "The model has a single exposure, without lags: {.arg type} = {.val {type}} does not apply. Use {.val overall}, {.val distribution} or {.val series}.",
+    es = "El modelo tiene una \u00FAnica exposici\u00F3n, sin rezagos: {.arg type} = {.val {type}} no se aplica. Use {.val overall}, {.val distribution} o {.val series}."
+  ),
   err_no_pred = list(
     pt = "O objeto {.arg fit} n\u00E3o cont\u00E9m {.val $pred}. Reajuste com {.fn sus_mod_dlnm}.",
     en = "Object {.arg fit} does not contain {.val $pred}. Re-fit with {.fn sus_mod_dlnm}.",
@@ -277,6 +287,8 @@ utils::globalVariables(c(
 #'   `"surface"`, `"contour"`, `"slice"`, `"distribution"`, `"series"`. See
 #'   **Plot types**. `"surface"` always returns a \pkg{plotly} 3-D widget,
 #'   regardless of `interactive`. Partial matching applies; other values error.
+#'   `"lag"`, `"surface"`, `"contour"` and `"slice"` need a model with lags and
+#'   error when it has a single exposure (see [sus_mod_dlnm()], **Temporal strategies**).
 #' @param output_type Character scalar: `"plot"` (default), `"table"` (summary
 #'   table only) or `"all"` (list with `$plot`, `$table` and `$data`).
 #' @param exposure_at Numeric scalar or `NULL` (default). Exposure value (in the
@@ -402,6 +414,10 @@ sus_mod_plot_dlnm <- function(
   }
   if (is.null(fit$pred) || !inherits(fit$pred, "crosspred")) {
     cli::cli_abort(.dlnml("err_no_pred", lang))
+  }
+  if (identical(as.numeric(fit$meta$lag_max), 0) && output_type != "table" &&
+      type %in% c("lag", "surface", "contour", "slice")) {
+    cli::cli_abort(.dlnml("err_no_lags", lang))
   }
 
   if (verbose) {
@@ -562,6 +578,7 @@ sus_mod_plot_dlnm <- function(
 
   ref_val <- fit$meta$ref_value
   var_lbl <- .plot_var_label(fit$meta$climate_col, lang)
+  single  <- identical(as.numeric(fit$meta$lag_max), 0)  # no lags: nothing is cumulative
 
   # Caption with references
   caption_txt <- switch(lang,
@@ -592,8 +609,8 @@ sus_mod_plot_dlnm <- function(
     ggplot2::scale_x_continuous(expand = c(0.01, 0)) +
     ggplot2::scale_y_continuous(expand = c(0.02, 0)) +
     ggplot2::labs(
-      title    = .dlnml("overall_title", lang),
-      subtitle = .dlnml("overall_sub", lang),
+      title    = .dlnml(if (single) "single_title" else "overall_title", lang),
+      subtitle = if (!single) .dlnml("overall_sub", lang),
       x        = var_lbl,
       y        = .dlnml("y_rr", lang),
       caption  = caption_txt

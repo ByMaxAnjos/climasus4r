@@ -16,7 +16,8 @@ sus_climate_plot_aggregate(
   lang = "pt",
   verbose = TRUE,
   title = NULL,
-  source = NULL
+  source = NULL,
+  max_cols = NULL
 )
 }
 \arguments{
@@ -35,9 +36,15 @@ otherwise the first numeric non-climate column. Errors if not found.}
 e.g. \code{"tair_dry_bulb_c"} or \code{c("lag7_tair_dry_bulb_c", "lag14_tair_dry_bulb_c")}.
 If \code{NULL} (default) columns are detected automatically from the naming
 conventions of \code{\link[=sus_climate_aggregate]{sus_climate_aggregate()}} (\verb{lag*}, \verb{mvwin*}, \verb{off*to*},
-\verb{gdd*}, \verb{*_lag*}, known INMET/indicator names, \verb{spi_*}, \verb{spei_*});
-errors if none is found or if a given name is missing. \code{"ccf"} and
-(single-panel) \code{"scatter"} use only the first column.}
+\verb{gdd*}, \verb{*_lag*}, \verb{*_mean_w*}, \verb{*_sum_w*}, known INMET/indicator names,
+\verb{spi_*}, \verb{spei_*}). Use \code{"auto"} to rank detected columns by absolute
+Spearman correlation with the outcome, retaining the sign in the results.
+Each correlation uses its own finite pairs across all rows. At least
+three pairs and variation in both variables are required. Ties favour
+more pairs, then input order. Errors if no columns are detected, a
+requested name is missing or no correlation can be estimated in auto mode.
+\code{"ccf"} and \code{"seasonal"} use the first column. Automatic scatter uses
+the strongest column by default.}
 
 \item{plot_type}{Single character string. One of:
 \describe{
@@ -53,13 +60,17 @@ ignoring temporal structure.}
 \code{+max_lag} (in observations, i.e. days for daily data), computed for
 the first climate column only. Highlights lags with significant
 correlation (|r| > 2/sqrt(n)) in a contrasting colour. Useful for
-identifying the optimal lag before modelling.}
+exploring temporal associations. Lagged inputs already include
+their original shift.}
 \item{\code{"distribution"}}{Histogram + density overlay of each climate
 column. For \code{discrete_lag} outputs the multiple lag columns are
 overlaid for comparison.}
-\item{\code{"corr_matrix"}}{Heatmap of Spearman correlations between all
-climate columns and the outcome. Especially informative when the
-input was produced with \code{temporal_strategy = "discrete_lag"}.}
+\item{\code{"corr_matrix"}}{Heatmap of pairwise Spearman correlations.
+Above 12 climate columns, the heatmap uses sparse axis labels and
+omits cell text.}
+\item{\code{"corr_rank"}}{Signed Spearman correlations with the outcome.
+For one lagged exposure, plots all estimable lags in day order and
+labels the strongest. Otherwise shows the strongest columns as bars.}
 \item{\code{"seasonal"}}{Monthly boxplots of the climate exposure and the
 outcome incidence, side-by-side, to reveal seasonal co-variation.}
 }
@@ -93,19 +104,29 @@ title.}
 
 \item{source}{Single character string or \code{NULL}. Data source attribution
 prepended to the plot caption. Default \code{NULL}.}
+
+\item{max_cols}{Positive integer limiting the number of plotted climate
+columns. With \code{NULL} (default), automatic selection shows up to four
+columns, one for scatter and eight for the matrix. Without ranking,
+time series, scatter and distributions show the first four when there
+are more than six. The ranking plot shows up to 12 bars or all lags.
+Use \code{Inf} to remove the limit. Single-exposure plots always use one.}
 }
 \value{
-A \code{ggplot2} object, a \code{patchwork} object (when multiple climate
-columns are supplied and \code{patchwork} is installed for the \code{"timeseries"}
-plot type), or a \code{plotly} object when \code{interactive = TRUE}. The input data
-are not modified; no \code{sus_meta} is returned.
+A \code{ggplot2} object, a \code{patchwork} object for stacked panels
+when \code{patchwork} is installed, or a \code{plotly} object when
+\code{interactive = TRUE}. The input data
+are not modified; no \code{sus_meta} is returned. With \code{climate_cols = "auto"}
+or \code{plot_type = "corr_rank"}, \code{attr(p, "climate_ranking")} contains all
+candidates, with \code{variable}, signed \code{rho} (NA if undefined) and pair count
+\code{n}. The ranking is exploratory and ignores temporal and spatial dependence.
 }
 \description{
 \code{sus_climate_plot_aggregate()} produces exploratory visualisations for the
-output of \code{\link[=sus_climate_aggregate]{sus_climate_aggregate()}}. Six complementary plot types cover the
+output of \code{\link[=sus_climate_aggregate]{sus_climate_aggregate()}}. Seven complementary plot types cover the
 full exploratory workflow before modelling: time-series overlay, scatter with
 smooth, cross-correlation (CCF), distribution, correlation matrix, and
-seasonal patterns. Modelling-specific plots (DLNM surfaces, residual
+seasonal patterns and a correlation ranking. Modelling-specific plots (DLNM surfaces, residual
 diagnostics, RR tables) are deliberately excluded to avoid duplication with
 the dedicated \verb{sus_mod_plot_*} family.
 
@@ -136,6 +157,11 @@ df_lag <- sus_climate_aggregate(
   lag_days          = c(7, 14, 21)
 )
 sus_climate_plot_aggregate(df_lag, plot_type = "corr_matrix", lang = "en")
+
+# Inspect all lags and plot the strongest association
+p <- sus_climate_plot_aggregate(df_lag, plot_type = "corr_rank")
+attr(p, "climate_ranking")
+sus_climate_plot_aggregate(df_lag, climate_cols = "auto", plot_type = "scatter")
 
 # Cross-correlation
 sus_climate_plot_aggregate(df_agg, plot_type = "ccf", max_lag = 21L)

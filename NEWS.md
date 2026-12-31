@@ -1,3 +1,17 @@
+# climasus4r (development version)
+
+* `sus_mod_dlnm()` accepts the output of every `temporal_strategy` of
+  `sus_climate_aggregate()`, not only `"distributed_lag"`. Strategies that give a single
+  exposure (e.g. `"moving_window"`) are fitted as an exposure-response curve without a lag
+  dimension; `lag_max` is then ignored with a warning.
+* `sus_data_plot_aggregate_ts()`: short y-axis titles with the outcome and the time unit
+  ("Casos por mês"), round breaks on the log scale (0, 1, 10, 100), whole numbers for counts,
+  months that no longer overlap, and the total of cases in the subtitle (it showed the number of
+  rows). Three or more plots use two columns. Annual trend of a mean or rate is its mean, not its sum.
+* Plots of maps, demographics and time series: numbers follow the language (1.000 in Portuguese and
+  Spanish). Maps have a white background. `sus_mod_plot_dlnm()` names the exposure of each
+  temporal strategy (e.g. "Precipitação (mm), total de 14 dias").
+
 # climasus4r 1.1.0
 
 ## Modelling functions: results change

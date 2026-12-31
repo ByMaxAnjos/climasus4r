@@ -79,7 +79,7 @@
           else if (span <= 70)   list("1 week",   fmt_day)
           else if (span <= 200)  list("1 month",  fmt_mon)
           else if (span <= 800)  list("3 months", fmt_mon)
-          else if (span <= 365 * 6)  list("1 year", fmt_year)
+          else if (span <= 366 * 12) list("1 year", fmt_year)
           else if (span <= 365 * 25) list("2 years", fmt_year)
           else list("5 years", fmt_year)
 
@@ -158,5 +158,85 @@
   )
   key <- sub("_lag[0-9]+$", "", col)
   if (!is.null(d[[key]])) return(unname(d[[key]][[lang]]))
+  strategy <- .plot_strategy_label(key, lang)
+  if (!is.null(strategy)) return(strategy)
   .dlnm_var_label(key)
+}
+
+# Label of a column created by a strategy of sus_climate_aggregate(), e.g.
+# "rainfall_mm_sum_w14" -> "Rainfall (mm), 14-day total"; NULL for other columns
+#' @keywords internal
+#' @noRd
+.plot_strategy_label <- function(col, lang) {
+  spec <- list(
+    "^(.+)_sum_w(\\d+)$" = c("\\1", pt = "total de \\2 dias", en = "\\2-day total", es = "total de \\2 d\u00EDas"),
+    "^(.+)_mean_w(\\d+)$" = c("\\1", pt = "m\u00E9dia de \\2 dias", en = "\\2-day mean", es = "media de \\2 d\u00EDas"),
+    "^off(\\d+)to(\\d+)_(.+)$" = c("\\3", pt = "\\1 a \\2 dias antes", en = "\\1 to \\2 days before", es = "\\1 a \\2 d\u00EDas antes"),
+    "^lag(\\d+)_(.+)$" = c("\\2", pt = "\\1 dias antes", en = "\\1 days before", es = "\\1 d\u00EDas antes"),
+    "^wwin(\\d+)_(.+)$" = c("\\2", pt = "ponderada em \\1 dias", en = "weighted over \\1 days", es = "ponderada en \\1 d\u00EDas"),
+    "^season_(.+)$" = c("\\1", pt = "esta\u00E7\u00E3o anterior", en = "previous season", es = "estaci\u00F3n anterior")
+  )
+  for (pattern in names(spec)) {
+    if (grepl(pattern, col)) {
+      base <- sub(pattern, spec[[pattern]][[1L]], col)
+      return(paste0(.plot_var_label(base, lang), ", ", sub(pattern, spec[[pattern]][[lang]], col)))
+    }
+  }
+  days <- c(pt = "Dias", en = "Days", es = "D\u00EDas")[[lang]]
+  within <- c(pt = "em", en = "in", es = "en")[[lang]]
+  pattern <- "^n(exc|cold)(\\d+)_(gt|lt)([^_]+)_(.+)$"
+  if (grepl(pattern, col)) {
+    sign <- if (sub(pattern, "\\3", col) == "gt") ">" else "<"
+    limit <- sub("p", ".", sub(pattern, "\\4", col))
+    return(sprintf("%s: %s %s %s (%s %s)", .plot_var_label(sub(pattern, "\\5", col), lang),
+                   tolower(days), sign, limit, within, sub(pattern, "\\2", col)))
+  }
+  pattern <- "^gdd_w(\\d+)tbase(.+)$"
+  if (grepl(pattern, col)) {
+    return(sprintf("%s (\u00B0C), base %s, %s %s",
+                   c(pt = "Graus-dia", en = "Degree-days", es = "Grados-d\u00EDa")[[lang]],
+                   sub(pattern, "\\2", col), sub(pattern, "\\1", col), tolower(days)))
+  }
+  NULL
+}
+
+#' Number labels in the convention of the language (1.234,5 in pt/es; 1,234.5 in en)
+#' @keywords internal
+#' @noRd
+.plot_num <- function(lang = "pt", ...) {
+  en <- identical(lang, "en")
+  scales::label_number(big.mark = if (en) "," else ".", decimal.mark = if (en) "." else ",", ...)
+}
+
+#' Breaks for counts: whole numbers when the axis spans at least two units
+#' @keywords internal
+#' @noRd
+.plot_count_breaks <- function(lims) {
+  b <- scales::breaks_extended(5)(lims)
+  if (diff(range(lims)) >= 2) b <- unique(round(b))
+  b
+}
+
+#' Round breaks (0, 1, 10, 100...) for data already transformed with log1p()
+#'
+#' Default breaks are even in log1p units and read as 6, 54, 402.
+#' @keywords internal
+#' @noRd
+.plot_log1p_breaks <- function(lims) {
+  top <- expm1(max(lims))
+  if (top < 3) return(log1p(scales::breaks_extended(4)(c(0, max(top, 0.1)))))
+  tens <- 10^(0:ceiling(log10(top)))
+  b <- if (top > 300) c(0, tens) else sort(c(0, tens, 3 * tens))
+  b <- log1p(b)
+  b[b >= min(lims) - 1e-9 & b <= max(lims) + 1e-9]
+}
+
+#' Breaks and labels of a count scale, linear or log1p-transformed
+#' @return List with `breaks` and `labels`, for any continuous scale.
+#' @keywords internal
+#' @noRd
+.plot_count_axis <- function(lang = "pt", log = FALSE) {
+  num <- .plot_num(lang)
+  if (!log) return(list(breaks = .plot_count_breaks, labels = num))
+  list(breaks = .plot_log1p_breaks, labels = function(x) num(round(expm1(x), 6)))
 }

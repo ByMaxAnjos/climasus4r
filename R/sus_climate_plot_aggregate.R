@@ -12,10 +12,10 @@ utils::globalVariables(c(
 #'
 #' @description
 #' `sus_climate_plot_aggregate()` produces exploratory visualisations for the
-#' output of [sus_climate_aggregate()]. Six complementary plot types cover the
+#' output of [sus_climate_aggregate()]. Seven complementary plot types cover the
 #' full exploratory workflow before modelling: time-series overlay, scatter with
 #' smooth, cross-correlation (CCF), distribution, correlation matrix, and
-#' seasonal patterns. Modelling-specific plots (DLNM surfaces, residual
+#' seasonal patterns and a correlation ranking. Modelling-specific plots (DLNM surfaces, residual
 #' diagnostics, RR tables) are deliberately excluded to avoid duplication with
 #' the dedicated `sus_mod_plot_*` family.
 #'
@@ -39,9 +39,15 @@ utils::globalVariables(c(
 #'   e.g. `"tair_dry_bulb_c"` or `c("lag7_tair_dry_bulb_c", "lag14_tair_dry_bulb_c")`.
 #'   If `NULL` (default) columns are detected automatically from the naming
 #'   conventions of [sus_climate_aggregate()] (`lag*`, `mvwin*`, `off*to*`,
-#'   `gdd*`, `*_lag*`, known INMET/indicator names, `spi_*`, `spei_*`);
-#'   errors if none is found or if a given name is missing. `"ccf"` and
-#'   (single-panel) `"scatter"` use only the first column.
+#'   `gdd*`, `*_lag*`, `*_mean_w*`, `*_sum_w*`, known INMET/indicator names,
+#'   `spi_*`, `spei_*`). Use `"auto"` to rank detected columns by absolute
+#'   Spearman correlation with the outcome, retaining the sign in the results.
+#'   Each correlation uses its own finite pairs across all rows. At least
+#'   three pairs and variation in both variables are required. Ties favour
+#'   more pairs, then input order. Errors if no columns are detected, a
+#'   requested name is missing or no correlation can be estimated in auto mode.
+#'   `"ccf"` and `"seasonal"` use the first column. Automatic scatter uses
+#'   the strongest column by default.
 #'
 #' @param plot_type Single character string. One of:
 #'   \describe{
@@ -57,13 +63,17 @@ utils::globalVariables(c(
 #'       `+max_lag` (in observations, i.e. days for daily data), computed for
 #'       the first climate column only. Highlights lags with significant
 #'       correlation (|r| > 2/sqrt(n)) in a contrasting colour. Useful for
-#'       identifying the optimal lag before modelling.}
+#'       exploring temporal associations. Lagged inputs already include
+#'       their original shift.}
 #'     \item{`"distribution"`}{Histogram + density overlay of each climate
 #'       column. For `discrete_lag` outputs the multiple lag columns are
 #'       overlaid for comparison.}
-#'     \item{`"corr_matrix"`}{Heatmap of Spearman correlations between all
-#'       climate columns and the outcome. Especially informative when the
-#'       input was produced with `temporal_strategy = "discrete_lag"`.}
+#'     \item{`"corr_matrix"`}{Heatmap of pairwise Spearman correlations.
+#'       Above 12 climate columns, the heatmap uses sparse axis labels and
+#'       omits cell text.}
+#'     \item{`"corr_rank"`}{Signed Spearman correlations with the outcome.
+#'       For one lagged exposure, plots all estimable lags in day order and
+#'       labels the strongest. Otherwise shows the strongest columns as bars.}
 #'     \item{`"seasonal"`}{Monthly boxplots of the climate exposure and the
 #'       outcome incidence, side-by-side, to reveal seasonal co-variation.}
 #'   }
@@ -98,10 +108,20 @@ utils::globalVariables(c(
 #' @param source Single character string or `NULL`. Data source attribution
 #'   prepended to the plot caption. Default `NULL`.
 #'
-#' @return A `ggplot2` object, a `patchwork` object (when multiple climate
-#'   columns are supplied and `patchwork` is installed for the `"timeseries"`
-#'   plot type), or a `plotly` object when `interactive = TRUE`. The input data
-#'   are not modified; no `sus_meta` is returned.
+#' @param max_cols Positive integer limiting the number of plotted climate
+#'   columns. With `NULL` (default), automatic selection shows up to four
+#'   columns, one for scatter and eight for the matrix. Without ranking,
+#'   time series, scatter and distributions show the first four when there
+#'   are more than six. The ranking plot shows up to 12 bars or all lags.
+#'   Use `Inf` to remove the limit. Single-exposure plots always use one.
+#'
+#' @return A `ggplot2` object, a `patchwork` object for stacked panels
+#'   when `patchwork` is installed, or a `plotly` object when
+#'   `interactive = TRUE`. The input data
+#'   are not modified; no `sus_meta` is returned. With `climate_cols = "auto"`
+#'   or `plot_type = "corr_rank"`, `attr(p, "climate_ranking")` contains all
+#'   candidates, with `variable`, signed `rho` (NA if undefined) and pair count
+#'   `n`. The ranking is exploratory and ignores temporal and spatial dependence.
 #'
 #' @seealso [sus_climate_aggregate()], [sus_climate_plot_fill()],
 #'   [sus_climate_plot_heatwaves()], [sus_mod_plot_dlnm()]
@@ -128,6 +148,11 @@ utils::globalVariables(c(
 #'   lag_days          = c(7, 14, 21)
 #' )
 #' sus_climate_plot_aggregate(df_lag, plot_type = "corr_matrix", lang = "en")
+#'
+#' # Inspect all lags and plot the strongest association
+#' p <- sus_climate_plot_aggregate(df_lag, plot_type = "corr_rank")
+#' attr(p, "climate_ranking")
+#' sus_climate_plot_aggregate(df_lag, climate_cols = "auto", plot_type = "scatter")
 #'
 #' # Cross-correlation
 #' sus_climate_plot_aggregate(df_agg, plot_type = "ccf", max_lag = 21L)
@@ -159,7 +184,8 @@ sus_climate_plot_aggregate <- function(
     lang          = "pt",
     verbose       = TRUE,
     title         = NULL,
-    source        = NULL) {
+    source        = NULL,
+    max_cols      = NULL) {
 
   # \u2500\u2500 1. Validate language \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
   if (!is.character(lang) || length(lang) != 1 || !lang %in% c("pt", "en", "es")) {
@@ -168,7 +194,7 @@ sus_climate_plot_aggregate <- function(
   lbl <- .cpa_labels[[lang]]
 
   valid_types <- c("timeseries", "scatter", "ccf",
-                   "distribution", "corr_matrix", "seasonal")
+                   "distribution", "corr_matrix", "corr_rank", "seasonal")
   if (length(plot_type) != 1 || !plot_type %in% valid_types) {
     cli::cli_abort(c(
       "{.arg plot_type} must be one of: {.val {valid_types}}.",
@@ -193,7 +219,8 @@ sus_climate_plot_aggregate <- function(
   df$date <- as.Date(df$date)
 
   # \u2500\u2500 3. Auto-detect columns \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
-  if (is.null(climate_cols)) {
+  auto <- identical(climate_cols, "auto")
+  if (is.null(climate_cols) || auto) {
     climate_cols <- .cpa_detect_climate_cols(df)
     if (length(climate_cols) == 0) {
       cli::cli_abort(c(
@@ -202,6 +229,10 @@ sus_climate_plot_aggregate <- function(
       ))
     }
   } else {
+    if (!is.character(climate_cols) || !length(climate_cols) || anyNA(climate_cols)) {
+      cli::cli_abort("{.arg climate_cols} must contain climate column names.")
+    }
+    climate_cols <- unique(climate_cols)
     missing_c <- setdiff(climate_cols, names(df))
     if (length(missing_c) > 0) {
       cli::cli_abort("Climate column(s) not found: {.val {missing_c}}.")
@@ -217,17 +248,58 @@ sus_climate_plot_aggregate <- function(
       ))
     }
   } else {
+    if (!is.character(outcome_col) || length(outcome_col) != 1L || is.na(outcome_col)) {
+      cli::cli_abort("{.arg outcome_col} must be a single column name.")
+    }
     if (!outcome_col %in% names(df)) {
       cli::cli_abort("Outcome column {.val {outcome_col}} not found in {.arg df}.")
     }
   }
 
+  if (!is.null(max_cols) && (!is.numeric(max_cols) || length(max_cols) != 1L ||
+      is.na(max_cols) || max_cols < 1 || max_cols != floor(max_cols))) {
+    cli::cli_abort("{.arg max_cols} must be a positive integer or Inf.")
+  }
+  if (outcome_col %in% climate_cols) {
+    cli::cli_abort("{.arg outcome_col} must be distinct from {.arg climate_cols}.")
+  }
+  ranking <- NULL
+  total <- length(climate_cols)
+  if (auto || plot_type == "corr_rank") {
+    ranking <- .cpa_rank(df, climate_cols, outcome_col)
+    climate_cols <- ranking$variable[is.finite(ranking$rho)]
+    if (!length(climate_cols)) {
+      cli::cli_abort("No estimable Spearman correlation. Each column needs at least three finite pairs with variation in both variables.")
+    }
+  }
+  if (plot_type %in% c("ccf", "seasonal")) {
+    max_cols <- 1L
+  } else if (is.null(max_cols)) {
+    max_cols <- switch(plot_type,
+      corr_rank = if (!is.null(.cpa_lags(climate_cols))) Inf else 12L,
+      corr_matrix = if (auto) 8L else Inf,
+      scatter = if (auto) 1L else if (total > 6L) 4L else Inf,
+      if (auto || total > 6L) 4L else Inf
+    )
+  }
+  climate_cols <- utils::head(climate_cols, min(max_cols, length(climate_cols)))
+  if (auto && !plot_type %in% c("corr_rank", "corr_matrix")) {
+    for (col in c(outcome_col, climate_cols)) {
+      df[[col]][!is.finite(df[[col]])] <- NA
+    }
+  }
   if (verbose) {
     cli::cli_h1(paste(lbl$title, "-", .cpa_type_label(plot_type, lang)))
     cli::cli_alert_info(paste0(
       lbl$n_rows, ": ", nrow(df), " | ",
       lbl$outcome_lbl, ": ", outcome_col, " | ",
-      lbl$climate_lbl, ": ", paste(climate_cols, collapse = ", ")))
+      lbl$climate_lbl, " (", length(climate_cols), "/", total, "): ",
+      paste(utils::head(climate_cols, 6L), collapse = ", "),
+      if (length(climate_cols) > 6L) " ..."))
+    if (!is.null(ranking)) {
+      cli::cli_alert_info(paste0(ranking$variable[1], " | Spearman = ",
+        sprintf("%+.3f", ranking$rho[1]), " | n = ", ranking$n[1]))
+    }
   }
 
   # \u2500\u2500 4. Dispatch to plot function \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
@@ -235,19 +307,21 @@ sus_climate_plot_aggregate <- function(
     timeseries   = .cpa_timeseries(df, climate_cols, outcome_col, lbl,
                                    title, source, interactive),
     scatter      = .cpa_scatter(df, climate_cols, outcome_col,
-                                smooth_method, alpha, lbl, title, source),
+                                smooth_method, alpha, lbl, title, source, interactive),
     ccf          = .cpa_ccf(df, climate_cols, outcome_col,
                             max_lag, alpha, lbl, title, source),
     distribution = .cpa_distribution(df, climate_cols, lbl, title, source),
     corr_matrix  = .cpa_corr_matrix(df, climate_cols, outcome_col, lbl,
                                     title, source),
+    corr_rank    = .cpa_corr_rank(ranking, climate_cols, outcome_col, lbl,
+                                  title, source),
     seasonal     = .cpa_seasonal(df, climate_cols, outcome_col, lbl,
-                                 title, source)
+                                 title, source, interactive)
   )
 
   # \u2500\u2500 5. Interactive conversion (non-timeseries: light ggplotly) \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
   # timeseries builds native plotly with proper dual-axis; others use ggplotly
-  if (interactive && plot_type != "timeseries") {
+  if (interactive && plot_type != "timeseries" && plot_type != "seasonal") {
     rlang::check_installed("plotly",
       reason = "for interactive climate aggregate plots")
     if (inherits(p, "gg")) {
@@ -255,6 +329,7 @@ sus_climate_plot_aggregate <- function(
     }
   }
 
+  if (!is.null(ranking)) attr(p, "climate_ranking") <- ranking
   if (verbose) {
     cli::cli_alert_success(lbl$done)
   }
@@ -276,26 +351,25 @@ sus_climate_plot_aggregate <- function(
     "^lag\\d+_",                             # discrete_lag: lag7_tair_dry_bulb_c
     "^mvwin\\d+_",                           # moving_window: mvwin14_tair_dry_bulb_c
     "^off\\d+to\\d+_",                       # offset_window: off7to14_tair_dry_bulb_c
-    "^gdd(_w)?\\d+",                         # degree_days: gdd_w21tbase11
+    "^gdd",                                  # degree_days: gdd_w21tbase11
+    "_(mean|sum)_w\\d+$",                    # moving_window: rainfall_mm_sum_w7
     "^(wwin\\d+|season)_",                   # weighted_window, seasonal
     "^[np](exc|cold)\\d+_",                  # threshold / cold wave exceedance
     "_lag\\d+$",                             # distributed_lag: tair_dry_bulb_c_lag0
-    "^(tair|patm|rh_|dew_|rainfall|ws_|wd_|sr_|cdd|hdd|wbgt|hi_|utci|pet|thi|diurnal|vapor)",
+    "^(tair|patm|rh_|dew_|rainfall|ws_|wd_|sr_|cdd|hdd|wbgt|hi_|utci|pet|thi|diurnal|vapor|wcet_|wct_|et_c$)",
     "^(spi_|spei_|pdsi|smvi|chirps|era5|cams|ghap|merra2|fires|prodes)"
   )
 
-  is_climate <- vapply(candidate, function(col) {
-    any(vapply(climate_rx, function(rx) grepl(rx, col), logical(1)))
-  }, logical(1))
-
-  candidate[is_climate]
+  detected <- grep(paste(climate_rx, collapse = "|"), candidate, value = TRUE)
+  detected[vapply(detected, function(col) is.numeric(df[[col]]), logical(1))]
 }
 
 #' @keywords internal
 #' @noRd
 .cpa_detect_outcome_col <- function(df, climate_cols) {
   meta_cols  <- c("date", "code_muni", "code_muni_7", "name_muni",
-                  "code_state", "abbrev_state", "geom", "geometry")
+                  "code_state", "abbrev_state", "geom", "geometry",
+                  "region", "UF", "latitude", "longitude", "altitude")
   candidate  <- setdiff(names(df), c(meta_cols, climate_cols))
   int_cols   <- candidate[vapply(candidate, function(col) {
     is.integer(df[[col]]) || is.numeric(df[[col]])
@@ -316,19 +390,22 @@ sus_climate_plot_aggregate <- function(
 #' @noRd
 .cpa_type_label <- function(plot_type, lang) {
   labels <- list(
-    pt = c(timeseries   = "S\u00e9rie Temporal",
+    pt = c(corr_rank    = "Correla\u00e7\u00e3o com o desfecho",
+           timeseries   = "S\u00e9rie Temporal",
            scatter      = "Dispers\u00e3o",
            ccf          = "Correla\u00e7\u00e3o Cruzada",
            distribution = "Distribui\u00e7\u00e3o",
            corr_matrix  = "Matriz de Correla\u00e7\u00e3o",
            seasonal     = "Padr\u00e3o Sazonal"),
-    en = c(timeseries   = "Time Series",
+    en = c(corr_rank    = "Correlation with outcome",
+           timeseries   = "Time Series",
            scatter      = "Scatter",
            ccf          = "Cross-Correlation",
            distribution = "Distribution",
            corr_matrix  = "Correlation Matrix",
            seasonal     = "Seasonal Pattern"),
-    es = c(timeseries   = "Serie Temporal",
+    es = c(corr_rank    = "Correlaci\u00f3n con el desenlace",
+           timeseries   = "Serie Temporal",
            scatter      = "Dispersi\u00f3n",
            ccf          = "Correlaci\u00f3n Cruzada",
            distribution = "Distribuci\u00f3n",
@@ -344,6 +421,7 @@ sus_climate_plot_aggregate <- function(
 #' @keywords internal
 #' @noRd
 .cpa_unit_label <- function(col) {
+  col <- sub("(_lag|_mean_w|_sum_w)\\d+$", "", col)
   if (grepl("_c$",       col)) return(" (\u00b0C)")
   if (grepl("_mb$",      col)) return(" (mb)")
   if (grepl("_mm$",      col)) return(" (mm)")
@@ -646,7 +724,7 @@ sus_climate_plot_aggregate <- function(
 #' @keywords internal
 #' @noRd
 .cpa_scatter <- function(df, climate_cols, outcome_col, smooth_method, alpha,
-                          lbl, title = NULL, source = NULL) {
+                          lbl, title = NULL, source = NULL, interactive = FALSE) {
   base_cap    <- paste0("smooth = ", smooth_method,
                         " \u2022 climasus4r \u2022 sus_climate_plot_aggregate()")
   caption_str <- .cpa_caption(base_cap, source)
@@ -690,7 +768,7 @@ sus_climate_plot_aggregate <- function(
     }))
     long <- long[!is.na(long$x_val) & !is.na(long$y_val), ]
 
-    if (requireNamespace("patchwork", quietly = TRUE)) {
+    if (!interactive && requireNamespace("patchwork", quietly = TRUE)) {
       panels <- lapply(climate_cols, function(cc) {
         sub_df  <- long[long$col_name == cc, ]
         unit_cc <- .cpa_unit_label(cc)
@@ -862,16 +940,85 @@ sus_climate_plot_aggregate <- function(
 
 # \u2500\u2500 Internal: corr_matrix \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
 
-#' @keywords internal
-#' @noRd
+.cpa_rank <- function(df, climate_cols, outcome_col) {
+  y <- df[[outcome_col]]
+  if (!is.numeric(y)) cli::cli_abort("{.arg outcome_col} must be numeric.")
+  valid_y <- is.finite(y)
+  results <- lapply(climate_cols, function(col) {
+    x <- df[[col]]
+    if (!is.numeric(x)) return(data.frame(variable = col, rho = NA_real_, n = 0L))
+    keep <- valid_y & is.finite(x)
+    n <- sum(keep)
+    rho <- NA_real_
+    if (n >= 3L && diff(range(x[keep])) > 0 && diff(range(y[keep])) > 0) {
+      rho <- stats::cor(x[keep], y[keep], method = "spearman")
+    }
+    data.frame(variable = col, rho = rho, n = n)
+  })
+  ranking <- do.call(rbind, results)
+  # Equivalent correlations can differ by a few rounding units across sample sizes.
+  strength <- round(abs(ranking$rho), 14L)
+  ranking <- ranking[order(-strength, -ranking$n), ]
+  rownames(ranking) <- NULL
+  ranking
+}
+
+# Both lag conventions can occur alongside the same-day exposure.
+.cpa_lags <- function(cols) {
+  prefix <- grepl("^lag\\d+_", cols)
+  suffix <- grepl("_lag\\d+$", cols)
+  base <- sub("^lag\\d+_", "", sub("_lag\\d+$", "", cols))
+  lag <- integer(length(cols))
+  lag[prefix] <- as.integer(sub("^lag(\\d+)_.*", "\\1", cols[prefix]))
+  lag[suffix] <- as.integer(sub(".*_lag(\\d+)$", "\\1", cols[suffix]))
+  if (!any(prefix | suffix) || length(unique(base)) != 1L) return(NULL)
+  data.frame(base = base, lag = lag)
+}
+
+.cpa_corr_rank <- function(ranking, climate_cols, outcome_col, lbl,
+                           title = NULL, source = NULL) {
+  shown <- ranking[match(climate_cols, ranking$variable), ]
+  best <- shown[1, ]
+  subtitle <- paste0(best$variable, " | Spearman = ", sprintf("%+.3f", best$rho),
+                     " | n = ", best$n)
+  lags <- .cpa_lags(climate_cols)
+  if (!is.null(lags)) {
+    shown$lag_val <- lags$lag
+    # The same-day column and lag 0 can represent the same exposure.
+    shown <- shown[!duplicated(shown$lag_val), ]
+    shown <- shown[order(shown$lag_val), ]
+    p <- ggplot2::ggplot(shown, ggplot2::aes(x = .data$lag_val, y = .data$rho)) +
+      ggplot2::geom_hline(yintercept = 0, color = .CPA_PAL["neutral"]) +
+      ggplot2::geom_line(color = .CPA_PAL["primary"], linewidth = 0.8) +
+      ggplot2::geom_point(color = .CPA_PAL["primary"], size = 1.8) +
+      ggplot2::geom_point(data = shown[shown$variable == best$variable, ],
+                          color = .CPA_PAL["secondary"], size = 3.5) +
+      ggplot2::scale_x_continuous(breaks = scales::breaks_pretty(n = 8)) +
+      ggplot2::labs(x = lbl$lag_lbl, y = lbl$spearman_lbl)
+  } else {
+    shown$variable <- factor(shown$variable, levels = rev(climate_cols))
+    p <- ggplot2::ggplot(shown, ggplot2::aes(x = .data$rho, y = .data$variable)) +
+      ggplot2::geom_col(ggplot2::aes(fill = .data$rho < 0), show.legend = FALSE) +
+      ggplot2::scale_fill_manual(values = c("FALSE" = .CPA_PAL[["primary"]],
+                                            "TRUE" = .CPA_PAL[["secondary"]])) +
+      ggplot2::labs(x = lbl$spearman_lbl, y = NULL)
+  }
+  p + ggplot2::labs(
+    title = title %||% paste(.cpa_type_label("corr_rank", lbl$lang), outcome_col),
+    subtitle = subtitle,
+    caption = .cpa_caption("climasus4r \u2022 sus_climate_plot_aggregate()", source)
+  ) + .cpa_theme()
+}
+
 .cpa_corr_matrix <- function(df, climate_cols, outcome_col, lbl,
                               title = NULL, source = NULL) {
   cols_all <- c(climate_cols, outcome_col)
-  mat_data <- df[, cols_all, drop = FALSE]
-  mat_data <- mat_data[stats::complete.cases(mat_data), ]
-  n_cases  <- nrow(mat_data)
-
-  cor_mat <- stats::cor(mat_data, method = "spearman")
+  mat_data <- do.call(cbind, stats::setNames(lapply(cols_all, function(col) df[[col]]), cols_all))
+  if (!is.numeric(mat_data)) cli::cli_abort("Correlation columns must be numeric.")
+  mat_data[!is.finite(mat_data)] <- NA_real_
+  n_pairs <- crossprod(!is.na(mat_data))
+  cor_mat <- stats::cor(mat_data, method = "spearman", use = "pairwise.complete.obs")
+  cor_mat[n_pairs < 3L] <- NA_real_
 
   cor_df <- as.data.frame(as.table(cor_mat))
   names(cor_df) <- c("var1", "var2", "corr")
@@ -879,7 +1026,9 @@ sus_climate_plot_aggregate <- function(
   cor_df$var1 <- factor(cor_df$var1, levels = cols_all)
   cor_df$var2 <- factor(cor_df$var2, levels = rev(cols_all))
 
-  base_cap    <- paste0("Spearman | n = ", n_cases, " complete cases",
+  counts <- if (min(n_pairs) == max(n_pairs)) min(n_pairs) else
+    paste(range(n_pairs), collapse = "\u2013")
+  base_cap    <- paste0("Spearman | n = ", counts,
                         " \u2022 climasus4r \u2022 sus_climate_plot_aggregate()")
   caption_str <- .cpa_caption(base_cap, source)
   title_str   <- if (!is.null(title)) title else lbl$corr_title
@@ -887,12 +1036,6 @@ sus_climate_plot_aggregate <- function(
   p <- ggplot2::ggplot(cor_df, ggplot2::aes(x = .data$var1, y = .data$var2,
                                               fill = .data$corr)) +
     ggplot2::geom_tile(color = "white", linewidth = 0.5) +
-    ggplot2::geom_text(
-      ggplot2::aes(label = sprintf("%.2f", .data$corr),
-                   color = abs(.data$corr) > 0.6),
-      size = 3.5, fontface = "bold", show.legend = FALSE) +
-    ggplot2::scale_color_manual(
-      values = c("TRUE" = "white", "FALSE" = "#2C2C2A"), guide = "none") +
     ggplot2::scale_fill_gradient2(
       low      = .CPA_PAL["secondary"],
       mid      = "white",
@@ -913,7 +1056,17 @@ sus_climate_plot_aggregate <- function(
       axis.text.x = ggplot2::element_text(angle = 35, hjust = 1, size = 9),
       axis.text.y = ggplot2::element_text(size = 9)
     )
-  p
+  if (length(climate_cols) > 12L) {
+    ticks <- unique(round(seq(1, length(climate_cols), length.out = 7)))
+    breaks <- c(climate_cols[ticks], outcome_col)
+    return(p + ggplot2::scale_x_discrete(breaks = breaks) +
+             ggplot2::scale_y_discrete(breaks = breaks))
+  }
+  p + ggplot2::geom_text(
+    ggplot2::aes(label = sprintf("%.2f", .data$corr), color = abs(.data$corr) > 0.6),
+    size = 3.5, fontface = "bold", show.legend = FALSE, na.rm = TRUE) +
+    ggplot2::scale_color_manual(
+      values = c("TRUE" = "white", "FALSE" = "#2C2C2A"), guide = "none")
 }
 
 
@@ -922,7 +1075,7 @@ sus_climate_plot_aggregate <- function(
 #' @keywords internal
 #' @noRd
 .cpa_seasonal <- function(df, climate_cols, outcome_col, lbl,
-                           title = NULL, source = NULL) {
+                           title = NULL, source = NULL, interactive = FALSE) {
   col    <- climate_cols[1]
   mo_lbl <- switch(lbl$lang %||% "pt",
     pt = c("Jan","Fev","Mar","Abr","Mai","Jun",
@@ -967,6 +1120,11 @@ sus_climate_plot_aggregate <- function(
                   caption = caption_str) +
     .cpa_theme()
 
+  if (interactive) {
+    rlang::check_installed("plotly", reason = "for interactive seasonal plots")
+    return(plotly::subplot(plotly::ggplotly(p_clim), plotly::ggplotly(p_out),
+                           nrows = 2, shareX = TRUE, titleY = TRUE))
+  }
   if (requireNamespace("patchwork", quietly = TRUE)) {
     patchwork::wrap_plots(p_clim, p_out, ncol = 1)
   } else {

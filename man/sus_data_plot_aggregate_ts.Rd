@@ -50,7 +50,7 @@ equivalents.}
 
 \item{plot_type}{Character scalar or vector, one or more of \code{"epidemic"},
 \code{"seasonal"}, \code{"heatmap"}, \code{"trend"}, e.g. \code{c("epidemic", "trend")}. When multiple types are supplied, plots are
-assembled with \link[patchwork:patchwork-package]{patchwork::patchwork} (one per row). Default: \code{"epidemic"}.}
+assembled with \link[patchwork:patchwork-package]{patchwork::patchwork} (one column for two plots, two columns for more). Default: \code{"epidemic"}.}
 
 \item{smooth_method}{Character. Smoothing method for the \code{"epidemic"} plot:
 \code{"loess"} (default), \code{"gam"}, or \code{"lm"}.}
@@ -70,7 +70,7 @@ Default \code{TRUE}.}
 \item{title}{Character. Plot title. Auto-generated if \code{NULL}.}
 
 \item{subtitle}{Character. Plot subtitle. \code{NULL} auto-generates one from
-row count, outcome column name and date range.}
+the total of the outcome and the date range.}
 
 \item{caption}{Character. Figure caption. \code{NULL} uses the DATASUS source
 string for the selected language.}
@@ -122,8 +122,9 @@ be returned with \code{interactive = TRUE}.
 }
 \section{Supported systems}{
 
-Automatically adapts y-axis labels and titles to SINAN, SIM, SIH, SINASC,
-SIA, and CNES via outcome column auto-detection.
+Automatically adapts the y-axis label to SINAN, SIM, SIH, SINASC, SIA, and CNES
+via outcome column auto-detection, with the time unit of \code{\link[=sus_data_aggregate]{sus_data_aggregate()}}
+(e.g. "Cases per month").
 }
 
 \examples{

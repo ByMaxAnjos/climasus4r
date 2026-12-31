@@ -24,11 +24,10 @@ sus_mod_dlnm(
 }
 \arguments{
 \item{df}{A \code{climasus_df} (Arrow-backed inputs are collected) at stage
-\code{"climate"}, normally with type \code{"distributed_lag"}, produced by
-\code{sus_climate_aggregate(temporal_strategy = "distributed_lag")}. A plain
-tibble, or a stage other than \code{"climate"}, errors; a type other than
-\code{"distributed_lag"} only warns. Must contain a \code{date} column, the outcome
-column, and the lag columns \verb{\{climate_col\}_lag0}, ..., \verb{\{climate_col\}_lag\{L\}}.
+\code{"climate"}, produced by \code{\link[=sus_climate_aggregate]{sus_climate_aggregate()}} with any
+\code{temporal_strategy}. A plain tibble, or a stage other than \code{"climate"},
+errors. Must contain a \code{date} column, the outcome column and the exposure
+column(s) created by the strategy.
 Geometry (sf) is dropped. Rows are aggregated by \code{date} (outcome summed,
 exposure and covariates averaged across municipalities), so multi-city
 input is modelled as one pooled series.}
@@ -38,16 +37,18 @@ input is modelled as one pooled series.}
 absent.}
 
 \item{climate_col}{Character scalar or \code{NULL}. Base name of the exposure
-without the \verb{_lagN} suffix (e.g. \code{"tair_dry_bulb_c"}). \code{NULL} (default)
-auto-detects among the \verb{*_lagN} columns, preferring (in order) air
-temperature, rainfall, humidity and other known variables, else the first
-one found. Errors if no \verb{\{climate_col\}_lagN} column exists.}
+(e.g. \code{"tair_dry_bulb_c"}), from which the column of the strategy is found
+(e.g. \code{"rainfall_mm"} uses \code{rainfall_mm_sum_w14}), or the full name of that
+column, needed when there are several (e.g. \code{"lag7_rainfall_mm"}). \code{NULL}
+(default) auto-detects, preferring (in order) air temperature, rainfall,
+humidity and other known variables. Errors if no column is found.}
 
 \item{lag_max}{Non-negative integer scalar or \code{NULL}. Maximum lag of the
 crossbasis (lags \code{0:lag_max} are used), e.g. \code{21}. \code{NULL} (default) uses
 the highest \code{N} among the \verb{\{climate_col\}_lagN} columns. A value smaller than
 the available maximum truncates the lags; a larger one errors (missing
-columns). At least \code{lag_max + 10} complete days are required.}
+columns). At least \code{lag_max + 10} complete days are required. Ignored, with
+a warning, when the strategy gives a single exposure.}
 
 \item{covariates}{Character vector or \code{NULL} (default). Names of extra
 columns in \code{df} added linearly to the GLM, e.g.
@@ -137,8 +138,8 @@ history entry.
 \description{
 Fits a Distributed Lag Non-linear Model (DLNM) to quantify the association
 between a climate exposure and a daily health outcome count. The function
-accepts a \code{climasus_df} at stage \code{"climate"} / type \code{"distributed_lag"}
-produced by \code{sus_climate_aggregate(temporal_strategy = "distributed_lag")},
+accepts a \code{climasus_df} at stage \code{"climate"} produced by
+\code{\link[=sus_climate_aggregate]{sus_climate_aggregate()}} (see \strong{Temporal strategies}),
 constructs the bidimensional \code{crossbasis}, fits a GLM, and returns a
 \code{climasus_dlnm} object with the fitted model, pre-computed \code{crosspred},
 exposure-response and lag-response tables, and diagnostic statistics.
@@ -206,6 +207,23 @@ trends and seasonality that confound the climate-health association
 \item \code{dof_per_year = 8}: Arboviral diseases; sub-seasonal variation.
 \item \code{ns_df = NULL} with \code{dof_per_year = 0}: suppress time control
 (use only when exposure is already an anomaly from climatology).
+}
+}
+
+\section{Temporal strategies}{
+
+\itemize{
+\item \strong{\code{"distributed_lag"}} (recommended): the full DLNM, exposure by lag.
+\code{"discrete_lag"} with every lag from 0 to L (e.g. \code{lag_days = 0:14}) is
+treated the same way.
+\item \strong{All the others} (\code{"exact"}, \code{"moving_window"}, \code{"offset_window"},
+\code{"weighted_window"}, \code{"seasonal"}, \code{"degree_days"}, \code{"threshold_exceedance"},
+\code{"cold_wave_exceedance"}, one lag of \code{"discrete_lag"}) give a single exposure
+per date. The model is then an exposure-response curve \strong{without a lag
+dimension}: \code{lag_max} and \code{arglag} are ignored, and the RR is that of the
+summarised exposure (e.g. mm accumulated in the window), not comparable to
+the cumulative RR of a DLNM. The plots \code{"lag"}, \code{"surface"}, \code{"contour"} and
+\code{"slice"} do not apply.
 }
 }
 

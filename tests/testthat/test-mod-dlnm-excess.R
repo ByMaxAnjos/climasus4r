@@ -59,6 +59,90 @@ test_that("dispersion is the Pearson one used in the standard errors", {
   expect_equal(f$diagnostics$disp_ratio, summary(f$model)$dispersion, tolerance = 1e-3)
 })
 
+# every strategy of sus_climate_aggregate() can be modelled
+strategy_data <- function(strategy, ...) {
+  set.seed(8)
+  day <- seq(as.Date("2019-01-01"), as.Date("2021-12-31"), 1)
+  meta <- function(d, stage) structure(tibble::as_tibble(d),
+    class = c("climasus_df", "tbl_df", "tbl", "data.frame"),
+    sus_meta = list(system = "SINAN", stage = stage, type = "agg", history = character(),
+                    temporal = list(start = min(d$date), end = max(d$date), unit = "day")))
+  clim <- meta(data.frame(code_muni = "110020", date = day,
+    rainfall_mm = stats::rgamma(length(day), 1, 0.2),
+    tair_dry_bulb_c = 26 + 4 * sin(2 * pi * seq_along(day) / 365) + stats::rnorm(length(day), 0, 2)),
+    "climate")
+  health <- day[day >= as.Date("2020-01-01")]
+  health <- meta(data.frame(code_muni = "110020", date = health,
+                            n_casos = stats::rpois(length(health), 5)), "spatial")
+  quiet(sus_climate_aggregate(health, clim, temporal_strategy = strategy,
+                              climate_region = "tropical", verbose = FALSE, ...))
+}
+
+test_that("each strategy with one exposure is fitted on its own column", {
+  skip_if_not_installed("dlnm")
+  rain <- "rainfall_mm"; tair <- "tair_dry_bulb_c"
+  cases <- list(
+    list(list("exact"), rain, "rainfall_mm"),
+    list(list("discrete_lag", lag_days = 7), rain, "lag7_rainfall_mm"),
+    list(list("moving_window", window_days = 14), rain, "rainfall_mm_sum_w14"),
+    list(list("moving_window", window_days = 14), tair, "tair_dry_bulb_c_mean_w14"),
+    list(list("offset_window", offset_days = c(7, 14)), rain, "off7to14_rainfall_mm"),
+    list(list("weighted_window", window_days = 14), rain, "wwin14_rainfall_mm"),
+    list(list("seasonal"), rain, "season_rainfall_mm"),
+    list(list("degree_days", window_days = 14), tair, "gdd_w14tbase20"),
+    list(list("threshold_exceedance", window_days = 30, threshold_value = 28), tair,
+         "nexc30_gt28_tair_dry_bulb_c"),
+    list(list("cold_wave_exceedance", window_days = 30, threshold_value = 24), tair,
+         "ncold30_lt24_tair_dry_bulb_c")
+  )
+  for (case in cases) {
+    d <- do.call(strategy_data, case[[1]])
+    f <- quiet(sus_mod_dlnm(d, "n_casos", case[[2]], argvar = list(fun = "lin"), verbose = FALSE))
+    expect_identical(f$meta$climate_col, case[[3]])
+    expect_equal(f$meta$lag_max, 0)
+    # the same number as a plain GLM on that column
+    x <- d[[case[[3]]]]
+    ref <- stats::glm(d$n_casos ~ x + splines::ns(as.integer(d$date), df = f$meta$ns_df),
+                      family = stats::quasipoisson())
+    cb <- grep("^cb", names(stats::coef(f$model)))
+    expect_equal(unname(stats::coef(f$model)[cb]), unname(stats::coef(ref)["x"]), tolerance = 1e-6)
+  }
+})
+
+test_that("discrete_lag with all lags is the DLNM; with some, one must be chosen", {
+  skip_if_not_installed("dlnm")
+  fit <- function(d, ...) quiet(sus_mod_dlnm(d, "n_casos", verbose = FALSE, ...))
+  full <- fit(strategy_data("discrete_lag", lag_days = 0:10), climate_col = "rainfall_mm")
+  dl <- fit(strategy_data("distributed_lag", lag_days = 10), climate_col = "rainfall_mm")
+  expect_equal(full$models$rr, dl$models$rr)
+  expect_equal(full$meta$lag_max, 10)
+  some <- strategy_data("discrete_lag", lag_days = c(0, 7, 14))
+  expect_error(fit(some, climate_col = "rainfall_mm", lang = "en"), "more than one")
+  expect_identical(fit(some, climate_col = "lag7_rainfall_mm")$meta$climate_col, "lag7_rainfall_mm")
+})
+
+test_that("a single exposure warns about lag_max and works downstream", {
+  skip_if_not_installed("dlnm")
+  d <- strategy_data("moving_window", window_days = 14)
+  w <- warnings_of(f <- sus_mod_dlnm(d, "n_casos", "rainfall_mm", lag_max = 84, lang = "en",
+                                     verbose = FALSE))
+  expect_true(any(grepl("ignored", w)))
+  for (type in c("overall", "distribution", "series")) {
+    expect_no_error(quiet(sus_mod_plot_dlnm(f, type = type)))
+  }
+  for (type in c("lag", "surface", "contour", "slice")) {
+    expect_error(sus_mod_plot_dlnm(f, type = type, lang = "en"), "does not apply")
+  }
+  expect_no_error(quiet(sus_mod_plot_dlnm(f, output_type = "table")))
+  expect_no_error(quiet(sus_mod_af(f, verbose = FALSE)))
+  expect_no_error(quiet(print(f)))
+  expect_no_error(quiet(sus_mod_dlnm(d, "n_casos", verbose = TRUE)))
+  expect_error(quiet(sus_mod_dlnm(d, "n_casos", "nada", lang = "en", verbose = FALSE)), "No exposure")
+  hot <- strategy_data("threshold_exceedance", window_days = 7, threshold_value = 33)
+  expect_error(quiet(sus_mod_dlnm(hot, "n_casos", "tair_dry_bulb_c", lang = "en", verbose = FALSE)),
+               "few distinct")
+})
+
 test_that("a categorical covariate is an error, not a silent NA", {
   skip_if_not_installed("dlnm")
   d <- dlnm_data()

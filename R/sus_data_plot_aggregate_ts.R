@@ -88,50 +88,60 @@ utils::globalVariables(c(
     en = "Materialising Arrow dataset...",
     es = "Materializando dataset Arrow..."
   ),
-  subtitle_fmt = list(
-    pt = "n = %s registros | Desfecho: %s | %s a %s",
-    en = "n = %s records | Outcome: %s | %s to %s",
-    es = "n = %s registros | Desenlace: %s | %s a %s"
-  ),
+  subtitle_total = list(pt = "Total: {total} {what} | {from} a {to}",
+                        en = "Total: {total} {what} | {from} to {to}",
+                        es = "Total: {total} {what} | {from} a {to}"),
+  subtitle_mean = list(pt = "{from} a {to}", en = "{from} to {to}", es = "{from} a {to}"),
   caption = list(
     pt = "Fonte: DATASUS / Minist\u00E9rio da Sa\u00FAde",
     en = "Source: DATASUS / Brazilian Ministry of Health",
     es = "Fuente: DATASUS / Ministerio de Salud de Brasil"
   ),
   title_epidemic = list(
-    pt = "Curva epid\u00EAmica de eventos de sa\u00FAde notificados",
-    en = "Epidemic curve of reported health events",
-    es = "Curva epid\u00E9mica de eventos de salud notificados"
+    pt = "Curva epid\u00EAmica de {what}",
+    en = "Epidemic curve of {what}",
+    es = "Curva epid\u00E9mica de {what}"
   ),
   title_seasonal = list(
-    pt = "Distribui\u00E7\u00E3o sazonal de eventos de sa\u00FAde notificados",
-    en = "Seasonal distribution of reported health events",
-    es = "Distribuci\u00F3n estacional de eventos de salud notificados"
+    pt = "Distribui\u00E7\u00E3o sazonal de {what}",
+    en = "Seasonal distribution of {what}",
+    es = "Distribuci\u00F3n estacional de {what}"
   ),
   title_heatmap = list(
-    pt = "Mapa de calor mensal de eventos de sa\u00FAde notificados",
-    en = "Monthly heatmap of reported health events",
-    es = "Mapa de calor mensual de eventos de salud notificados"
+    pt = "Mapa de calor mensal de {what}",
+    en = "Monthly heatmap of {what}",
+    es = "Mapa de calor mensual de {what}"
   ),
   title_trend = list(
-    pt = "Tend\u00EAncia anual de eventos de sa\u00FAde notificados",
-    en = "Annual trend in reported health events",
-    es = "Tendencia anual de eventos de salud notificados"
+    pt = "Tend\u00EAncia anual de {what}",
+    en = "Annual trend in {what}",
+    es = "Tendencia anual de {what}"
   ),
   # axis / label helpers
-  y_label = list(
-    pt = "Eventos notificados (n)",
-    en = "Reported events (n)",
-    es = "Eventos notificados (n)"
+  outcome = list(
+    pt = c(deaths = "\u00D3bitos", admissions = "Interna\u00E7\u00F5es", births = "Nascimentos",
+           cases = "Casos", procedures = "Procedimentos", facilities = "Estabelecimentos",
+           events = "Eventos notificados"),
+    en = c(deaths = "Deaths", admissions = "Hospitalizations", births = "Births",
+           cases = "Cases", procedures = "Procedures", facilities = "Facilities",
+           events = "Reported events"),
+    es = c(deaths = "Muertes", admissions = "Hospitalizaciones", births = "Nacimientos",
+           cases = "Casos", procedures = "Procedimientos", facilities = "Establecimientos",
+           events = "Eventos notificados")
   ),
+  per_unit = list(
+    pt = c(day = "por dia", week = "por semana", epiweek = "por semana", month = "por m\u00EAs",
+           quarter = "por trimestre", season = "por esta\u00E7\u00E3o", year = "por ano"),
+    en = c(day = "per day", week = "per week", epiweek = "per week", month = "per month",
+           quarter = "per quarter", season = "per season", year = "per year"),
+    es = c(day = "por d\u00EDa", week = "por semana", epiweek = "por semana", month = "por mes",
+           quarter = "por trimestre", season = "por estaci\u00F3n", year = "por a\u00F1o")
+  ),
+  mean_of = list(pt = "M\u00E9dia: ", en = "Mean: ", es = "Media: "),
   x_year   = list(pt = "Ano",   en = "Year",  es = "A\u00F1o"),
   x_date   = list(pt = "Data",  en = "Date",  es = "Fecha"),
   x_month  = list(pt = "M\u00EAs", en = "Month", es = "Mes"),
-  log_note = list(
-    pt = " (escala log1p; r\u00F3tulos em contagem original)",
-    en = " (log1p scale; labels shown as original counts)",
-    es = " (escala log1p; etiquetas en conteo original)"
-  ),
+  log_note = list(pt = "\n(escala log)", en = "\n(log scale)", es = "\n(escala log)"),
   month_abbr = list(
     pt = c("Jan", "Fev", "Mar", "Abr", "Mai", "Jun",
            "Jul", "Ago", "Set", "Out", "Nov", "Dez"),
@@ -139,16 +149,6 @@ utils::globalVariables(c(
            "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"),
     es = c("Ene", "Feb", "Mar", "Abr", "May", "Jun",
            "Jul", "Ago", "Sep", "Oct", "Nov", "Dic")
-  ),
-  fill_label = list(
-    pt = "Valor m\u00E9dio",
-    en = "Mean value",
-    es = "Valor medio"
-  ),
-  fill_label_hm = list(
-    pt = "M\u00E9dia de eventos notificados (n)",
-    en = "Mean reported events (n)",
-    es = "Media de eventos notificados (n)"
   ),
   loading_meta = list(
     pt = "Carregando metadados municipais...",
@@ -173,6 +173,61 @@ utils::globalVariables(c(
   if (is.null(entry)) return(key)
   txt <- entry[[lang]] %||% entry[["pt"]]
   if (...length() > 0L) glue::glue(txt, .envir = rlang::env(...)) else txt
+}
+
+# =============================================================================
+# -- AXIS LABELS ---------------------------------------------------------------
+# =============================================================================
+
+# Columns that are averaged, not added up, over rows of the same date
+#' @keywords internal
+#' @noRd
+.ts_is_mean <- function(value_col) {
+  grepl("^(mean|median|min|max|sd|q[0-9]{2}|taxa|rate|tasa)_", value_col)
+}
+
+# What is being counted: "Casos", "Deaths"...; other columns by their own name
+#' @keywords internal
+#' @noRd
+.ts_outcome <- function(value_col, lang) {
+  key <- switch(value_col,
+    n_obitos = , n_deaths = , n_muertes = "deaths",
+    n_internacoes = , n_hospitalizations = , n_hospitalizaciones = "admissions",
+    n_nascimentos = , n_births = , n_nacimientos = "births",
+    n_casos = , n_cases = "cases",
+    n_procedimentos = , n_procedures = , n_procedimientos = "procedures",
+    n_estabelecimentos = , n_establishments = , n_establecimientos = "facilities",
+    count = , n = , total = "events",
+    NULL
+  )
+  if (is.null(key)) .ts_legend_title(value_col, lang) else .ts_msgs$outcome[[lang]][[key]]
+}
+
+# Default title of each plot type: "Curva epidemica de casos"
+#' @keywords internal
+#' @noRd
+.ts_title <- function(key, value_col, lang) {
+  .tsm(key, lang, what = tolower(.ts_outcome(value_col, lang)))
+}
+
+# Three or more panels side by side: every other month, or the names touch
+#' @keywords internal
+#' @noRd
+.ts_month_labels <- function(month_abbr, faceted, facet_ncol) {
+  if (faceted && facet_ncol >= 3L) month_abbr[c(FALSE, TRUE)] <- ""
+  month_abbr
+}
+
+# Short y-axis title: "Casos por mes", with the scale on a second line
+#' @keywords internal
+#' @noRd
+.ts_y_label <- function(value_col, unit, lang, log = FALSE) {
+  per <- if (length(unit) == 1L && !is.na(unit) && !.ts_is_mean(value_col)) {
+    unname(.ts_msgs$per_unit[[lang]][as.character(unit)])
+  }
+  if (length(per) == 0L || is.na(per)) per <- NULL
+  paste0(paste(c(.ts_outcome(value_col, lang), per), collapse = " "),
+         if (log) .tsm("log_note", lang))
 }
 
 # =============================================================================
@@ -402,7 +457,7 @@ utils::globalVariables(c(
 .ts_one_per_date <- function(df, value_col, keys) {
   keys <- unique(c("date", keys))
   df   <- dplyr::as_tibble(df)[unique(c(keys, value_col))]
-  averaged <- grepl("^(mean|median|min|max|sd|q[0-9]{2}|taxa|rate|tasa)_", value_col)
+  averaged <- .ts_is_mean(value_col)
   fun <- if (averaged) function(x) mean(x, na.rm = TRUE) else function(x) sum(x, na.rm = TRUE)
   out <- df |>
     dplyr::group_by(dplyr::across(dplyr::all_of(keys))) |>
@@ -421,27 +476,20 @@ utils::globalVariables(c(
 .ts_epidemic <- function(df, value_col, group_col, facet_col, facet_ncol,
                          smooth_method, smooth_span, log_transform,
                          free_scales, pal, title, subtitle, caption,
-                         date_labels, year_breaks, base_size, lang) {
+                         date_labels, year_breaks, base_size, lang, y_lab) {
 
   df_e <- df |>
     dplyr::mutate(.date = as.Date(date), .val = .data[[value_col]])
 
-  if (log_transform) {
-    df_e <- df_e |> dplyr::mutate(.y = log1p(.val))
-    y_lab   <- paste0(.tsm("y_label", lang), .tsm("log_note", lang))
-    y_scale <- ggplot2::scale_y_continuous(
-      name   = y_lab,
-      labels = function(x) scales::comma(round(expm1(x), 0))
-    )
-  } else {
-    df_e    <- df_e |> dplyr::mutate(.y = .val)
-    y_lab   <- .tsm("y_label", lang)
-    y_scale <- ggplot2::scale_y_continuous(
-      name   = y_lab,
-      labels = scales::comma,
-      expand = ggplot2::expansion(mult = c(0.01, 0.12))
-    )
-  }
+  df_e$.y <- if (log_transform) log1p(df_e$.val) else df_e$.val
+  axis    <- .plot_count_axis(lang, log_transform)
+  y_scale <- ggplot2::scale_y_continuous(
+    name   = y_lab,
+    breaks = axis$breaks,
+    labels = axis$labels,
+    guide  = ggplot2::guide_axis(check.overlap = TRUE),
+    expand = ggplot2::expansion(mult = c(0.01, 0.08))
+  )
 
   primary_col   <- pal[[1L]]
   secondary_col <- pal[[6L]] %||% pal[[length(pal)]]
@@ -506,7 +554,7 @@ utils::globalVariables(c(
     x_scale +
     y_scale +
     ggplot2::labs(
-      title    = title    %||% .tsm("title_epidemic", lang),
+      title    = title    %||% .ts_title("title_epidemic", value_col, lang),
       subtitle = subtitle,
       caption  = caption,
       x        = .tsm("x_date", lang),
@@ -516,6 +564,9 @@ utils::globalVariables(c(
     .ts_theme(base_size) +
     ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 0, hjust = 0.5)) +
     .plot_legend_theme(base_size)
+
+  # the band of the smoother may go below zero; counts cannot
+  if (all(df_e$.y >= 0, na.rm = TRUE)) p <- p + ggplot2::coord_cartesian(ylim = c(0, NA))
 
   if (has_group) {
     n_grps <- dplyr::n_distinct(df_e[[group_col]])
@@ -543,7 +594,7 @@ utils::globalVariables(c(
 #' @noRd
 .ts_seasonal <- function(df, value_col, group_col, facet_col, facet_ncol,
                          log_transform, free_scales, pal, title, subtitle,
-                         caption, base_size, lang) {
+                         caption, base_size, lang, y_lab) {
 
   month_abbr <- .ts_msgs$month_abbr[[lang]] %||% .ts_msgs$month_abbr[["pt"]]
 
@@ -555,11 +606,7 @@ utils::globalVariables(c(
       .val_s     = if (log_transform) log1p(.data[[value_col]]) else .data[[value_col]]
     )
 
-  y_lab <- if (log_transform) {
-    paste0(.tsm("y_label", lang), .tsm("log_note", lang))
-  } else {
-    .tsm("y_label", lang)
-  }
+  axis <- .plot_count_axis(lang, log_transform)
 
   primary_col   <- pal[[1L]]
   secondary_col <- pal[[6L]] %||% pal[[length(pal)]]
@@ -608,17 +655,17 @@ utils::globalVariables(c(
     ) +
     ggplot2::scale_y_continuous(
       name   = y_lab,
-      labels = if (log_transform) {
-        function(x) scales::comma(round(expm1(x), 0))
-      } else {
-        scales::comma
-      }
+      breaks = axis$breaks,
+      labels = axis$labels,
+      guide  = ggplot2::guide_axis(check.overlap = TRUE)
     ) +
     ggplot2::scale_x_discrete(
-      name = .tsm("x_month", lang)
+      name   = .tsm("x_month", lang),
+      labels = .ts_month_labels(month_abbr, isTRUE(facet_col %in% names(df_s)), facet_ncol),
+      limits = month_abbr
     ) +
     ggplot2::labs(
-      title    = title %||% .tsm("title_seasonal", lang),
+      title    = title %||% .ts_title("title_seasonal", value_col, lang),
       subtitle = subtitle,
       caption  = caption,
       x        = .tsm("x_month", lang),
@@ -659,7 +706,7 @@ utils::globalVariables(c(
 #' @noRd
 .ts_heatmap <- function(df, value_col, facet_col, facet_ncol,
                         log_transform, free_scales, pal, title, subtitle,
-                        caption, base_size, lang) {
+                        caption, base_size, lang, y_lab, monthly) {
 
   month_abbr <- .ts_msgs$month_abbr[[lang]] %||% .ts_msgs$month_abbr[["pt"]]
 
@@ -684,11 +731,9 @@ utils::globalVariables(c(
     c("#F7FBFF", "#C6DBEF", "#6BAED6", "#2171B5", "#08306B")
   )(9L)
 
-  fill_lab <- if (log_transform) {
-    paste0(.tsm("fill_label_hm", lang), "\n(log1p)")
-  } else {
-    .tsm("fill_label_hm", lang)
-  }
+  # one value per month: the value itself; finer data: mean of the days or weeks
+  fill_lab <- sub("\n", " ", if (monthly) y_lab else paste0(.tsm("mean_of", lang), tolower(y_lab)))
+  axis <- .plot_count_axis(lang, log_transform)
 
   p <- ggplot2::ggplot(
     df_h,
@@ -703,22 +748,20 @@ utils::globalVariables(c(
       colors   = hm_pal,
       na.value = "grey95",
       name     = fill_lab,
-      labels   = if (log_transform) {
-        function(x) scales::comma(round(expm1(x), 0))
-      } else {
-        scales::comma
-      },
+      breaks   = axis$breaks,
+      labels   = axis$labels,
       guide = .plot_colorbar()
     ) +
     ggplot2::scale_x_continuous(
       breaks = 1:12,
       labels = month_abbr,
       expand = c(0, 0),
-      name   = .tsm("x_month", lang)
+      name   = .tsm("x_month", lang),
+      guide  = ggplot2::guide_axis(check.overlap = TRUE)
     ) +
     ggplot2::scale_y_discrete(expand = c(0, 0)) +
     ggplot2::labs(
-      title    = title %||% .tsm("title_heatmap", lang),
+      title    = title %||% .ts_title("title_heatmap", value_col, lang),
       subtitle = subtitle,
       caption  = caption,
       y        = .tsm("x_year", lang)
@@ -759,19 +802,17 @@ utils::globalVariables(c(
         colors   = hm_pal,
         na.value = "grey95",
         name     = fill_lab,
-        labels   = if (log_transform) {
-          function(x) scales::comma(round(expm1(x), 0))
-        } else {
-          scales::comma
-        },
+        breaks   = axis$breaks,
+      labels   = axis$labels,
         guide = .plot_colorbar()
       ) +
       ggplot2::scale_x_continuous(
-        breaks = 1:12, labels = month_abbr, expand = c(0, 0),
-        name   = .tsm("x_month", lang)
+        breaks = 1:12, labels = .ts_month_labels(month_abbr, TRUE, facet_ncol), expand = c(0, 0),
+        name   = .tsm("x_month", lang),
+        guide  = ggplot2::guide_axis(check.overlap = TRUE)
       ) +
       ggplot2::scale_y_discrete(expand = c(0, 0)) +
-      ggplot2::labs(title = title %||% .tsm("title_heatmap", lang), subtitle = subtitle, caption = caption, y = .tsm("x_year", lang)) +
+      ggplot2::labs(title = title %||% .ts_title("title_heatmap", value_col, lang), subtitle = subtitle, caption = caption, y = .tsm("x_year", lang)) +
       ggplot2::facet_wrap(
         stats::as.formula(paste0("~ ", facet_col)),
         ncol   = facet_ncol,
@@ -802,6 +843,11 @@ utils::globalVariables(c(
                       base_size, lang) {
 
   primary_col <- pal[[1L]]
+  y_lab  <- .ts_y_label(value_col, "year", lang)
+  axis   <- .plot_count_axis(lang)
+  # means and rates cannot be added up over the year
+  annual <- if (.ts_is_mean(value_col)) mean else sum
+  pct    <- .plot_num(lang, accuracy = 1, suffix = "%", style_positive = "plus")
 
   df_t <- df |>
     dplyr::mutate(
@@ -810,17 +856,13 @@ utils::globalVariables(c(
     ) |>
     dplyr::group_by(.year_val) |>
     dplyr::summarise(
-      .annual_total = sum(.data[[value_col]], na.rm = TRUE),
+      .annual_total = annual(.data[[value_col]], na.rm = TRUE),
       .groups       = "drop"
     ) |>
     dplyr::arrange(.year_val) |>
     dplyr::mutate(
       .pct_change = (.annual_total / dplyr::lag(.annual_total) - 1L) * 100,
-      .label_pct  = dplyr::case_when(
-        is.na(.pct_change) ~ "",
-        .pct_change >  0   ~ paste0("+", round(.pct_change, 1L), "%"),
-        TRUE               ~ paste0(round(.pct_change, 1L), "%")
-      )
+      .label_pct  = ifelse(is.finite(.pct_change), pct(.pct_change), "")
     )
 
   p <- ggplot2::ggplot(
@@ -836,21 +878,23 @@ utils::globalVariables(c(
         color = .pct_change > 0
       ),
       vjust    = -0.5,
-      size     = base_size * 0.22,
+      size     = base_size * 0.27,
       fontface = "bold",
       na.rm    = TRUE
     ) +
     ggplot2::scale_color_manual(
-      values = c("FALSE" = "#2196F3", "TRUE" = "#C0392B"),
+      values = c("FALSE" = "#1F618D", "TRUE" = "#A93226"),
       guide  = "none"
     ) +
     ggplot2::scale_y_continuous(
-      name   = .tsm("y_label", lang),
-      labels = scales::comma,
+      name   = y_lab,
+      breaks = axis$breaks,
+      labels = axis$labels,
+      guide  = ggplot2::guide_axis(check.overlap = TRUE),
       expand = ggplot2::expansion(mult = c(0, 0.18))
     ) +
     ggplot2::labs(
-      title    = title %||% .tsm("title_trend", lang),
+      title    = title %||% .ts_title("title_trend", value_col, lang),
       subtitle = subtitle,
       caption  = caption,
       x        = .tsm("x_year", lang)
@@ -870,18 +914,14 @@ utils::globalVariables(c(
       ) |>
       dplyr::group_by(.year_val, .data[[facet_col]]) |>
       dplyr::summarise(
-        .annual_total = sum(.data[[value_col]], na.rm = TRUE),
+        .annual_total = annual(.data[[value_col]], na.rm = TRUE),
         .groups       = "drop"
       ) |>
       dplyr::arrange(.data[[facet_col]], .year_val) |>
       dplyr::group_by(.data[[facet_col]]) |>
       dplyr::mutate(
         .pct_change = (.annual_total / dplyr::lag(.annual_total) - 1L) * 100,
-        .label_pct  = dplyr::case_when(
-          is.na(.pct_change) ~ "",
-          .pct_change >  0   ~ paste0("+", round(.pct_change, 1L), "%"),
-          TRUE               ~ paste0(round(.pct_change, 1L), "%")
-        )
+        .label_pct  = ifelse(is.finite(.pct_change), pct(.pct_change), "")
       ) |>
       dplyr::ungroup()
 
@@ -890,19 +930,20 @@ utils::globalVariables(c(
                         show.legend = FALSE) +
       ggplot2::geom_text(
         ggplot2::aes(y = .annual_total, label = .label_pct, color = .pct_change > 0),
-        vjust = -0.5, size = base_size * 0.22, fontface = "bold", na.rm = TRUE
+        vjust = -0.5, size = base_size * 0.27, fontface = "bold", na.rm = TRUE
       ) +
       ggplot2::scale_color_manual(
-        values = c("FALSE" = "#2196F3", "TRUE" = "#C0392B"),
+        values = c("FALSE" = "#1F618D", "TRUE" = "#A93226"),
         guide  = "none"
       ) +
       ggplot2::scale_y_continuous(
-        name   = .tsm("y_label", lang),
-        labels = scales::comma,
+        name   = y_lab,
+        breaks = axis$breaks,
+        labels = axis$labels,
         expand = ggplot2::expansion(mult = c(0, 0.18))
       ) +
       ggplot2::labs(
-        title    = title %||% .tsm("title_trend", lang),
+        title    = title %||% .ts_title("title_trend", value_col, lang),
         subtitle = subtitle,
         caption  = caption,
         x        = .tsm("x_year", lang)
@@ -948,7 +989,7 @@ utils::globalVariables(c(
 #' @param facet_ncol Integer. Number of facet columns. Default `3L`.
 #' @param plot_type Character scalar or vector, one or more of `"epidemic"`,
 #'   `"seasonal"`, `"heatmap"`, `"trend"`, e.g. `c("epidemic", "trend")`. When multiple types are supplied, plots are
-#'   assembled with [patchwork] (one per row). Default: `"epidemic"`.
+#'   assembled with [patchwork] (one column for two plots, two columns for more). Default: `"epidemic"`.
 #' @param smooth_method Character. Smoothing method for the `"epidemic"` plot:
 #'   `"loess"` (default), `"gam"`, or `"lm"`.
 #' @param smooth_span Numeric. Span for LOESS smoothing. Default `0.25`.
@@ -961,7 +1002,7 @@ utils::globalVariables(c(
 #'   `"nejm"`, `"jco"`, `"uchicago"`, or `"viridis"`.
 #' @param title Character. Plot title. Auto-generated if `NULL`.
 #' @param subtitle Character. Plot subtitle. `NULL` auto-generates one from
-#'   row count, outcome column name and date range.
+#'   the total of the outcome and the date range.
 #' @param caption Character. Figure caption. `NULL` uses the DATASUS source
 #'   string for the selected language.
 #' @param theme_style Character. Reserved for future theme variants.
@@ -993,8 +1034,9 @@ utils::globalVariables(c(
 #'   device.
 #'
 #' @section Supported systems:
-#' Automatically adapts y-axis labels and titles to SINAN, SIM, SIH, SINASC,
-#' SIA, and CNES via outcome column auto-detection.
+#' Automatically adapts the y-axis label to SINAN, SIM, SIH, SINASC, SIA, and CNES
+#' via outcome column auto-detection, with the time unit of [sus_data_aggregate()]
+#' (e.g. "Cases per month").
 #'
 #' @seealso [sus_data_aggregate()], [sus_data_plot_aggregate_map()],
 #'   [sus_data_plot_demographics()]
@@ -1109,6 +1151,8 @@ sus_data_plot_aggregate_ts <- function(
       cli::cli_alert_warning(.tsm("wrong_stage", lang, stage = stage))
     }
   }
+
+  time_unit <- if (inherits(df, "climasus_df")) sus_meta(df, "temporal")$unit
 
   # -- 6. Validate plot_type ----------------------------------------------------
   valid_types  <- c("epidemic", "seasonal", "heatmap", "trend")
@@ -1244,9 +1288,14 @@ sus_data_plot_aggregate_ts <- function(
 
   # -- 11b. Auto-subtitle and caption -------------------------------------------
   n_obs  <- nrow(df)
-  min_dt <- tryCatch(format(min(as.Date(df$date), na.rm = TRUE), "%Y-%m"), error = function(e) "?")
-  max_dt <- tryCatch(format(max(as.Date(df$date), na.rm = TRUE), "%Y-%m"), error = function(e) "?")
-  auto_subtitle <- sprintf(.tsm("subtitle_fmt", lang), scales::comma(n_obs), value_col, min_dt, max_dt)
+  period <- range(as.Date(df$date), na.rm = TRUE)
+  my <- function(d) paste(.plot_month_abbr[[lang]][as.integer(format(d, "%m"))], format(d, "%Y"))
+  auto_subtitle <- if (.ts_is_mean(value_col)) {
+    .tsm("subtitle_mean", lang, from = my(period[1]), to = my(period[2]))
+  } else {
+    .tsm("subtitle_total", lang, total = .plot_num(lang)(sum(df[[value_col]], na.rm = TRUE)),
+         what = tolower(.ts_outcome(value_col, lang)), from = my(period[1]), to = my(period[2]))
+  }
   plot_subtitle <- subtitle %||% auto_subtitle
   plot_caption  <- caption  %||% paste0(.tsm("caption", lang), " | climasus4r")
 
@@ -1269,6 +1318,15 @@ sus_data_plot_aggregate_ts <- function(
   date_labels_eff <- if (missing(date_labels)) NULL else date_labels
   year_breaks_eff <- if (missing(year_breaks)) NULL else year_breaks
 
+  y_lab <- .ts_y_label(value_col, time_unit, lang, log_transform)
+  # several plots: subtitle and source once, for the whole figure
+  several <- length(plot_type) > 1L
+  if (several) {
+    fig_subtitle  <- plot_subtitle
+    fig_caption   <- plot_caption
+    plot_subtitle <- plot_caption <- NULL
+  }
+
   # -- 12. Dispatch to plot engines ---------------------------------------------
   plots <- lapply(plot_type, function(tp) {
     switch(
@@ -1290,7 +1348,8 @@ sus_data_plot_aggregate_ts <- function(
         date_labels   = date_labels_eff,
         year_breaks   = year_breaks_eff,
         base_size     = base_size,
-        lang          = lang
+        lang          = lang,
+        y_lab         = y_lab
       ),
       seasonal = .ts_seasonal(
         df            = df,
@@ -1305,7 +1364,8 @@ sus_data_plot_aggregate_ts <- function(
         subtitle      = plot_subtitle,
         caption       = plot_caption,
         base_size     = base_size,
-        lang          = lang
+        lang          = lang,
+        y_lab         = y_lab
       ),
       heatmap = .ts_heatmap(
         df            = df,
@@ -1319,7 +1379,9 @@ sus_data_plot_aggregate_ts <- function(
         subtitle      = plot_subtitle,
         caption       = plot_caption,
         base_size     = base_size,
-        lang          = lang
+        lang          = lang,
+        y_lab         = y_lab,
+        monthly       = identical(time_unit, "month")
       ),
       trend = .ts_trend(
         df          = df,
@@ -1342,7 +1404,12 @@ sus_data_plot_aggregate_ts <- function(
     out <- plots[[1L]]
   } else {
     rlang::check_installed("patchwork", reason = "to combine multiple plot types")
-    out <- patchwork::wrap_plots(plots, ncol = 1L)
+    # three or more in one column leave no height for the axes
+    out <- patchwork::wrap_plots(plots, ncol = if (length(plots) > 2L) 2L else 1L) +
+      patchwork::plot_annotation(
+        subtitle = fig_subtitle, caption = fig_caption,
+        theme = .ts_theme(base_size) + ggplot2::theme(plot.margin = ggplot2::margin(6, 6, 6, 6))
+      )
   }
 
   # -- 14. Interactive conversion -----------------------------------------------

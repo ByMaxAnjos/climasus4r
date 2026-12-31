@@ -227,10 +227,10 @@ sus_data_plot_aggregate_map <- function(
       title_quantile    = "Incid\u00eancia municipal classificada por quintis",
       fill_label        = "Eventos notificados (n)",
       rate_label        = "Taxa por 100.000 habitantes",
-      fill_label_log    = "Eventos notificados (n, escala log1p)",
-      rate_label_log    = "Taxa por 100.000 hab. (escala log1p)",
+      fill_label_log    = "Eventos notificados (n, escala log)",
+      rate_label_log    = "Taxa por 100.000 hab. (escala log)",
       rate_label_annual     = "Taxa anual por 100.000 habitantes",
-      rate_label_annual_log = "Taxa anual por 100.000 hab. (log1p)",
+      rate_label_annual_log = "Taxa anual por 100.000 hab. (escala log)",
       size_label        = "Total de eventos (n)",
       caption           = "Fonte: DATASUS / Minist\u00e9rio da Sa\u00fade",
       municipalities    = "munic\u00edpios",
@@ -259,10 +259,10 @@ sus_data_plot_aggregate_map <- function(
       fill_label        = "Reported events (n)",
       rate_label        = "Rate per 100,000 population",
       title_quantile    = "Classified municipal incidence (quintiles)",
-      fill_label_log    = "Reported events (n, log1p scale)",
-      rate_label_log    = "Rate per 100,000 pop. (log1p scale)",
+      fill_label_log    = "Reported events (n, log scale)",
+      rate_label_log    = "Rate per 100,000 pop. (log scale)",
       rate_label_annual     = "Annual rate per 100,000 population",
-      rate_label_annual_log = "Annual rate per 100,000 pop. (log1p)",
+      rate_label_annual_log = "Annual rate per 100,000 pop. (log scale)",
       size_label        = "Total events (n)",
       caption           = "Source: DATASUS / Brazilian Ministry of Health",
       municipalities    = "municipalities",
@@ -290,10 +290,10 @@ sus_data_plot_aggregate_map <- function(
       title_quantile    = "Incidencia municipal clasificada (quintiles)",
       fill_label        = "Eventos notificados (n)",
       rate_label        = "Tasa por 100.000 habitantes",
-      fill_label_log    = "Eventos notificados (n, escala log1p)",
-      rate_label_log    = "Tasa por 100.000 hab. (log1p)",
+      fill_label_log    = "Eventos notificados (n, escala log)",
+      rate_label_log    = "Tasa por 100.000 hab. (escala log)",
       rate_label_annual     = "Tasa anual por 100.000 habitantes",
-      rate_label_annual_log = "Tasa anual por 100.000 hab. (log1p)",
+      rate_label_annual_log = "Tasa anual por 100.000 hab. (escala log)",
       size_label        = "Total de eventos (n)",
       caption           = "Fuente: DATASUS / Ministerio de Salud de Brasil",
       municipalities    = "municipios",
@@ -637,7 +637,7 @@ sus_data_plot_aggregate_map <- function(
     trans    = sc_trans,
     name     = fill_lbl,
     breaks   = fill_breaks,
-    labels   = scales::label_comma(),
+    labels   = .plot_num(lang),
     na.value = "#EBEBEB",
     guide    = "none"
   )
@@ -738,7 +738,7 @@ sus_data_plot_aggregate_map <- function(
       trans  = "log1p",
       name   = size_lbl,
       breaks = .sz_breaks,
-      labels = scales::label_comma(accuracy = 1)
+      labels = .plot_num(lang, accuracy = 1)
     )
 
     # Fill scale (continuous gradient, colorbar below the map)
@@ -914,9 +914,9 @@ sus_data_plot_aggregate_map <- function(
         .q_breaks <- c(0, max(muni_data$fill_var, na.rm = TRUE))
       }
       .q_labels <- paste0(
-        scales::comma(round(utils::head(.q_breaks, -1L), 1)),
+        .plot_num(lang)(round(utils::head(.q_breaks, -1L), 1)),
         " \u2013 ",
-        scales::comma(round(utils::tail(.q_breaks, -1L), 1))
+        .plot_num(lang)(round(utils::tail(.q_breaks, -1L), 1))
       )
 
       poly_joined$fill_class <- cut(
@@ -986,6 +986,8 @@ sus_data_plot_aggregate_map <- function(
     ggplot2::theme_void(base_size = base_size) +
     ggplot2::theme(
       legend.box         = "horizontal",
+      # theme_void() is transparent: black in some viewers and in dark mode
+      plot.background    = ggplot2::element_rect(fill = "white", colour = NA),
       plot.margin        = ggplot2::margin(4, 4, 4, 4),
       plot.title         = ggplot2::element_text(face = "bold",
                                                   size = base_size + 1,

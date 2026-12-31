@@ -434,7 +434,7 @@ sus_data_plot_demographics <- function(
     ggplot2::scale_fill_manual(values = rep(pal, length.out = nrow(bar_data))) +
     ggplot2::scale_x_discrete(labels = scales::label_wrap(22)) +
     ggplot2::scale_y_continuous(
-      labels = scales::label_comma(),
+      labels = .plot_num(lang),
       expand = ggplot2::expansion(mult = c(0, 0.26))
     ) +
     ggplot2::labs(
@@ -534,7 +534,7 @@ sus_data_plot_demographics <- function(
     ggplot2::coord_flip() +
     ggplot2::scale_y_continuous(
       breaks = brks,
-      labels = \(x) scales::comma(abs(x)),
+      labels = \(x) .plot_num(lang)(abs(x)),
       expand = ggplot2::expansion(mult = 0.04)
     ) +
     ggplot2::scale_fill_manual(values = col_map, name = .vl("sex", lang),
@@ -553,7 +553,7 @@ sus_data_plot_demographics <- function(
     rlang::check_installed("plotly", reason = "for interactive pyramid")
     p <- p + ggplot2::aes(text = paste0(
       age_group, " | ", sex_label,
-      "\n n = ", scales::comma(abs(n_plot)), " (", pct, "%)"
+      "\n n = ", .plot_num(lang)(abs(n_plot)), " (", pct, "%)"
     ))
     return(plotly::ggplotly(p, tooltip = "text"))
   }
@@ -646,13 +646,14 @@ sus_data_plot_demographics <- function(
   col_label <- .vl(col_var, lang) %||% col_col
 
   cell_fmt <- if (fill_metric == "count") {
-    function(x) scales::comma(x, accuracy = 1)
+    function(x) .plot_num(lang, accuracy = 1)(x)
   } else {
     function(x) paste0(round(x, 1), "%")
   }
 
   # 8. Build plot -----------------------------------------------------------
-  heat_threshold <- stats::median(heat$fill_val, na.rm = TRUE)
+  # white text only on dark cells: 60% of the colour range, not the median value
+  heat_threshold <- sum(range(heat$fill_val, na.rm = TRUE) * c(0.4, 0.6))
   hm_seq_pal <- grDevices::colorRampPalette(
     c("#F7FBFF", "#DEEBF7", "#C6DBEF", "#9ECAE1", "#6BAED6", "#3182BD", "#08519C")
   )(9L)
@@ -715,7 +716,7 @@ sus_data_plot_demographics <- function(
       col_label, ": ", col_val, "\n",
       row_label, ": ", row_val, "\n",
       fill_label, ": ", cell_fmt(fill_val), "\n",
-      .vl("legend_count", lang), ": ", scales::comma(n, accuracy = 1)
+      .vl("legend_count", lang), ": ", .plot_num(lang, accuracy = 1)(n)
     ))
     return(plotly::ggplotly(p, tooltip = "text"))
   }
@@ -843,7 +844,7 @@ sus_data_plot_demographics <- function(
     ) +
     x_scale +
     ggplot2::scale_y_continuous(
-      labels = scales::label_comma(),
+      labels = .plot_num(lang),
       limits = c(0, NA),
       expand = ggplot2::expansion(mult = c(0, 0.08))
     ) +
@@ -859,7 +860,7 @@ sus_data_plot_demographics <- function(
   if (interactive) {
     rlang::check_installed("plotly", reason = "for interactive temporal plots")
     p <- p + ggplot2::aes(text = paste0(x_label, ": ", time_x,
-                      "\n", .vl("count", lang), ": ", scales::comma(n)))
+                      "\n", .vl("count", lang), ": ", .plot_num(lang)(n)))
     return(plotly::ggplotly(p, tooltip = "text"))
   }
   p
@@ -907,7 +908,7 @@ sus_data_plot_demographics <- function(
     ggplot2::scale_fill_manual(values = clim_pal) +
     ggplot2::scale_x_discrete(labels = scales::label_wrap(22)) +
     ggplot2::scale_y_continuous(
-      labels = scales::label_comma(),
+      labels = .plot_num(lang),
       expand = ggplot2::expansion(mult = c(0, 0.2))
     ) +
     ggplot2::labs(
@@ -935,14 +936,14 @@ sus_data_plot_demographics <- function(
     p_heat <- ggplot2::ggplot(heat_d, ggplot2::aes(x = month, y = season, fill = n)) +
       ggplot2::geom_tile(colour = "white", linewidth = 0.4) +
       ggplot2::geom_text(
-        ggplot2::aes(label = scales::comma(n)),
+        ggplot2::aes(label = .plot_num(lang)(n)),
         size = base_size * 0.23, colour = "grey20"
       ) +
       ggplot2::scale_x_discrete(labels = function(x) month_labs[as.integer(x)]) +
       ggplot2::scale_fill_gradientn(
         colours = c("#f7f7f7", pal[2]),
         name    = .vl("count", lang),
-        labels  = scales::label_comma(),
+        labels  = .plot_num(lang),
         guide   = .plot_colorbar(width = 14, height = 1)
       ) +
       ggplot2::labs(
