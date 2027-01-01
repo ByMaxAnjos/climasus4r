@@ -17,7 +17,7 @@ sus_grid_chirps(
   lang = "pt",
   verbose = TRUE,
   version = "2.0",
-  parallel = FALSE,
+  parallel = resolution == "daily" && !is.null(municipalities),
   workers = 2,
   time_unit = NULL
 )
@@ -28,7 +28,7 @@ sus_grid_chirps(
 \item \code{"monthly"} (default) -- one file per month (~5-20 MB each);
 returns mm/month.
 \item \code{"daily"} -- one file per day (~3 MB each); returns mm/day.
-Recommended only for short periods; a full year = 365 downloads.
+Recommended only for short periods; a full year = 365 or 366 files.
 \item \code{"annual"} -- one file per year; returns mm/year.
 }}
 
@@ -47,14 +47,18 @@ monthly resolutions; ignored for \code{"annual"}. Values outside 1-12 or \code{N
 error.}
 
 \item{municipalities}{An \code{sf} POLYGON object (e.g., from
-\code{\link[geobr:read_municipality]{geobr::read_municipality()}}), or the health data itself: a \code{climasus_df},
+\code{\link[geobr:read_municipality]{geobr::read_municipality()}}), a lazy \code{duckspatial_df} with municipality
+codes and polygons, or the health data itself: a \code{climasus_df},
 data.frame or lazy Arrow/DuckDB table with \code{code_muni} or a residence
 municipality column (6 or 7 digits), or the \code{sf} output of
 \code{\link[=sus_spatial_join]{sus_spatial_join()}}. Without geometry, the municipality polygons of
 \code{\link[=sus_spatial_join]{sus_spatial_join()}} are used (cached) and \code{code_muni} has 7 digits. When provided,
 rasters are aggregated and a \code{climasus_df} is returned. If \code{NULL}
 (default), cached file paths or a \code{SpatRaster} are returned instead (see
-\code{raster_area}). Aggregated results are cached per set of municipalities.}
+\code{raster_area}). Aggregated results are cached per set of municipalities.
+Repeated municipality codes are reduced before extraction. Identical
+polygons share the same extraction, even under different codes. For
+mean and sum, cell coverage is reused across dates on the same grid.}
 
 \item{raster_area}{Controls what is returned when \code{municipalities = NULL}.
 One of:
@@ -100,7 +104,8 @@ ERA5); \code{resolution = "annual"} is not available for it yet. The two
 versions give different values, so do not mix them in one time series.}
 
 \item{parallel}{Logical scalar. Read/download the files in parallel R
-sessions (needs \code{furrr} and \code{future}). Default \code{FALSE}.}
+sessions (needs \code{furrr} and \code{future}). Defaults to \code{TRUE} for daily
+municipality queries and \code{FALSE} otherwise. Set \code{FALSE} for sequential reads.}
 
 \item{workers}{Integer. Number of sessions when \code{parallel = TRUE}. Default
 \code{2}; more may be refused or throttled by the CHC server.}
@@ -156,10 +161,12 @@ area's bounding box are tried first from the server (Cloud Optimized
 GeoTIFFs and HTTP range requests), so nothing global is stored on disk.
 If reading the COG fails (missing COG for a recent day/month, connection
 error, or a server/proxy that blocks range requests), the global \code{.tif.gz}
-file is downloaded instead, with retries, and read locally.
+file is downloaded instead, with retries only when the server answered, and
+read locally.
 
-If the server stays unreachable after the retries, the function stops; completed
-months remain cached, so running again resumes from there. Downloaded
+If the server stays unreachable, the function stops after a short timeout
+instead of waiting through every date; completed months remain cached, so
+running again resumes from there. Downloaded
 \code{.tif.gz} files can also be placed manually in
 \verb{cache_dir/<resolution>/} (e.g.
 \verb{~/.climasus4r_cache/chirps/monthly/chirps-v2.0.2025.01.tif.gz}).

@@ -29,10 +29,12 @@ utils::globalVariables(c(
 #' GeoTIFFs and HTTP range requests), so nothing global is stored on disk.
 #' If reading the COG fails (missing COG for a recent day/month, connection
 #' error, or a server/proxy that blocks range requests), the global `.tif.gz`
-#' file is downloaded instead, with retries, and read locally.
+#' file is downloaded instead, with retries only when the server answered, and
+#' read locally.
 #'
-#' If the server stays unreachable after the retries, the function stops; completed
-#' months remain cached, so running again resumes from there. Downloaded
+#' If the server stays unreachable, the function stops after a short timeout
+#' instead of waiting through every date; completed months remain cached, so
+#' running again resumes from there. Downloaded
 #' `.tif.gz` files can also be placed manually in
 #' `cache_dir/<resolution>/` (e.g.
 #' `~/.climasus4r_cache/chirps/monthly/chirps-v2.0.2025.01.tif.gz`).
@@ -46,7 +48,7 @@ utils::globalVariables(c(
 #'     \item `"monthly"` (default) -- one file per month (~5-20 MB each);
 #'       returns mm/month.
 #'     \item `"daily"` -- one file per day (~3 MB each); returns mm/day.
-#'       Recommended only for short periods; a full year = 365 downloads.
+#'       Recommended only for short periods; a full year = 365 or 366 files.
 #'     \item `"annual"` -- one file per year; returns mm/year.
 #'   }
 #'
@@ -65,7 +67,8 @@ utils::globalVariables(c(
 #'   error.
 #'
 #' @param municipalities An `sf` POLYGON object (e.g., from
-#'   [geobr::read_municipality()]), or the health data itself: a `climasus_df`,
+#'   [geobr::read_municipality()]), a lazy `duckspatial_df` with municipality
+#'   codes and polygons, or the health data itself: a `climasus_df`,
 #'   data.frame or lazy Arrow/DuckDB table with `code_muni` or a residence
 #'   municipality column (6 or 7 digits), or the `sf` output of
 #'   [sus_spatial_join()]. Without geometry, the municipality polygons of
@@ -73,6 +76,9 @@ utils::globalVariables(c(
 #'   rasters are aggregated and a `climasus_df` is returned. If `NULL`
 #'   (default), cached file paths or a `SpatRaster` are returned instead (see
 #'   `raster_area`). Aggregated results are cached per set of municipalities.
+#'   Repeated municipality codes are reduced before extraction. Identical
+#'   polygons share the same extraction, even under different codes. For
+#'   mean and sum, cell coverage is reused across dates on the same grid.
 #'
 #' @param raster_area Controls what is returned when `municipalities = NULL`.
 #'   One of:
@@ -118,7 +124,8 @@ utils::globalVariables(c(
 #'   versions give different values, so do not mix them in one time series.
 #'
 #' @param parallel Logical scalar. Read/download the files in parallel R
-#'   sessions (needs `furrr` and `future`). Default `FALSE`.
+#'   sessions (needs `furrr` and `future`). Defaults to `TRUE` for daily
+#'   municipality queries and `FALSE` otherwise. Set `FALSE` for sequential reads.
 #'
 #' @param workers Integer. Number of sessions when `parallel = TRUE`. Default
 #'   `2`; more may be refused or throttled by the CHC server.
@@ -209,7 +216,7 @@ sus_grid_chirps <- function(
     lang          = "pt",
     verbose       = TRUE,
     version       = "2.0",
-    parallel      = FALSE,
+    parallel      = resolution == "daily" && !is.null(municipalities),
     workers       = 2,
     time_unit = NULL) {
   if (!is.null(time_unit)) {
@@ -261,6 +268,7 @@ sus_grid_chirps <- function(
       any(months < 1 | months > 12)) cli::cli_abort(msg$invalid_months)
   months <- sort(as.integer(unique(months)))
 
+  auto_parallel <- missing(parallel)
   .sus_check_parallel(parallel, workers, lang)
 
   # Municipalities
@@ -396,10 +404,9 @@ sus_grid_chirps <- function(
     on.exit(terra::setGDALconfig(names(old_gdal), unname(old_gdal)), add = TRUE)
   }
 
-  .sus_plan(parallel, workers)
-
   # \u2500\u2500 4-5. No municipalities: return file paths or SpatRaster \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
   if (is.null(municipalities)) {
+    .sus_plan(parallel, workers)
     if (windowed) {
       area_vect <- .sus_grid_resolve_area(
         raster_area, "EPSG:4326", cache_dir, use_cache, lang, verbose
@@ -447,6 +454,7 @@ sus_grid_chirps <- function(
     municipalities$code_muni <- as.character(municipalities$code_muni)
   }
   municipalities$code_muni <- substr(municipalities$code_muni, 1L, 7L)
+  municipalities <- municipalities[!duplicated(municipalities$code_muni), "code_muni"]
   municipalities <- sf::st_transform(municipalities, crs = 4326)
 
   bb          <- sf::st_bbox(municipalities)
@@ -464,30 +472,8 @@ sus_grid_chirps <- function(
   read_one <- function(i) {
     if (parallel) .chirps_gdal_setup()
     r <- .chirps_read_window(manifest[i, ], terra::ext(window), use_cache, verbose, msg)
-    if (is.null(r)) return(NULL)
-
-    tryCatch({
-      # Area-weighted extraction
-      agg_result <- exactextractr::exact_extract(
-        x        = r,
-        y        = municipalities,
-        fun      = agg_fun,
-        progress = FALSE
-      )
-      data.frame(
-        code_muni          = municipalities$code_muni,
-        date               = manifest$date_val[i],
-        rainfall_chirps_mm = as.numeric(agg_result),
-        stringsAsFactors   = FALSE
-      )
-    }, error = function(e) {
-      cli::cli_warn(c(
-        glue::glue(msg$extract_warn, filename = manifest$filename[i]),
-        "i" = conditionMessage(e)
-      ))
-      NULL
-    })
-    }
+    if (parallel && !is.null(r)) terra::wrap(r) else r
+  }
 
   # A cached Parquet month/year needs no reading
   cached_list <- lapply(stats::setNames(nm = names(pq_groups)), function(pq_path) {
@@ -516,6 +502,26 @@ sus_grid_chirps <- function(
   # Read and save block by block, so a server failure keeps what was finished.
   # Parallel monthly/annual blocks hold several one-file groups to fill workers.
   pending <- names(pq_groups)[vapply(cached_list, is.null, logical(1))]
+  if (length(pending)) {
+    pending_rows <- unlist(pq_groups[pending], use.names = FALSE)
+    if (auto_parallel && use_cache && all(file.exists(manifest$cache_tif[pending_rows]))) {
+      parallel <- FALSE
+    }
+    parallel <- parallel && workers > 1L && length(pending_rows) > 1L
+    if (parallel && auto_parallel) {
+      caller <- environment()
+      parallel <- tryCatch({
+        .sus_plan(TRUE, workers, envir = caller)
+        TRUE
+      }, error = function(e) {
+        cli::cli_warn(conditionMessage(e))
+        FALSE
+      })
+    } else {
+      .sus_plan(parallel, workers)
+    }
+    extract <- .chirps_extractor(municipalities, agg_fun)
+  }
   per_block <- if (parallel && resolution != "daily") 2L * as.integer(workers) else 1L
   done_list <- list()
 
@@ -525,25 +531,45 @@ sus_grid_chirps <- function(
       for (pq_path in blk) cli::cli_alert_info(glue::glue(msg$read_group,
         n = length(pq_groups[[pq_path]]), filename = basename(pq_path)))
     }
-    read_list <- vector("list", nrow(manifest))
-    block_results <- .sus_map(idx_blk, function(i) {
-      tryCatch(list(value = read_one(i), error = NULL), error = function(e) {
-        if (inherits(e, "chirps_server_down")) {
-          list(value = NULL, error = e$chirps_reason, filename = e$chirps_filename)
-        } else {
-          list(value = NULL, error = conditionMessage(e))
+    # Keep only one batch of raster windows in memory, and stop scheduling
+    # more requests after a server failure.
+    read_list <- vector("list", length(idx_blk))
+    failed_row <- NULL
+    batch_size <- if (parallel) as.integer(workers) else 1L
+    for (batch in split(seq_along(idx_blk), ceiling(seq_along(idx_blk) / batch_size))) {
+      block_results <- .sus_map(idx_blk[batch], function(i) {
+        tryCatch(list(value = read_one(i)), error = function(e) {
+          list(error = e$chirps_reason %||% conditionMessage(e),
+               filename = e$chirps_filename %||% manifest$filename[i])
+        })
+      }, parallel)
+      for (j in seq_along(batch)) {
+        item <- block_results[[j]]
+        if (!is.null(item$error)) {
+          if (is.null(failed_row)) failed_row <- item
+          next
         }
-      })
-    }, parallel)
-    read_list[idx_blk] <- lapply(block_results, `[[`, "value")
-    failed <- which(!vapply(block_results, function(x) is.null(x$error), logical(1)))
+        if (is.null(item$value)) next
+        i <- idx_blk[batch[j]]
+        read_list[[batch[j]]] <- tryCatch({
+          r <- if (parallel) terra::unwrap(item$value) else item$value
+          data.frame(code_muni = municipalities$code_muni, date = manifest$date_val[i],
+                     rainfall_chirps_mm = extract(r))
+        }, error = function(e) {
+          cli::cli_warn(c(glue::glue(msg$extract_warn, filename = manifest$filename[i]),
+                          "i" = conditionMessage(e)))
+          NULL
+        })
+      }
+      if (!is.null(failed_row)) break
+    }
 
     done_list[blk] <- lapply(blk, function(pq_path) {
-      day_dfs <- read_list[pq_groups[[pq_path]]]
+      day_dfs <- read_list[match(pq_groups[[pq_path]], idx_blk)]
 
       complete <- !any(vapply(day_dfs, is.null, logical(1)))
       group_df <- do.call(rbind, day_dfs)   # NULLs are dropped
-      if (is.null(group_df) || !complete) return(group_df)
+      if (is.null(group_df) || !complete || !use_cache) return(group_df)
 
       dir.create(dirname(pq_path), recursive = TRUE, showWarnings = FALSE)
       tryCatch(
@@ -556,12 +582,8 @@ sus_grid_chirps <- function(
 
     # Persist successful monthly groups from this parallel batch before
     # reporting a failed COG. A daily month still requires all of its days.
-    if (length(failed)) {
-      j      <- failed[[1L]]
-      i      <- idx_blk[[j]]
-      failed_row <- block_results[[j]]
-      fname  <- if (!is.null(failed_row$filename)) failed_row$filename else manifest$filename[i]
-      .chirps_abort_down(msg, fname, failed_row$error)
+    if (!is.null(failed_row)) {
+      .chirps_abort_down(msg, failed_row$filename, failed_row$error)
     }
   }
 
@@ -650,16 +672,54 @@ sus_grid_chirps <- function(
   list(filename = filename, url = url, url_window = url_window)
 }
 
+# Cache the polygon/cell intersections for this call. A changed extent or
+# resolution invalidates cell indices, even if the number of cells is equal.
+.chirps_extractor <- function(municipalities, agg_fun) {
+  wkb <- sf::st_as_binary(sf::st_geometry(municipalities))
+  index <- match(wkb, unique(wkb))
+  polygons <- municipalities[!duplicated(index), ]
+  grid <- NULL
+  coverage <- NULL
+  function(r) {
+    if (!agg_fun %in% c("mean", "sum")) {
+      values <- exactextractr::exact_extract(r, polygons, fun = agg_fun, progress = FALSE)
+      return(as.numeric(values)[index])
+    }
+    current <- list(terra::nrow(r), terra::ncol(r), as.vector(terra::ext(r)), terra::crs(r))
+    if (!identical(grid, current)) {
+      cells <- exactextractr::exact_extract(r, polygons, include_cell = TRUE, progress = FALSE)
+      coverage <<- list(
+        id = rep(seq_along(cells), vapply(cells, nrow, integer(1))),
+        cell = unlist(lapply(cells, `[[`, "cell"), use.names = FALSE),
+        weight = unlist(lapply(cells, `[[`, "coverage_fraction"), use.names = FALSE)
+      )
+      grid <<- current
+    }
+    v <- terra::values(r, mat = FALSE)[coverage$cell]
+    valid <- !is.na(v)
+    totals <- rep(if (agg_fun == "mean") NaN else 0, nrow(polygons))
+    if (any(valid)) {
+      weights <- coverage$weight[valid]
+      sums <- rowsum(cbind(v[valid] * weights, weights), coverage$id[valid])
+      totals[as.integer(rownames(sums))] <- if (agg_fun == "mean") {
+        sums[, 1L] / sums[, 2L]
+      } else sums[, 1L]
+    }
+    totals[index]
+  }
+}
+
 #' GDAL settings for /vsicurl/ reads; returns the previous values
 #' @keywords internal
 #' @noRd
 .chirps_gdal_setup <- function() {
   new <- c(
     GDAL_DISABLE_READDIR_ON_OPEN = "EMPTY_DIR",
-    GDAL_HTTP_MAX_RETRY          = "3",     # retries 429/502/503/504
-    GDAL_HTTP_RETRY_DELAY        = "5",
-    GDAL_HTTP_CONNECTTIMEOUT     = "30",
-    GDAL_HTTP_TIMEOUT            = "180"
+    CPL_VSIL_CURL_USE_HEAD       = "NO",
+    GDAL_HTTP_MAX_RETRY          = "1",
+    GDAL_HTTP_RETRY_DELAY        = "2",
+    GDAL_HTTP_CONNECTTIMEOUT     = "8",
+    GDAL_HTTP_TIMEOUT            = "45"
   )
   old <- vapply(names(new), terra::getGDALconfig, character(1))
   terra::setGDALconfig(names(new), unname(new))
@@ -691,8 +751,31 @@ sus_grid_chirps <- function(
 }
 
 .chirps_is_transient_error <- function(x) {
-  grepl("timeout|timed out|failed to connect|could not connect|connection.*(reset|refused|closed)|curl error|response code: (408|425|429|500|502|503|504)",
-        paste(x, collapse = " "), ignore.case = TRUE)
+  grepl(paste(c(
+    "timeout", "timed out", "failed to connect", "couldn'?t connect",
+    "could not connect", "couldn'?t resolve", "could not resolve",
+    "name or service not known", "temporary failure in name resolution",
+    "no route to host", "network is unreachable", "host is unreachable",
+    "connection.*(reset|refused|closed|aborted)", "transfer failed",
+    "empty reply", "recv failure", "send failure", "unexpected eof",
+    "broken pipe", "curl error", "ssl.*(connect|handshake|error|certificate)",
+    "http error code:?\\s*0\\b", "operation (was )?(canceled|aborted)",
+    "response code: (408|425|429|500|502|503|504)"
+  ), collapse = "|"), paste(x, collapse = " "), ignore.case = TRUE)
+}
+
+# Stop a full timeout from being repeated on every retry: a small daily file
+# needs seconds, not the 300 s reserved for a large monthly archive.
+.chirps_download_timeout <- function(filename, tries) {
+  if (tries == 1L) return(45L)
+  if (grepl("\\.[0-9]{4}\\.[0-9]{2}\\.[0-9]{2}\\.tif", filename)) return(45L)
+  if (grepl("\\.[0-9]{4}\\.[0-9]{2}\\.tif", filename)) {
+    return(max(300L, getOption("timeout")))
+  }
+  if (grepl("\\.[0-9]{4}\\.tif", filename)) {
+    return(max(600L, getOption("timeout")))
+  }
+  max(300L, getOption("timeout"))
 }
 
 # GDAL reports a missing /vsicurl/ file differently across versions:
@@ -749,13 +832,18 @@ sus_grid_chirps <- function(
 
   # The COG is missing or unusable (404, connection error, server/proxy
   # blocking range requests): fall back to the global .tif.gz file.
-  # After a transient COG failure one download attempt is enough, so a dead
-  # server does not wait through all retries for every date.
+  # Retries are only worth it when the server answered 404 (COG not published
+  # yet): any other failure gets one short attempt, so an unreachable server is
+  # not hit again for every date with a long full-file timeout.
   transient <- if (length(problems)) {
     any(vapply(problems, function(p) .chirps_is_transient_error(p), logical(1)))
   } else FALSE
+  not_found <- if (length(problems)) {
+    any(vapply(problems, function(p) .chirps_is_not_found(p), logical(1)))
+  } else FALSE
+  tries <- if (!transient && not_found) 3L else 1L
   path <- .chirps_download_file(row$url, row$cache_tif, FALSE, verbose, msg,
-                                tries = if (transient) 1L else 3L)
+                                tries = tries)
   if (is.na(path)) return(NULL)
   r <- read(path)
   if (is.null(r)) {
@@ -779,7 +867,8 @@ sus_grid_chirps <- function(
 
 #' Download one CHIRPS GeoTIFF file with cache
 #'
-#' Retries with increasing waits (429, timeouts, truncated files), except on 404.
+#' Retries with increasing waits on rate limits and truncated files, except on
+#' 404. A timeout aborts immediately so a stalled server is not waited on twice.
 #' Aborts when every try fails for another reason.
 #' Writes to a temporary file so a failed download never enters the cache.
 #' @return `cache_path`, or `NA` if the file does not exist on the server.
@@ -799,8 +888,8 @@ sus_grid_chirps <- function(
   if (verbose) cli::cli_alert_info(
     glue::glue(msg$download_file, filename = filename))
 
-  old_opts <- options(timeout = max(300, getOption("timeout")))  # default 60 s truncates
-  tmp <- paste0(cache_path, ".part")
+  old_opts <- options(timeout = .chirps_download_timeout(filename, tries))
+  tmp <- tempfile(pattern = paste0(filename, "."), tmpdir = dirname(cache_path))
   on.exit({ options(old_opts); unlink(tmp) }, add = TRUE)
 
   for (k in seq_len(tries)) {
@@ -822,6 +911,12 @@ sus_grid_chirps <- function(
         glue::glue(msg$download_error, filename = filename, err = "404"))
       return(NA_character_)
     }
+    # A full timeout means the server stopped responding; retrying it would
+    # add another full timeout per attempt. Only transient HTTP/truncation
+    # errors without a timeout are retried.
+    timed_out <- grepl("timeout|timed out", paste(err, collapse = " "),
+                       ignore.case = TRUE)
+    if (timed_out) break
     if (k < tries) Sys.sleep(15 * k)
   }
   # server down or rate limiting: stop, instead of waiting through every date

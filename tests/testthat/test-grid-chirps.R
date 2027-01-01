@@ -1,4 +1,25 @@
 # sus_grid_chirps: failed days are reported and never frozen in the Parquet cache
+test_that("coverage is reused for duplicate polygons and recalculated for a new grid", {
+  skip_if_not_installed("terra")
+  skip_if_not_installed("sf")
+  skip_if_not_installed("exactextractr")
+  geom <- sf::st_as_sfc(sf::st_bbox(c(xmin = 0.3, ymin = 0.25, xmax = 1.8, ymax = 2),
+                                     crs = 4326))
+  muni <- sf::st_sf(code_muni = c("3146107", "3146206"), geometry = c(geom, geom))
+  first <- terra::rast(nrows = 2, ncols = 2, xmin = 0, xmax = 2, ymin = 0, ymax = 2,
+                       vals = c(1, 2, 3, 4), crs = "EPSG:4326")
+  second <- first
+  terra::values(second) <- c(NA, 5, 7, 2)
+  shifted <- terra::shift(first, dx = 0.25)
+  for (fun in c("mean", "sum", "median", "min", "max")) {
+    extract <- .chirps_extractor(muni, fun)
+    for (r in list(first, second, shifted)) {
+      expected <- exactextractr::exact_extract(r, muni, fun = fun, progress = FALSE)
+      expect_equal(extract(r), expected, tolerance = 1e-7)
+    }
+  }
+})
+
 test_that("incomplete months are not cached; complete ones are not re-read", {
   skip_if_not_installed("terra")
   skip_if_not_installed("sf")
@@ -17,7 +38,7 @@ test_that("incomplete months are not cached; complete ones are not re-read", {
     terra::rast(window, resolution = 0.05, vals = 1, crs = "EPSG:4326")
   })
   run <- function() sus_grid_chirps("daily", years = 2020, months = 1,
-    municipalities = muni, cache_dir = dir, verbose = FALSE)
+    municipalities = muni, cache_dir = dir, verbose = FALSE, parallel = FALSE)
 
   expect_warning(x <- run(), "2020-01-05")
   expect_equal(nrow(x), 30)
@@ -92,6 +113,69 @@ test_that("a COG connection timeout falls back to one global download attempt", 
       if (!startsWith(path, "/vsicurl/")) return(real_read(path, window))
       list(raster = NULL,
            problems = "CURL error: Failed to connect; Timeout was reached")
+    },
+    .chirps_download_file = function(url, cache_path, use_cache, verbose, msg, tries = 3L) {
+      seen_tries <<- c(seen_tries, tries)
+      tif
+    }
+  )
+  row <- list(cache_tif = tempfile(), filename = "x.tif.gz",
+              url = "https://example.invalid/x.tif.gz",
+              url_window = "https://example.invalid/x.cog")
+  out <- climasus4r:::.chirps_read_window(
+    row, terra::ext(0, 1, 0, 1), FALSE, FALSE, climasus4r:::.chirps_msgs$en)
+  expect_true(inherits(out, "SpatRaster"))
+  expect_equal(seen_tries, 1L)
+})
+
+test_that("network failure wordings are recognised as transient", {
+  msgs <- c(
+    "CURL error: Failed to connect; Timeout was reached",
+    "CURL error: Couldn't connect to server",
+    "CURL error: Could not resolve host: data.chc.ucsb.edu",
+    "GDAL) HTTP error code: 0 - https://data.chc.ucsb.edu/x.cog",
+    "CURL error: Operation timed out after 8001 milliseconds",
+    "Connection reset by peer", "SSL handshake failed"
+  )
+  for (m in msgs) expect_true(climasus4r:::.chirps_is_transient_error(m), info = m)
+  expect_false(climasus4r:::.chirps_is_transient_error("HTTP response code: 404"))
+})
+
+test_that("a daily download uses a short timeout and is not retried after a timeout", {
+  dest <- file.path(withr::local_tempdir(), "chirps-v2.0.2020.01.09.tif.gz")
+  calls <- 0L
+  seen_timeouts <- integer()
+  testthat::local_mocked_bindings(
+    download.file = function(url, destfile, ...) {
+      calls <<- calls + 1L
+      seen_timeouts <<- c(seen_timeouts, getOption("timeout"))
+      warning("URL 'x': Timeout of 45 seconds was reached")
+    },
+    .package = "utils"
+  )
+  expect_error(
+    climasus4r:::.chirps_download_file("https://example.invalid/x.tif.gz", dest,
+      FALSE, FALSE, climasus4r:::.chirps_msgs$en, tries = 3L),
+    "unavailable"
+  )
+  expect_equal(calls, 1L)
+  expect_equal(seen_timeouts, 45L)
+  expect_length(list.files(dirname(dest)), 0)
+})
+
+test_that("non-404 COG failures get one short global download attempt", {
+  skip_if_not_installed("terra")
+  tif <- file.path(withr::local_tempdir(), "full.tif")
+  terra::writeRaster(
+    terra::rast(terra::ext(0, 1, 0, 1), resolution = 0.5, vals = 1,
+                crs = "EPSG:4326"),
+    tif)
+  real_read <- climasus4r:::.chirps_try_read_window
+  seen_tries <- integer()
+  local_mocked_bindings(
+    .chirps_try_read_window = function(path, window) {
+      if (!startsWith(path, "/vsicurl/")) return(real_read(path, window))
+      list(raster = NULL, problems = "HTTP response error: 403 Forbidden")
     },
     .chirps_download_file = function(url, cache_path, use_cache, verbose, msg, tries = 3L) {
       seen_tries <<- c(seen_tries, tries)
@@ -195,7 +279,7 @@ test_that("Parquet cache missing a municipality-date row is rejected", {
     terra::rast(window, resolution = 0.05, vals = 1, crs = "EPSG:4326")
   })
   run <- function() sus_grid_chirps("daily", years = 2020, months = 1,
-    municipalities = muni, cache_dir = dir, verbose = FALSE)
+    municipalities = muni, cache_dir = dir, verbose = FALSE, parallel = FALSE)
 
   complete <- run()
   reads <- 0L

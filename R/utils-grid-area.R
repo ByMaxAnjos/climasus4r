@@ -88,6 +88,14 @@
     "MUNIC_RES", "MUN_RES", "CD_MUN", "CD_GEOCMU", "code_municipality"
   ), if (inherits(x, "tbl_lazy")) dplyr::tbl_vars(x) else names(x))[1]
 
+  # Keep the geometry in DuckDB until duplicate municipality rows are removed.
+  if (inherits(x, "duckspatial_df") && !is.na(col)) {
+    geom <- duckspatial::ddbs_geom_col(x)
+    units <- dplyr::select(dplyr::ungroup(x), dplyr::all_of(c(col, geom)))
+    units <- dplyr::distinct(units)
+    x <- duckspatial::ddbs_collect(units, as = "sf")
+  }
+
   if (inherits(x, "sf")) {
     if (is.na(col)) return(x)
     if (!anyDuplicated(x[[col]])) {
