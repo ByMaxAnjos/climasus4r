@@ -176,13 +176,12 @@ reference:
       - sus_rap_template
       - sus_rap_gui
 
-  - title: "AI and Cache Management"
+  - title: "Cache Management"
     desc: "Manage local storage of downloaded files"
     contents:
       - sus_install_deps
       - sus_cache_clear
       - sus_cache_info
-      - sus_chat
 
   - title: "DLNM Modeling"
     desc: "Fit and visualize Distributed Lag Non-Linear Models (DLNM), which simultaneously

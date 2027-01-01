@@ -181,12 +181,12 @@ sus_welcome <- function(
     # num = 0 ? utility section (no stage number, no connecting arrow)
     list(num = 0, color = "slate",
          name = c(pt = "UTILIT\u00c1RIOS",             en = "UTILITIES",               es = "UTILIDADES"),
-         fns  = c("sus_meta()", "sus_chat()", "sus_install_deps()",
+         fns  = c("sus_meta()", "sus_install_deps()",
                   "sus_cache_info()", "sus_cache_clear()"),
          desc = c(
-           pt = "Metadados do pipeline, assistente de IA, instala\u00e7\u00e3o de depend\u00eancias opcionais e gest\u00e3o do cache",
-           en = "Pipeline metadata, AI assistant, optional dependency installation and cache management",
-           es = "Metadatos del pipeline, asistente de IA, instalaci\u00f3n de dependencias opcionales y gesti\u00f3n del cach\u00e9"
+           pt = "Metadados do pipeline, instala\u00e7\u00e3o de depend\u00eancias opcionais e gest\u00e3o do cache",
+           en = "Pipeline metadata, optional dependency installation and cache management",
+           es = "Metadatos del pipeline, instalaci\u00f3n de dependencias opcionales y gesti\u00f3n del cach\u00e9"
          )),
     list(num = 0, color = "slate",
          name = c(pt = "RAP (Pipelines Reprodut\u00edveis)", en = "RAP (Reproducible Pipelines)", es = "RAP (Pipelines Reproducibles)"),

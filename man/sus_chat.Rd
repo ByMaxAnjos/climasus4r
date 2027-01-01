@@ -2,21 +2,15 @@
 % Please edit documentation in R/utils.R
 \name{sus_chat}
 \alias{sus_chat}
-\title{Launch the climasus4r AI Assistant}
+\title{Deprecated: climasus4r AI Assistant}
 \usage{
 sus_chat()
 }
 \value{
-Called for its side effect of opening the page; the return value is not meaningful.
+\code{NULL}, invisibly.
 }
 \description{
-Opens the climasus4r web assistant (\url{https://climasus4r.manus.space/}) in
-the RStudio/Positron viewer when available, otherwise in the default web
-browser. Requires an internet connection and the \code{rstudioapi} package
-(you are prompted to install it if missing).
+The web assistant is offline and \code{sus_chat()} is deprecated. It only warns and
+will be removed in a future version.
 }
-\examples{
-\dontrun{
-sus_chat()
-}
-}
+\keyword{internal}

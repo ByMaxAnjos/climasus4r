@@ -1,3 +1,8 @@
+# climasus4r (development)
+
+* `sus_chat()` is deprecated: the web assistant is offline. It now only warns, and its
+  RStudio addin was removed.
+
 # climasus4r 1.1.0
 
 ## Modelling functions: results change

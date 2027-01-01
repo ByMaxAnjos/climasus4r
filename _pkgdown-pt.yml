@@ -173,13 +173,12 @@ reference:
       - sus_rap_template
       - sus_rap_gui
 
-  - title: "AI e Gerenciamento de Cache"
+  - title: "Gerenciamento de Cache"
     desc: "Controle do armazenamento local de arquivos baixados"
     contents:
       - sus_install_deps
       - sus_cache_clear
       - sus_cache_info
-      - sus_chat
 
   - title: "Modelagem DLNM"
     desc: "Ajuste e visualização de Modelos de Defasagem Distribuída Não-Linear (DLNM), que
