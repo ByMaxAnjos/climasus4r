@@ -27,7 +27,7 @@ Thumbs.db
 AGENTS.md
 CLAUDE.md
 .claude/
-climasus4r.Rcheck/Rplots.pdf
+climasus4r.Rcheck/
 
 # Artefatos grandes de dados brutos gerados pelos scripts de tutorial (> 100 MB)
 vignettes-pt/dados/caso_base_importado.rds
