@@ -19,30 +19,17 @@ sus_climate_inmet_select <- function() {
   }
 }
 
-#' Launch the climasus4r AI Assistant
+#' Deprecated: climasus4r AI Assistant
 #'
-#' Opens the climasus4r web assistant (<https://climasus4r.manus.space/>) in
-#' the RStudio/Positron viewer when available, otherwise in the default web
-#' browser. Requires an internet connection and the `rstudioapi` package
-#' (you are prompted to install it if missing).
+#' The web assistant is offline and `sus_chat()` is deprecated. It only warns and
+#' will be removed in a future version.
 #'
-#' @return Called for its side effect of opening the page; the return value is not meaningful.
-#' @examples
-#' \dontrun{
-#' sus_chat()
-#' }
+#' @return `NULL`, invisibly.
+#' @keywords internal
 #' @export
 sus_chat <- function() {
-  # Isso exibe o prompt: "The package 'rstudioapi' is required. Would you like to install it?"
-  rlang::check_installed("rstudioapi", reason = "para abrir a interface dentro do RStudio/Positron.")
-  
-  url <- "https://climasus4r.manus.space/"
-  
-  if (rstudioapi::isAvailable()) {
-    rstudioapi::viewer(url)
-  } else {
-    utils::browseURL(url)
-  }
+  .Deprecated(msg = "sus_chat() is deprecated: the web assistant is offline. The function will be removed in a future version.")
+  invisible(NULL)
 }
 
 
