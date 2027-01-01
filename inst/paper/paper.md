@@ -12,54 +12,58 @@ authors:
   - name: Max Anjos
     orcid: 0000-0001-6394-1324
     corresponding: true
-    affiliation: 1
+    affiliation: "1, 2, 3"
   - name: Thauã Pereira de Menezes
     orcid: 0000-0002-3015-2270
-    affiliation: 2
+    affiliation: 4
   - name: Marlon Faria
     orcid: 0000-0002-9485-4079
-    affiliation: 3
+    affiliation: 5
   - name: Andrey da Silva Araujo
     orcid: 0009-0001-1562-2852
-    affiliation: 4
+    affiliation: 6
   - name: Cecília Cassab
     orcid: 0009-0001-4319-0022
-    affiliation: 5
+    affiliation: 7
   - name: Sergio Lins de Carvalho
     orcid: 0009-0007-5437-2036
-    affiliation: 6
+    affiliation: 8
   - name: Eucilene Alves Santana
     orcid: 0000-0002-8745-6216
-    affiliation: 7
+    affiliation: 9
   - name: Nathalia de Albuquerque Franqlin
     orcid: 0009-0007-0466-222X
-    affiliation: 2
+    affiliation: 4
   - name: João Paulo Assis Gobo
     orcid: 0000-0003-4461-2570
-    affiliation: 8
+    affiliation: 10
   - name: Adriana Polachini do Valle
     orcid: 0000-0002-0090-8524
-    affiliation: 9
+    affiliation: 11
 
 affiliations:
   - name: Department of Geosciences, Federal University of Juiz de Fora (UFJF), Brazil
     index: 1
-  - name: São Paulo State University (UNESP), Brazil
+  - name: Oswaldo Cruz Foundation (FIOCRUZ), Fiocruz Rondônia, Porto Velho, Rondônia, Brazil
     index: 2
-  - name: University of São Paulo (USP), Brazil
+  - name: National Institute of Science and Technology for Research and Knowledge of Excellence of the Western and Eastern Amazon (INCT-CONEXAO), Brazil
     index: 3
-  - name: Fiotec (Foundation for Scientific and Technological Development in Health), Brazil
+  - name: São Paulo State University (UNESP), Brazil
     index: 4
-  - name: Federal University of Viçosa, Brazil
+  - name: University of São Paulo (USP), Brazil
     index: 5
-  - name: Rio de Janeiro State University (UERJ), Rio de Janeiro, Brazil
+  - name: Fiotec (Foundation for Scientific and Technological Development in Health), Brazil
     index: 6
-  - name: Leônidas & Maria Deane Institute-Oswaldo Cruz Foundation-Amazon, Brazil
+  - name: Federal University of Viçosa, Brazil
     index: 7
-  - name: Department of Geography, Federal University of Rondônia (UNIR), Brazil
+  - name: Rio de Janeiro State University (UERJ), Rio de Janeiro, Brazil
     index: 8
-  - name: Department of Journalism, Faculty of Architecture, Arts, Communication and Design (FAAC), São Paulo State University (UNESP), Bauru, São Paulo, Brazil. 
+  - name: Leônidas & Maria Deane Institute-Oswaldo Cruz Foundation-Amazon, Brazil
     index: 9
+  - name: Department of Geography, Federal University of Rondônia (UNIR), Brazil
+    index: 10
+  - name: Department of Journalism, Faculty of Architecture, Arts, Communication and Design (FAAC), São Paulo State University (UNESP), Bauru, São Paulo, Brazil. 
+    index: 11
 
 date: 31 December 2026
 bibliography: paper.bib
@@ -156,21 +160,21 @@ fig_E  <- sus_mod_plot_dlnm(fit_dlnm, type = "slice",   lang = "en")
 
 The development of climasus4r reflects the expertise of a transdisciplinary team and addresses practical challenges in climate-health research through an integrated set of tools for reproducible data processing and epidemiological analysis. The package is part of the climaSUS platform (<https://climasus.github.io/>), a Brazilian multi-institutional initiative that integrates climate, environment and health data to support research and inform climate-health policy.
 
-The package has already been applied in scientific studies investigating the effects of temperature and extreme heat on kidney-related health outcomes among older adults in Brazil. In two studies presented at the 2026 Brazilian Congress of Nephrology, climasus4r was used to extract, clean, decode, and standardize DATASUS microdata from the Hospital Information System (SIH/SUS) and the Mortality Information System (SIM), apply ICD-10 and demographic filters, retrieve and organize meteorological data from the Brazilian National Institute of Meteorology (INMET), and integrate epidemiological and climate datasets. The studies investigated hospitalizations for chronic kidney disease during heat waves in São Paulo State [@menezes2026a] and the association between ambient temperature and mortality from chronic and acute kidney disease in older adults in São Paulo city [@menezes2026b]. Statistical analyses (a case-crossover design for hospitalizations and an ecological time-series analysis for mortality) were performed with complementary R packages. These applications demonstrate the package's contribution to automating data-processing workflows and improving reproducibility in climate-health research.
+The package has already been applied in scientific studies investigating the effects of temperature and extreme heat on kidney-related health outcomes among older adults in Brazil. In two studies presented at the 2026 Brazilian Congress of Nephrology, climasus4r was used to extract, clean, decode, and standardize DATASUS microdata from the Hospital Information System (SIH/SUS) and the Mortality Information System (SIM), apply ICD-10 and demographic filters, retrieve and organize meteorological data from the Brazilian National Institute of Meteorology (INMET), and integrate epidemiological and climate datasets. The studies investigated hospitalizations for chronic kidney disease during heat waves in São Paulo State [@menezes2026a] and the association between ambient temperature and mortality from chronic and acute kidney disease in older adults in São Paulo city [@menezes2026b]. Statistical analyses using a case-crossover approach were performed with complementary R packages. These applications demonstrate the package's contribution to automating data-processing workflows and improving reproducibility in climate-health research.
 
 At the Climate and Health Center of Rondônia (CCSRO) of the Oswaldo Cruz Foundation (<https://ccsro.dev.br/>), climasus4r is used for data processing in the development of the Amazon Heat and Health Alert System (SACS-Amazônia, <https://sacs.climasus.app.br/?lang=en>) and the Air Quality and Health Alert System (SAQS - Amazônia, <https://spics-poluicao.climasus.app.br/?pagina=home&lang=en>). It supports data processing for SACS-Amazônia, which is designed to model historical associations between heat exposure, morbidity, and mortality. For SAQS, the package is used to fit DLNMs to hospitalization and mortality records from the SUS; these models are combined with PM2.5 forecasts from Copernicus.
 
 The package also supports research and student training in climate-health modelling. At the Federal University of Juiz de Fora (UFJF), the package is the subject of the research project climasus4r: Development of an Integrated Computational Platform for Climate–Health–Environment Analysis with Brazilian Unified Health System (SUS) Data, approved under the 2026–2027 institutional undergraduate research programmes in technological development and innovation (PIBITI and VIC-DT; see the results, in Portuguese, at <https://www2.ufjf.br/propp/wp-content/uploads/sites/20/2026/08/PROPP-Resultado-Final-Edital-PIBITI-VICDT-2026.pdf>).
 
-The analytical workflows developed in climasus4r have been extended beyond R through climasus4py, a complementary Python package (<https://github.com/climasus>), and climasus+ Studio (<https://github.com/ByMaxAnjos/climasus-plus>), a no-code desktop application designed to make these workflows accessible to researchers and public health professionals without programming experience. Together with tutorials in Portuguese, English, and Spanish, these tools help overcome technical and linguistic barriers to the broader adoption of climate-health research workflows.
+The functions of the climasus4r have been extended beyond R through climasus4py, a complementary Python package (<https://github.com/climasus>), and climasus+ Studio (<https://github.com/ByMaxAnjos/climasus-plus>), a no-code desktop application designed to make these workflows accessible to researchers and public health professionals without programming experience. Together with tutorials in Portuguese, English, and Spanish, these tools help overcome technical and linguistic barriers to the broader adoption of climate-health research projects.
 
 # Acknowledgements
 
-We thank the INCT-CONEXAO BIO3TOX project (CNPq Process 408474/2024-6) for supporting the development of this package. We also acknowledge the maintainers and contributors of all R packages, whose work provides an important base for `climasus4r`. João Gobo thanks CNPq for the Research Productivity Fellowship (Process 302900/2026-8) and the PRÓ-AMAZÔNIA project (Process 442500/2025-4) for research funding.
+We thank the INCT-CONEXAO BIO3TOX project (CNPq Process 408474/2024-6) for supporting the development of this package. This support is provided by the Brazilian Federal Government through the National Council for Scientific and Technological Development (CNPq/MCTI), the National Fund for Scientific and Technological Development (FNDCT) and the Coordination for the Improvement of Higher Education Personnel (CAPES/MEC). We also acknowledge the maintainers and contributors of all R packages, whose work provides an important base for `climasus4r`. João Gobo thanks CNPq for the Research Productivity Fellowship (Process 302900/2026-8) and the PRÓ-AMAZÔNIA project (Process 442500/2025-4) for research funding.
 
 # AI usage disclosure
 
-Generative AI was used in software development and in preparing this paper. Claude Code (Anthropic; models Claude Sonnet and Claude Opus) assisted with writing, review and optimisation of R code, and with drafting, condensing and formatting text in this manuscript. The authors reviewed, edited and verified all AI-assisted outputs for technical accuracy and consistency with the software, and take full responsibility for the content, analyses and code.
+ The authors used Claude Code, Anthropic (Sonnet 4.6, 5, and 5.6 and Opus 5.5) to write, review and optimise R code, prepare documentation and translate turtorials. The authors reviewed, edited and verified all outputs and take full responsibility for the integrity of the work.
 
 # Conflict of Interest
 
